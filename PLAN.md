@@ -2,7 +2,7 @@
 
 ## Goals
 
-- **Ship MFTLib 0.3 and its consumers** (milestone: 0.3, target: none)
+- **Ship MFTLib 0.3 and its consumers** (milestone: 0.3, title: MFTLib 0.3, target: 2027-01-01)
   Disposition: almost there. Immaculate code, an API that survives without
   breaking changes for the foreseeable future, and performance limited only
   by physics: MFTLib exists to be the fastest possible way to enumerate an

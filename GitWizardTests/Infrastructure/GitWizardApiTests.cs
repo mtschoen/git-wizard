@@ -202,21 +202,16 @@ public class GitWizardApiTests
         // The bare-tilde pins above cannot see the suffix: dropping the AsSpan(1) that appends
         // everything after "~" still maps "~" to the profile. This is the only pin that requires a
         // tilde-relative child to resolve below the profile, so it is the regression guard for that
-        // collapse. The owned directory lives under the user profile (as GlobalTestSetup places its
-        // temp home) so "~" reaches it on every host, and it is deleted again below.
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        // collapse. The home directory is injected as a scratch directory this test owns, so the
+        // real user profile is never written, whatever GITWIZARD_HOME says.
+        using var home = new TempDirectory();
         var ownedLeaf = "gw-tilde-existing-" + Guid.NewGuid().ToString("N");
-        var ownedDirectory = Path.Combine(profile, ownedLeaf);
+        var ownedDirectory = Path.Combine(home.Path, ownedLeaf);
         Directory.CreateDirectory(ownedDirectory);
-        try
-        {
-            var result = GitWizardApi.ExpandSearchPath(Path.Combine("~", ownedLeaf));
-            Assert.That(result, Is.EqualTo(GitWizardApi.ResolveOnDiskPath(ownedDirectory)));
-        }
-        finally
-        {
-            TempDirectory.DeleteTree(ownedDirectory);
-        }
+
+        var result = GitWizardApi.ExpandSearchPath(Path.Combine("~", ownedLeaf), home.Path);
+
+        Assert.That(result, Is.EqualTo(GitWizardApi.ResolveOnDiskPath(ownedDirectory)));
     }
 
     [Test]

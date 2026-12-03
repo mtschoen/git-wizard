@@ -44,12 +44,11 @@ a second description of library contracts here.
 
 ## Testing
 
-NUnit uses `ParallelScope.Fixtures` and four workers. A fixture that writes
-process-wide state carries class-level `[NonParallelizable]`; see
-[testing](docs/testing.md) for the state list, helper rule and Windows timings.
+NUnit uses `ParallelScope.Fixtures` and four workers. Fixtures writing
+process-wide state carry class-level `[NonParallelizable]`; see [testing](docs/testing.md).
 
-Build first, then run NUnit with `--no-build` and the same configuration. Keep
-results outside disposable checkouts, unique for every full-suite/stress run:
+Build first; run NUnit with `--no-build` and the same configuration, with a unique
+results directory outside disposable checkouts:
 
 ```powershell
 $results = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("GitWizard/test-results/" + [Guid]::NewGuid().ToString('N'))
@@ -57,21 +56,21 @@ dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo 
 ```
 
 Preserve failed TRX paths; never overwrite a run or assume uploads succeeded.
-Tests need a writable profile; the controller runs outside read-only sandboxes.
+Isolated runs set writable scratch `GITWIZARD_HOME` and `TEMP`; without `GITWIZARD_HOME`, setup uses the profile. The controller runs outside read-only sandboxes.
 
-[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their test layout and consolidation evidence rules. Select explicit `RespawnLimit_Stress` by qualified name;
+[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Select `RespawnLimit_Stress` by qualified name;
 a pass does not prove historical reproduction. Preserve AsyncCondition's
 first-exception failure and stack/expression/poll/elapsed diagnostics.
 
 Tests supply owned cache directories and synthetic journal windows.
 `GitWizardTests` activates `JournalIsolation.ForbidLiveJournalReads()` in its module
 initializer; `GlobalTestSetup` redirects `GITWIZARD_HOME` independently. Follow
-MFTLib's linked test-isolation contract for the library behavior.
+MFTLib's linked test-isolation contract.
 
 `AgentInstructionsTests` guards this file below 15000 characters, every
 blank-line-delimited block below 3000, linked docs, documented CLI flags and
 the shared version. `.gitattributes` pins this file to LF, so the limit is
-identical on every platform. Run it after instruction changes. Preserve still-true rules;
+identical everywhere. Run it after instruction changes. Preserve still-true rules;
 move narrative verbatim into linked docs, correcting false claims in place.
 Do not cite source line numbers in prose.
 

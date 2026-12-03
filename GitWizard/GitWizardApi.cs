@@ -66,7 +66,14 @@ public static partial class GitWizardApi
     /// <summary>
     /// Expand a search path, resolving environment variables and ~.
     /// </summary>
-    public static string? ExpandSearchPath(string rootPath)
+    public static string? ExpandSearchPath(string rootPath) =>
+        ExpandSearchPath(rootPath, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    /// <summary>
+    /// Expands a search path against an explicit home directory, so a test can resolve ~ below a
+    /// directory it owns instead of the real user profile.
+    /// </summary>
+    internal static string? ExpandSearchPath(string rootPath, string homeDirectory)
     {
         rootPath = Environment.ExpandEnvironmentVariables(rootPath);
 
@@ -74,7 +81,7 @@ public static partial class GitWizardApi
             || rootPath.StartsWith("~/", StringComparison.Ordinal)
             || rootPath.StartsWith("~\\", StringComparison.Ordinal))
         {
-            rootPath = string.Concat(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), rootPath.AsSpan(1));
+            rootPath = string.Concat(homeDirectory, rootPath.AsSpan(1));
         }
 
         return !Directory.Exists(rootPath) ? null : ResolveOnDiskPath(rootPath);

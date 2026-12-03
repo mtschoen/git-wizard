@@ -68,14 +68,12 @@ entries. These are local observations, not a cross-platform CI speedup claim.
 To **run the NUnit suite**, build first, then run tests with `--no-build` (a plain `dotnet test`
 re-invokes the build). Use the same configuration as the successful build. Assembly setup
 creates a unique run directory beneath an explicit, writable `GITWIZARD_HOME` and teardown
-attempts to remove that child. Without the override, setup uses `Environment.SpecialFolder.UserProfile`;
-on Windows, changing `HOME` or `USERPROFILE` does not move that known folder. The override
-redirects the assembly setup and teardown writes only. The full suite still needs a writable
-profile because the [tilde-relative path test](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/644)
-creates a directory there.
+attempts to remove that child. Without `GITWIZARD_HOME`, setup uses `Environment.SpecialFolder.UserProfile`;
+on Windows, changing `HOME` or `USERPROFILE` does not move that known folder, so an unredirected
+run needs a writable profile.
 
-For a full Windows run, use a writable test profile and point `TEMP` at writable scratch
-outside the checkout. Give each run its own results directory:
+For an isolated Windows run, set writable scratch `GITWIZARD_HOME` and `TEMP` outside the
+checkout, and give each run its own results directory:
 
 ```powershell
 $results = Join-Path $env:TEMP ("GitWizard/test-results/" + [Guid]::NewGuid().ToString('N'))

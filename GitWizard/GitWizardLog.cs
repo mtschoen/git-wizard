@@ -289,7 +289,16 @@ public static class GitWizardLog
         StreamWriter? localWriter;
         lock (LogFileLock)
         {
-            localWriter = _logFileWriter ??= CreateLogFile();
+            if (_logFileWriter is null)
+            {
+                _logFileWriter = CreateLogFile(out var created);
+                if (created)
+                {
+                    GitWizardApi.LocalEntryCreated?.Invoke();
+                }
+            }
+
+            localWriter = _logFileWriter;
         }
 
         if (localWriter == null)
@@ -311,21 +320,24 @@ public static class GitWizardLog
         }
     }
 
-    static StreamWriter? CreateLogFile()
+    static StreamWriter? CreateLogFile(out bool created)
     {
+        created = false;
         try
         {
             var fileName = string.Format(CultureInfo.InvariantCulture, LogFileNameCompositeFormat, DateTime.UtcNow);
+            GitWizardApi.EnsureLocalFolderExists();
             var logFolderPath = GitWizardApi.GetLogFolderPath();
             if (!Directory.Exists(logFolderPath))
             {
                 Directory.CreateDirectory(logFolderPath);
+                GitWizardApi.LocalEntryCreated?.Invoke();
             }
 
             var logFilePath = Path.Combine(logFolderPath, fileName);
-            var writer = File.Exists(logFilePath)
-                ? new StreamWriter(logFilePath, true)
-                : File.CreateText(logFilePath);
+            var exists = File.Exists(logFilePath);
+            var writer = new StreamWriter(logFilePath, true);
+            created = !exists;
 
             writer.AutoFlush = false;
             return writer;

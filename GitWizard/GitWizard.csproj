@@ -25,5 +25,6 @@
          profile/keep-file-name constants so the wire-level ArmAndScan assertion can reuse them
          instead of repeating literals. -->
     <InternalsVisibleTo Include="GitWizardTests" />
+    <InternalsVisibleTo Include="git-wizard" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,8 @@ namespace GitWizard;
 
 public static partial class GitWizardApi
 {
+    internal static Action? LocalEntryCreated { get; set; }
+
     /// <summary>
     /// Deletes every local file unless the persistent index cache subtree exists, in which case
     /// nothing is touched and <paramref name="refusal" /> says why. This is not index-cache clearing:

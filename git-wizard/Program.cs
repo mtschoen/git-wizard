@@ -126,8 +126,9 @@ public static partial class Program
                     configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
                     return await RunScanOnlyAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Watch:
-                    configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
-                    return await RunWatchAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
+                    return await RunWatchCommandAsync(
+                        runConfiguration, configuration, coordinator, (stdout, stderr), BeginDataFolderOwnership, cancellationToken)
+                        .ConfigureAwait(false);
                 case CommandKind.Report:
                     return await RunDefaultReportCoreAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.HelpPrinted:
@@ -144,6 +145,32 @@ public static partial class Program
         finally
         {
             GitWizardLog.LogMethod = originalLogMethod;
+        }
+    }
+
+    internal static async Task<int> RunWatchCommandAsync(
+        RunConfiguration runConfiguration,
+        GitWizardConfiguration? configuration,
+        RepositoryDiscoveryCoordinator? coordinator,
+        (TextWriter Stdout, TextWriter Stderr) output,
+        Func<ElevatedDataFolderOwnership?> beginOwnership,
+        CancellationToken cancellationToken = default)
+    {
+        using var ownership = beginOwnership();
+        GitWizardApi.LocalEntryCreated = ownership is null ? null : ownership.Reassign;
+        try
+        {
+            configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            return await RunWatchAsync(runConfiguration, configuration, coordinator, output.Stdout, output.Stderr, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (ownership is not null)
+            {
+                GitWizardLog.FlushForProcessExit();
+            }
+
+            GitWizardApi.LocalEntryCreated = null;
         }
     }
 

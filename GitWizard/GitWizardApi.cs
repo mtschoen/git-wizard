@@ -51,6 +51,7 @@ public static partial class GitWizardApi
         if (!Directory.Exists(path))
         {
             Directory.CreateDirectory(path);
+            LocalEntryCreated?.Invoke();
         }
     }
 
@@ -249,12 +250,18 @@ public static partial class GitWizardApi
             .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    public static Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
+    public static async Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
     {
         EnsureLocalFolderExists();
         var path = GetCachedRepositoryListPath();
         var content = string.Join(Environment.NewLine, paths);
-        return File.WriteAllTextAsync(path, content, cancellationToken);
+        var repair = LocalEntryCreated;
+        var created = repair is not null && !File.Exists(path);
+        await File.WriteAllTextAsync(path, content, cancellationToken).ConfigureAwait(false);
+        if (created)
+        {
+            repair?.Invoke();
+        }
     }
 
     public static void SaveCachedRepositoryPaths(IEnumerable<string> paths)

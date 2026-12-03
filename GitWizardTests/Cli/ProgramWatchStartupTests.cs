@@ -3,6 +3,7 @@ using GitWizard.CLI;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using MFTLib.Index;
 using MFTLibTestExtensions;
 
 namespace GitWizardTests;
@@ -12,12 +13,15 @@ namespace GitWizardTests;
 public class ProgramWatchStartupTests
 {
     LocalFilesSandbox? _sandbox;
+    string? _previousInvokingUser;
     string _root = null!;
 
     [SetUp]
     public void SetUp()
     {
         VolumeChangeSourceFactory._isElevatedOverride = () => true;
+        _previousInvokingUser = Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable);
+        Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, null);
         GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _root = Path.Combine(_sandbox.Path, "search");
@@ -34,36 +38,147 @@ public class ProgramWatchStartupTests
         }
         finally
         {
+            Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, _previousInvokingUser);
             VolumeChangeSourceFactory.ResetToDefaults();
         }
     }
 
-    static RepositoryDiscoveryCoordinator CreateCoordinator(PackedIndexFixture files)
-    {
-        var dependencies = new RepositoryDiscoveryDependencies
+    static RepositoryDiscoveryCoordinator CreateWindowsCoordinator(
+        Func<IReadOnlyList<string>, CacheMode, IProgress<IndexScanProgress>?, CancellationToken, Task<MftIndexSession>> openIndexAsync,
+        Func<string, RepositoryCandidateKind, bool>? candidateExists = null) =>
+        new(new RepositoryDiscoveryDependencies
         {
             IsWindows = true,
             IsLinux = false,
+            OpenIndexAsync = openIndexAsync,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            OpenIndexAsync = (roots, _, _, _) => files.OpenDirectorySessionAsync(roots),
             ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
             WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = (path, _) => Directory.Exists(path),
+            CandidateExists = candidateExists ?? RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
-        };
-        return new RepositoryDiscoveryCoordinator(dependencies);
-    }
+        });
+
+    static RepositoryDiscoveryCoordinator CreateCoordinator(PackedIndexFixture files) =>
+        CreateWindowsCoordinator((roots, _, _, _) => files.OpenDirectorySessionAsync(roots), (path, _) => Directory.Exists(path));
 
     // Discover before arming so repositories created since the last cache write are tracked.
     static async Task<List<string>> LoadTrackedRepositoryPathsAsync(
-        GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator coordinator)
+        GitWizardConfiguration configuration, RepositoryDiscoveryCoordinator coordinator)
     {
         var retainedRoots = await GitWizardApi.GetCachedRepositoryPathsAsync() ?? [];
-        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, retainedRoots);
-
-        await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
+        await using var startup = await coordinator.PrepareWatchAsync(
+            new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, retainedRoots), null, CancellationToken.None);
         return [.. startup.Inventory.Paths];
+    }
+
+    static RepositoryDiscoveryCoordinator CreateLinuxCoordinator(
+        Func<IVolumeChangeSource> createSource,
+        Func<DiscoveryRequest, string, CancellationToken, Task<RecursiveDiscovery>> crawlRootAsync) =>
+        new(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = false,
+            IsLinux = true,
+            CrawlRootAsync = crawlRootAsync,
+            CreateLinuxSource = createSource,
+            OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
+            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
+            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            CandidateExists = RepositoryCandidateProbe.Exists
+        });
+
+    sealed class CreationRepairRecorder
+    {
+        readonly Lock _gate = new();
+        readonly HashSet<string> _repairedPaths = new(StringComparer.Ordinal);
+        readonly List<(uint UserId, string[] NewlyRepaired)> _batches = [];
+        readonly TaskCompletionSource _logFileRepaired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task LogFileRepaired => _logFileRepaired.Task;
+
+        public int Reassign(string folder, uint userId)
+        {
+            lock (_gate)
+            {
+                string[] existing = Directory.Exists(folder)
+                    ? [folder, .. Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)]
+                    : [];
+                var newlyRepaired = existing.Where(_repairedPaths.Add).ToArray();
+                _batches.Add((userId, newlyRepaired));
+                if (newlyRepaired.Any(path => Path.GetFileName(path).StartsWith("GitWizardLog_", StringComparison.Ordinal)))
+                {
+                    _logFileRepaired.TrySetResult();
+                }
+                return 0;
+            }
+        }
+
+        public (uint UserId, string[] NewlyRepaired)[] Snapshot()
+        {
+            lock (_gate)
+            {
+                return [.. _batches];
+            }
+        }
+    }
+
+    [Test]
+    public async Task RunWatchCommandAsync_FreshDataFolder_RepairsEachEntryAtCreation_Issue624()
+    {
+        var freshHome = Path.Combine(_sandbox!.Path, "fresh-home");
+        var repositoryPath = GitWizardApi.NormalizePath(Directory.CreateDirectory(Path.Combine(_root, "watched-repository")).FullName);
+        Directory.CreateDirectory(Path.Combine(repositoryPath, ".git"));
+        var recorder = new CreationRepairRecorder();
+        var source = new ScriptedVolumeChangeSource { KeepWatching = true };
+        var coordinator = CreateLinuxCoordinator(
+            () => source,
+            async (_, _, cancellationToken) =>
+            {
+                await recorder.LogFileRepaired.WaitAsync(TestTimeouts.HangGuard, cancellationToken);
+                return new RecursiveDiscovery([repositoryPath], [], new Dictionary<string, string>());
+            });
+        var originalLogMethod = GitWizardLog.LogMethod;
+        GitWizardLog.CloseCurrentLogFile();
+        Environment.SetEnvironmentVariable("GITWIZARD_HOME", freshHome);
+        Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, "1000");
+        GitWizardLog.LogMethod = _ => { };
+        GitWizardLog.SilentMode = false;
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            await using var stdout = new StringWriter();
+            await using var stderr = new StringWriter();
+            var configuration = new GitWizardConfiguration { SearchPaths = { _root }, IncludeTempDirectories = true };
+            var watchTask = Program.RunWatchCommandAsync(CliParser.Parse(["--watch"]), configuration, coordinator,
+                (stdout, stderr), () => Program.BeginDataFolderOwnership(recorder.Reassign, _ => new MemoryStream()), cancellation.Token);
+            await source.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+            var whileWatching = recorder.Snapshot();
+            var logFolderPath = GitWizardApi.GetLogFolderPath();
+            var logFilePath = Directory.GetFiles(logFolderPath, "GitWizardLog_*.log").Single();
+            var listPath = GitWizardApi.GetCachedRepositoryListPath();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(watchTask.IsCompleted, Is.False);
+                Assert.That(whileWatching.Select(batch => batch.UserId), Is.EqualTo([1000u, 1000u, 1000u, 1000u, 1000u]));
+                Assert.That(whileWatching.Select(batch => batch.NewlyRepaired),
+                    Is.EqualTo((string[][])[[], [freshHome], [logFolderPath], [logFilePath], [listPath]]));
+            }
+
+            await cancellation.CancelAsync();
+            var exitCode = await watchTask.WaitAsync(TestTimeouts.HangGuard);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.Zero);
+                Assert.That(GitWizardApi.LocalEntryCreated, Is.Null);
+                Assert.That(await File.ReadAllTextAsync(listPath), Is.EqualTo(repositoryPath));
+            }
+        }
+        finally
+        {
+            GitWizardLog.CloseCurrentLogFile();
+            GitWizardLog.SilentMode = true;
+            GitWizardLog.LogMethod = originalLogMethod;
+            Environment.SetEnvironmentVariable("GITWIZARD_HOME", _sandbox.Path);
+        }
     }
 
     [Test]
@@ -100,17 +215,7 @@ public class ProgramWatchStartupTests
         var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
         var session = await files.OpenDirectorySessionAsync([files.TreePath], scripted);
 
-        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
-        {
-            IsWindows = true,
-            IsLinux = false,
-            CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            OpenIndexAsync = (_, _, _, _) => Task.FromResult(session),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = RepositoryCandidateProbe.Exists,
-            CreateLinuxSource = () => throw new PlatformNotSupportedException()
-        });
+        var coordinator = CreateWindowsCoordinator((_, _, _, _) => Task.FromResult(session));
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
@@ -133,25 +238,17 @@ public class ProgramWatchStartupTests
         var source = new DiagnosticVolumeChangeSource();
         var marksInstalled = false;
 
-        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
-        {
-            IsWindows = false,
-            IsLinux = true,
-            CrawlRootAsync = (_, _, _) =>
-            {
-                Assert.That(marksInstalled, Is.True, "Marks must be installed before recursive crawling.");
-                return Task.FromResult(new RecursiveDiscovery([normalized], [], new Dictionary<string, string>()));
-            },
-            OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = RepositoryCandidateProbe.Exists,
-            CreateLinuxSource = () =>
+        var coordinator = CreateLinuxCoordinator(
+            () =>
             {
                 marksInstalled = true;
                 return source;
-            }
-        });
+            },
+            (_, _, _) =>
+            {
+                Assert.That(marksInstalled, Is.True, "Marks must be installed before recursive crawling.");
+                return Task.FromResult(new RecursiveDiscovery([normalized], [], new Dictionary<string, string>()));
+            });
 
         var config = new GitWizardConfiguration { SearchPaths = { _root } };
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
@@ -169,20 +266,10 @@ public class ProgramWatchStartupTests
     {
         using var files = new PackedIndexFixture();
         var openCount = 0;
-        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        var coordinator = CreateWindowsCoordinator((_, _, _, _) =>
         {
-            IsWindows = true,
-            IsLinux = false,
-            CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            OpenIndexAsync = (_, _, _, _) =>
-            {
-                Interlocked.Increment(ref openCount);
-                throw new InvalidOperationException("MFT access denied");
-            },
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = RepositoryCandidateProbe.Exists,
-            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+            Interlocked.Increment(ref openCount);
+            throw new InvalidOperationException("MFT access denied");
         });
 
         var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = { files.TreePath } }, DiscoveryPurpose.Watch, false, false, []);
@@ -207,17 +294,7 @@ public class ProgramWatchStartupTests
         var session = await StatusSessions.OpenRequestedAsync(files, [files.TreePath, dRoot],
             [('C', SyntheticDriveBehavior.Ready), ('D', SyntheticDriveBehavior.ProducerFails)], scripted);
 
-        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
-        {
-            IsWindows = true,
-            IsLinux = false,
-            CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            OpenIndexAsync = (_, _, _, _) => Task.FromResult(session),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = RepositoryCandidateProbe.Exists,
-            CreateLinuxSource = () => throw new PlatformNotSupportedException()
-        });
+        var coordinator = CreateWindowsCoordinator((_, _, _, _) => Task.FromResult(session));
 
         var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = { files.TreePath, dRoot } }, DiscoveryPurpose.Watch, false, false, []);
         await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
@@ -240,7 +317,7 @@ public class ProgramWatchStartupTests
 
         await using var stdout = new StringWriter();
         await using var stderr = new StringWriter();
-        var exitCode = await Program.RunWatchAsync(runConfig, config, coordinator, stdout, stderr, CancellationToken.None);
+        var exitCode = await Program.RunCommandCoreAsync(runConfig, config, coordinator, stdout, stderr, CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {
@@ -285,20 +362,10 @@ public class ProgramWatchStartupTests
 
         var treePath = files.TreePath;
         IReadOnlyList<string>? requestedDrives = null;
-        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        var coordinator = CreateWindowsCoordinator((drives, _, _, _) =>
         {
-            IsWindows = true,
-            IsLinux = false,
-            CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            OpenIndexAsync = (drives, _, _, _) =>
-            {
-                requestedDrives = drives;
-                throw new InvalidOperationException("MFT access denied");
-            },
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
-            CandidateExists = RepositoryCandidateProbe.Exists,
-            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+            requestedDrives = drives;
+            throw new InvalidOperationException("MFT access denied");
         });
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };

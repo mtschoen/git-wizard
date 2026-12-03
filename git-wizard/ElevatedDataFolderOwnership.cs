@@ -7,10 +7,8 @@ namespace GitWizard.CLI;
 /// (GITWIZARD_HOME), so every file it creates there (log, report, configuration, caches) would be
 /// root-owned and lock the user's later runs out. Holding one of these for the life of the child
 /// hands everything under that folder back to the invoking user (sudo supplies SUDO_UID):
-/// on entry (the log exists by then, and a killed child may have left residue), on disposal, and
-/// when SIGTERM or SIGHUP end the child without unwinding the watch. SIGKILL cannot be caught; the
-/// next elevated start repairs what it leaves. One seam covers every write site, so no
-/// file-creating code needs to know about elevation.
+/// after creation, on entry to repair any residue, on disposal, and when SIGTERM or SIGHUP
+/// end the child without unwinding the watch.
 /// </summary>
 internal sealed class ElevatedDataFolderOwnership : IDisposable
 {
@@ -76,7 +74,7 @@ internal sealed class ElevatedDataFolderOwnership : IDisposable
         Reassign();
     }
 
-    void Reassign()
+    internal void Reassign()
     {
         var failures = _reassign(_dataFolder, _invokingUserId);
         if (failures > 0)

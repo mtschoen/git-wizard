@@ -637,6 +637,7 @@ class PreflightTests(unittest.TestCase):
                     "-c",
                     "Release",
                     "-p:Platform=x64",
+                    "-p:EnableSourceLink=false",
                 ],
                 [
                     "dotnet",
@@ -645,6 +646,7 @@ class PreflightTests(unittest.TestCase):
                     "-c",
                     "Release",
                     "-p:Platform=x64",
+                    "-p:EnableSourceLink=false",
                 ],
             ],
             dotnet_calls,

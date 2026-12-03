@@ -4,8 +4,11 @@ using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Watch.Linux;
 
-// Request and output limits and the root filter, split from LinuxWatchHelperHostTests to keep each file small.
-public partial class LinuxWatchHelperHostTests
+// Request and output byte limits and the armed-root filter for LinuxWatchHelperHost, separated
+// from lifecycle and shutdown tests in LinuxWatchHelperHostTests to keep each fixture focused.
+[TestFixture]
+[NonParallelizable]
+public class LinuxWatchHelperHostLimitsTests
 {
     /// <summary>Accepts a few writes, then leaves every later write pending until released, like a pipe nobody reads.</summary>
     sealed class StallingWriteStream(int writesBeforeStall) : Stream
@@ -138,7 +141,7 @@ public partial class LinuxWatchHelperHostTests
         ];
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource { Mode = WatchReadinessMode.FilesystemMarks };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         await pipes.SendRequestAsync(new ArmRequestFrame(roots));
         await pipes.ReadFrameAsync<ArmResultFrame>();
         await pipes.SendRequestAsync(new WatchRequestFrame());
@@ -155,7 +158,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -186,7 +189,7 @@ public partial class LinuxWatchHelperHostTests
             }
 
             await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            var exitCode = await FinishAsync(host);
+            var exitCode = await host.WaitAsync(TestTimeouts.ShortHangGuard);
             var written = output.WrittenLines;
 
             using (Assert.EnterMultipleScope())
@@ -212,7 +215,7 @@ public partial class LinuxWatchHelperHostTests
         const int limit = 200;
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource();
-        var host = RunHost(pipes, source, limits: new LinuxWatchHelperLimits(limit, 1024 * 1024));
+        var host = pipes.RunHost(source, limits: new LinuxWatchHelperLimits(limit, 1024 * 1024));
         await pipes.ReadFrameAsync<HelloFrame>();
 
         await pipes.SendRequestLineAsync(ArmRequestOfExactLength(limit + bytesOverLimit));
@@ -233,7 +236,7 @@ public partial class LinuxWatchHelperHostTests
                 Assert.That(source.ArmedVolumes, Is.Null);
             }
 
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
         }
     }
 
@@ -242,7 +245,7 @@ public partial class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource();
-        var host = RunHost(pipes, source, limits: new LinuxWatchHelperLimits(64, 1024 * 1024));
+        var host = pipes.RunHost(source, limits: new LinuxWatchHelperLimits(64, 1024 * 1024));
         await pipes.ReadFrameAsync<HelloFrame>();
 
         await pipes.SendRequestLineAsync(new string('x', 50_000));
@@ -258,7 +261,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -275,7 +278,7 @@ public partial class LinuxWatchHelperHostTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(rejection.Message, Is.EqualTo("Rejected request: the request exceeds 16 MiB."));
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
         }
     }
 }

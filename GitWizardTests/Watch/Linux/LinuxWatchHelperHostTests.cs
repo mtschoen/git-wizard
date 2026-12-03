@@ -9,7 +9,7 @@ namespace GitWizardTests.Watch.Linux;
 
 [TestFixture]
 [NonParallelizable]
-public partial class LinuxWatchHelperHostTests
+public class LinuxWatchHelperHostTests
 {
     sealed class FailingWriteStream : Stream
     {
@@ -70,17 +70,6 @@ public partial class LinuxWatchHelperHostTests
         }
     }
 
-    static Task<int> RunHost(HelperPipes pipes, IVolumeChangeSource source, TextWriter? diagnostics = null,
-        LinuxWatchHelperLimits? limits = null) =>
-        Task.Run(() => LinuxWatchHelperHost.RunAsync(pipes.HelperInput, pipes.HelperOutput, diagnostics ?? TextWriter.Null,
-            () => true, () => source, new LinuxWatchHelperOptions(null, limits ?? LinuxWatchHelperLimits.Default)));
-
-    static async Task<int> FinishAsync(Task<int> host)
-    {
-        var exitCode = await host.WaitAsync(TestTimeouts.ShortHangGuard);
-        return exitCode;
-    }
-
     [Test]
     public async Task NotRoot_RefusesBeforeCreatingTheSource()
     {
@@ -122,7 +111,7 @@ public partial class LinuxWatchHelperHostTests
             Mode = WatchReadinessMode.FilesystemMarks,
             ArmErrors = new Dictionary<string, string> { ["/missing"] = "Directory does not exist: /missing" }
         };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
 
         Assert.That(await pipes.ReadFrameAsync(), Is.EqualTo(new HelloFrame(LinuxWatchHelperProtocol.Version)));
         await pipes.SendRequestAsync(new ArmRequestFrame(["/repos", "/missing"]));
@@ -138,7 +127,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     [Test]
@@ -155,7 +144,7 @@ public partial class LinuxWatchHelperHostTests
         var native = new FakeFanotifyNative(1, new FanotifyNativeCallResult(-1, FanotifyError.NotPermitted),
             new FanotifyNativeCallResult(-1, FanotifyError.NotPermitted));
         await using var source = new FanotifyVolumeChangeSource(native);
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
 
         Assert.That(await pipes.ReadFrameAsync(), Is.EqualTo(new HelloFrame(LinuxWatchHelperProtocol.Version)));
         await pipes.SendRequestAsync(new ArmRequestFrame([upper, lower]));
@@ -169,7 +158,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -186,7 +175,7 @@ public partial class LinuxWatchHelperHostTests
         ];
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource { Mode = WatchReadinessMode.FilesystemMarks, ArmStatuses = statuses };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
 
         Assert.That(await pipes.ReadFrameAsync(), Is.EqualTo(new HelloFrame(LinuxWatchHelperProtocol.Version)));
         await pipes.SendRequestAsync(new ArmRequestFrame([upper, lower, "/x/other", "/y/third"]));
@@ -196,7 +185,7 @@ public partial class LinuxWatchHelperHostTests
         Assert.That(readiness.Volumes, Is.EquivalentTo(statuses));
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -213,7 +202,7 @@ public partial class LinuxWatchHelperHostTests
         var native = new FakeFanotifyNative(1, new FanotifyNativeCallResult(0, 0),
             new FanotifyNativeCallResult(-1, FanotifyError.NotPermitted));
         await using var source = new FanotifyVolumeChangeSource(native);
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
 
         Assert.That(await pipes.ReadFrameAsync(), Is.EqualTo(new HelloFrame(LinuxWatchHelperProtocol.Version)));
         await pipes.SendRequestAsync(new ArmRequestFrame([upper, lower]));
@@ -231,7 +220,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -250,7 +239,7 @@ public partial class LinuxWatchHelperHostTests
         await using var pipes = new HelperPipes();
         var native = new FakeFanotifyNative { InitializeResult = new FanotifyNativeCallResult(7, 0), PollResult = -1 };
         await using var source = new FanotifyVolumeChangeSource(native);
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         Assert.That(await pipes.ReadFrameAsync(), Is.EqualTo(new HelloFrame(LinuxWatchHelperProtocol.Version)));
         await pipes.SendRequestAsync(new ArmRequestFrame(roots));
         await pipes.ReadFrameAsync<ArmResultFrame>();
@@ -265,7 +254,7 @@ public partial class LinuxWatchHelperHostTests
             Assert.That(readiness.Volumes.Select(volume => (volume.Volume, volume.State, volume.ExclusionReason)), Is.EquivalentTo(
                 roots.Select(root => (root, VolumeWatchState.Excluded, (string?)"fanotify poll failed."))));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify poll failed.")));
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
         }
     }
 
@@ -274,7 +263,7 @@ public partial class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource(autoStartPump: false) { Mode = WatchReadinessMode.FilesystemMarks };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         await pipes.SendRequestAsync(new ArmRequestFrame(["/repos"]));
         await pipes.ReadFrameAsync<ArmResultFrame>();
 
@@ -299,7 +288,7 @@ public partial class LinuxWatchHelperHostTests
             Assert.That(((BatchFrame)secondFrame!).Batch.Entries, Is.EqualTo(second.Entries));
             Assert.That(failure, Is.EqualTo(new DriveFailedFrame("/repos", "watch failed")));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify event queue overflowed.")));
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -309,7 +298,7 @@ public partial class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource { Mode = WatchReadinessMode.FilesystemMarks };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         await pipes.SendRequestAsync(new ArmRequestFrame(["/srv/data/repos"]));
         await pipes.ReadFrameAsync<ArmResultFrame>();
         await pipes.SendRequestAsync(new WatchRequestFrame());
@@ -339,7 +328,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 
     [Test]
@@ -347,7 +336,7 @@ public partial class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource { Mode = WatchReadinessMode.FilesystemMarks };
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         await pipes.SendRequestAsync(new ArmRequestFrame(["/repos"]));
         await pipes.ReadFrameAsync<ArmResultFrame>();
         await pipes.SendRequestAsync(new WatchRequestFrame());
@@ -357,7 +346,7 @@ public partial class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -421,7 +410,7 @@ public partial class LinuxWatchHelperHostTests
             expire.SetResult();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
                 Assert.That(closed.Task.IsCompleted, Is.False, "The native call still owns its descriptor.");
             }
         }
@@ -451,7 +440,7 @@ public partial class LinuxWatchHelperHostTests
             await pipes.CloseClientInputAsync();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
                 Assert.That(source.DisposeCount, Is.EqualTo(1));
             }
         }
@@ -493,13 +482,13 @@ public partial class LinuxWatchHelperHostTests
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DriveFailedFrame("/repos", "drive failed"))));
                 Assert.That(await lines.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard),
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DiedFrame("source ended"))));
-                Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
             }
         }
         else
         {
             expire.SetResult();
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
     }
 
@@ -566,7 +555,7 @@ public partial class LinuxWatchHelperHostTests
             await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
         finally
         {
@@ -612,7 +601,7 @@ public partial class LinuxWatchHelperHostTests
             await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
         finally
         {
@@ -637,7 +626,7 @@ public partial class LinuxWatchHelperHostTests
 
         source.KillSource("source ended");
 
-        Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
     }
 
     [Test]
@@ -653,7 +642,7 @@ public partial class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
             Assert.That(diagnostics.ToString(), Does.Contain("Synthetic reader failure"));
         }
@@ -669,7 +658,7 @@ public partial class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource();
-        var host = RunHost(pipes, source);
+        var host = pipes.RunHost(source);
         await pipes.ReadFrameAsync<HelloFrame>();
 
         await pipes.SendRequestLineAsync(request);
@@ -686,7 +675,7 @@ public partial class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     // A watch that never suspends must not keep the stdin reader from seeing end of input.
@@ -749,14 +738,14 @@ public partial class LinuxWatchHelperHostTests
             source.Release();
         }
 
-        Assert.That(await FinishAsync(host), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     [Test]
     public async Task SecondArm_IsRejected()
     {
         await using var pipes = new HelperPipes();
-        var host = RunHost(pipes, new ReadinessVolumeChangeSource());
+        var host = pipes.RunHost(new ReadinessVolumeChangeSource());
         await pipes.SendRequestAsync(new ArmRequestFrame(["/repos"]));
         await pipes.ReadFrameAsync<ArmResultFrame>();
 
@@ -765,6 +754,6 @@ public partial class LinuxWatchHelperHostTests
 
         Assert.That(rejection.Message, Does.Contain("already armed"));
         await pipes.CloseClientInputAsync();
-        await FinishAsync(host);
+        await host.WaitAsync(TestTimeouts.ShortHangGuard);
     }
 }

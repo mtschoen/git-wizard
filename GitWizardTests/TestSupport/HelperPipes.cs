@@ -1,5 +1,6 @@
 using System.IO.Pipelines;
 using System.Text;
+using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 
 namespace GitWizardTests.TestSupport;
@@ -139,6 +140,11 @@ sealed class HelperPipes : IAsyncDisposable
     public Stream HelperOutput { get; }
     public Stream ClientInput { get; }
     public Stream ClientOutput { get; }
+
+    /// <summary>Runs <see cref="LinuxWatchHelperHost"/> on a background task over <see cref="HelperInput"/> and <see cref="HelperOutput"/>.</summary>
+    public Task<int> RunHost(IVolumeChangeSource source, TextWriter? diagnostics = null, LinuxWatchHelperLimits? limits = null) =>
+        Task.Run(() => LinuxWatchHelperHost.RunAsync(HelperInput, HelperOutput, diagnostics ?? TextWriter.Null,
+            () => true, () => source, new LinuxWatchHelperOptions(null, limits ?? LinuxWatchHelperLimits.Default)));
 
     /// <summary>Writes one frame as the helper.</summary>
     public Task SendFrameAsync(LinuxWatchHelperFrame frame) => SendLineAsync(LinuxWatchHelperProtocol.Serialize(frame));

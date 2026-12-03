@@ -7,7 +7,7 @@ This document describes the directory layout, naming conventions, and verificati
 1. **One test class per file**: Each file declaring a test fixture declares exactly one test class.
 2. **Matching file name**: The file name matches the test class name exactly: `<FixtureName>.cs`.
 3. **Globally unique simple fixture names**: No two test fixtures in the test assembly share a simple class name, even across different namespaces or folders.
-4. **No partial test classes**: Test fixtures are not split across `partial` class declarations. When a test family grows large, it is split into independent fixtures by concern.
+4. **One handwritten file per fixture**: A test fixture cannot span handwritten source files. When a test family grows large, it is split into independent fixtures by concern; `partial` itself is valid for source generation (such as `[LibraryImport]` or `[GeneratedRegex]`).
 5. **No nested test fixtures**: Test fixtures are top-level classes. Non-fixture helpers and test doubles may be nested when private to that fixture, or placed in `TestSupport/` when shared.
 6. **Production-area folders**: Every test fixture lives in a subdirectory corresponding to its production area, never in the test project root.
 7. **Namespace stability**: Moving a file into a subfolder preserves its existing namespace unless a namespace migration is explicitly planned. `GlobalTestSetup` remains in `namespace GitWizardTests` so its assembly-level setup covers all fixtures.
@@ -57,7 +57,7 @@ Fixtures exercising `MainViewModel` and its composed view models live under `Git
 
 ### Source-Layout Check
 
-The following script validates that all C# source files under `GitWizardTests/` adhere to the naming, folder, single-class, and non-partial rules:
+The following script validates that all C# source files under `GitWizardTests/` adhere to the naming, folder, single-class, and one-handwritten-file-per-fixture rules (`partial` within one file is allowed for source generation, while `owners` rejects a fixture declared across multiple files):
 
 ```powershell
 $paths = @('GitWizardTests')
@@ -92,8 +92,6 @@ for path in files:
             failures.append(f'{path}: expected one matching fixture, found {fixtures}')
         if path.parent == Path('GitWizardTests'):
             failures.append(f'{path}: fixture belongs in a production-area folder')
-        if re.search(r'^.*\bpartial\s+class\b', text, re.MULTILINE):
-            failures.append(f'{path}: split by concern instead of partial declarations')
     for name in fixtures:
         owners[name].append(str(path))
     if re.search(r'^[ \t]+.*\bclass\s+\w*Tests\b', text, re.MULTILINE):

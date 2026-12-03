@@ -1,6 +1,7 @@
 # Self-tests for scripts/cli-verb-matrix.ps1 and its helpers. Portable checks use pwsh stubs everywhere;
 # Windows job-object and generated .cmd checks run only on Windows. They never run the real git-wizard.exe,
 # so they need no build, no administrator rights and no state folder. Run: pwsh -NoProfile -File ci/script-tests/cli-verb-matrix.tests.ps1
+# Kept in one self-test file so the shared scratch root, compiled job-object type and cleanup backstop run once.
 $ErrorActionPreference = 'Stop'
 $scriptsRoot = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'scripts'
 
@@ -28,6 +29,29 @@ function Invoke-StubRow([hashtable]$Row, [hashtable]$Context = @{}, [int]$Timeou
     $stubRow.Arguments = @('-NoProfile', '-Command', $Row.Command)
     $stubRow.Remove('Command')
     Invoke-MatrixRow -Row $stubRow -ExecutablePath $pwshPath -Context $Context -Environment @{} -TimeoutSeconds $TimeoutSeconds
+}
+
+function Read-TimeoutLaunchRecord([string]$Path) {
+    $lines = @(Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue)
+    $expectedLineCount = if ($IsWindows) { 2 } else { 1 }
+    $processId = 0
+    if ($lines.Count -ne $expectedLineCount -or -not [int]::TryParse($lines[0], [ref]$processId) -or $processId -le 0) { return $null }
+    if ($IsWindows -and [string]::IsNullOrWhiteSpace($lines[1])) { return $null }
+    [pscustomobject]@{ ProcessId = $processId; WindowStyle = if ($IsWindows) { $lines[1] } else { '' } }
+}
+
+function Wait-TimeoutLaunchRecord([string]$Path, $Process, [int]$ReadinessSeconds = 120) {
+    $deadline = (Get-Date).AddSeconds($ReadinessSeconds)
+    while ($null -eq (Read-TimeoutLaunchRecord $Path) -and -not $Process.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
+}
+
+function Get-TimeoutLaunchRecord([string]$Path, $Result) {
+    $record = Read-TimeoutLaunchRecord $Path
+    if ($null -ne $record) { return $record }
+    $rawRecord = if (Test-Path -LiteralPath $Path) { (Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue) -replace "\r?\n", '\n' } else { '<missing>' }
+    $problems = if ($Result.Problems.Count -gt 0) { $Result.Problems -join '; ' } else { '<none>' }
+    $output = if ($Result.Excerpt) { $Result.Excerpt -replace "\r?\n", ' | ' } else { '<empty>' }
+    throw "timeout launch record missing or invalid ($Path = '$rawRecord'); problems: $problems; output: $output"
 }
 
 try {
@@ -66,24 +90,58 @@ try {
     Assert-Equal 'FAIL' $result.Status 'setup failure'
     Assert-True $result.Fatal 'fatal flag is carried'
 
-    # A timeout fails the row and kills the whole process tree, grandchild included.
-    $pidFile = Join-Path $scratch 'grandchild.pid'
+    # A timeout fails the row and kills the whole process tree, grandchild included. The row's clock must
+    # start only once the stub has published the grandchild's complete launch record, or a slow host times
+    # the row out before the stub has spawned anything (issue 647). A breakpoint on the helper's wait holds
+    # the wait until the record is complete or the stub exits; the delayed stub proves the hold decides.
+    $invalidLaunchFile = Join-Path $scratch 'invalid-grandchild.pid'
+    $script:probeReads = 0
+    $exitingProcess = [pscustomobject]@{}
+    $exitingProcess | Add-Member -MemberType ScriptProperty -Name HasExited -Value { (++$script:probeReads) -ge 2 }
+    Wait-TimeoutLaunchRecord $invalidLaunchFile $exitingProcess 120
+    Assert-Equal 2 $script:probeReads 'timeout readiness loop stops when the launched process exits'
+    Remove-Variable probeReads -Scope Script
+    Set-Content -LiteralPath $invalidLaunchFile -Value $(if ($IsWindows) { '42' } else { 'not-a-pid' })
+    $diagnosticMessage = try {
+        $null = Get-TimeoutLaunchRecord $invalidLaunchFile ([pscustomobject]@{ Problems = @('exit code 23, expected 0'); Excerpt = 'stub startup failed' }); ''
+    }
+    catch { $_.Exception.Message }
+    Assert-Contains $diagnosticMessage 'timeout launch record missing or invalid' 'invalid launch record diagnostic'
+    Assert-Contains $diagnosticMessage 'exit code 23, expected 0' 'invalid launch record includes row problems'
+    Assert-Contains $diagnosticMessage 'stub startup failed' 'invalid launch record includes captured output'
+
+    $helperPath = Join-Path $scriptsRoot 'cli-verb-matrix.helpers.ps1'
+    $waitLine = (Select-String -LiteralPath $helperPath -SimpleMatch '$timedOut = -not $process.WaitForExit(').LineNumber
     # Start-Process without -NoNewWindow gives the child its own console; on Windows that is a visible
     # window per run unless it is hidden. -WindowStyle is Windows-only.
     $hiddenWindow = if ($IsWindows) { ' -WindowStyle Hidden' } else { '' }
     $grandchildRecord = if ($IsWindows) { '@($child.Id, [string]$child.StartInfo.WindowStyle)' } else { '$child.Id' }
-    $command = "`$child = Start-Process -FilePath '$pwshPath' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120'$hiddenWindow -PassThru; " +
-        "Set-Content -LiteralPath '$pidFile' -Value $grandchildRecord; Start-Sleep -Seconds 120"
-    $result = Invoke-StubRow @{ Name = 'timeout'; Command = $command } -TimeoutSeconds 3
-    Assert-Equal 'FAIL' $result.Status 'timed out row'
-    Assert-Contains ($result.Problems -join ';') 'timed out after 3 seconds' 'timeout message'
-    $grandchildLaunch = @(Get-Content -LiteralPath $pidFile)
-    $grandchildId = [int]$grandchildLaunch[0]
-    $deadline = (Get-Date).AddSeconds(10)
-    while ((Get-Process -Id $grandchildId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
-    Assert-True ($null -eq (Get-Process -Id $grandchildId -ErrorAction SilentlyContinue)) 'the timed-out grandchild process is still alive'
-    if ($IsWindows) {
-        Assert-Equal 'Hidden' $grandchildLaunch[1] 'timed-out grandchild window style'
+    foreach ($delaySeconds in @(0, 5)) {
+        $pidFile = Join-Path $scratch "grandchild-$delaySeconds.pid"
+        $command = "Start-Sleep -Seconds $delaySeconds; `$child = Start-Process -FilePath '$pwshPath' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120'$hiddenWindow -PassThru; " +
+            "Set-Content -LiteralPath '$pidFile' -Value $grandchildRecord; Start-Sleep -Seconds 120"
+        $script:timeoutProbe = @{ PidFile = $pidFile }
+        $breakpoint = Set-PSBreakpoint -Script $helperPath -Line $waitLine -Action {
+            Wait-TimeoutLaunchRecord $script:timeoutProbe.PidFile $process
+        }
+        try {
+            $result = Invoke-StubRow @{ Name = 'timeout'; Command = $command } -TimeoutSeconds 3
+        }
+        finally {
+            Remove-PSBreakpoint $breakpoint
+            Remove-Variable timeoutProbe -Scope Script
+        }
+        $grandchildLaunch = Get-TimeoutLaunchRecord $pidFile $result
+        $rowDiagnostics = "problems: $($result.Problems -join '; '); output: $($result.Excerpt -replace "\r?\n", ' | ')"
+        Assert-Equal 'FAIL' $result.Status "timed out row ($rowDiagnostics)"
+        Assert-Contains ($result.Problems -join ';') 'timed out after 3 seconds' "timeout message ($rowDiagnostics)"
+        $grandchildId = $grandchildLaunch.ProcessId
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Process -Id $grandchildId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        Assert-True ($null -eq (Get-Process -Id $grandchildId -ErrorAction SilentlyContinue)) 'the timed-out grandchild process is still alive'
+        if ($IsWindows) {
+            Assert-Equal 'Hidden' $grandchildLaunch.WindowStyle 'timed-out grandchild window style'
+        }
     }
 
     if ($IsWindows) {
@@ -121,15 +179,19 @@ try {
         $raceCommand = $orphanCommand.Replace($orphanPidFile, $racePidFile).Replace('exit 0',
             "`$ready = [System.Threading.EventWaitHandle]::OpenExisting('$readyName'); `$null = `$ready.Set(); " +
             "`$release = [System.Threading.EventWaitHandle]::OpenExisting('$releaseName'); if (-not `$release.WaitOne(30000)) { exit 9 }; exit 0")
-        $helperPath = Join-Path $scriptsRoot 'cli-verb-matrix.helpers.ps1'
         $trackingLine = (Select-String -LiteralPath $helperPath -SimpleMatch '$script:MatrixStartedProcesses.Add($process)').LineNumber
         $inputLine = (Select-String -LiteralPath $helperPath -SimpleMatch '$capture.StandardInput.Close()').LineNumber
+        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class GatewizardSuspendProbe { [DllImport("ntdll.dll")] public static extern int NtQueryInformationThread(IntPtr thread, int informationClass, ref uint information, int length, ref uint returned); }'
         $script:launchProbe = @{ Reached = $false; Suspended = $false; Ready = $ready; Release = $release }
         $breakpoints = @(
             Set-PSBreakpoint -Script $helperPath -Line $trackingLine -Action {
                 $script:launchProbe.Reached = $true
-                $thread = $process.Threads[0]
-                $script:launchProbe.Suspended = $thread.ThreadState -eq 'Wait' -and $thread.WaitReason -eq 'Suspended'
+                # The kernel's suspend count of the launch's own primary thread handle: set by CREATE_SUSPENDED
+                # and independent of scheduling, unlike a Process.Threads state snapshot (issue 643).
+                $primaryThread = $launch.GetType().GetField('primaryThread', [System.Reflection.BindingFlags]'NonPublic,Instance').GetValue($launch)
+                $suspendCount = [uint32]0
+                $status = [GatewizardSuspendProbe]::NtQueryInformationThread($primaryThread, 35, [ref]$suspendCount, 4, [ref]([uint32]0))
+                $script:launchProbe.Suspended = $status -eq 0 -and $suspendCount -ge 1
                 if (-not $script:launchProbe.Suspended) { $null = $script:launchProbe.Ready.WaitOne(30000) }
             }
             Set-PSBreakpoint -Script $helperPath -Line $inputLine -Action { $null = $script:launchProbe.Release.Set() }

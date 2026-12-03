@@ -10,7 +10,8 @@ Use these files rather than copying a machine-specific MSBuild path.
 
 `init.ps1`, `init.sh`, `ci/gates.sh`, `scripts/run-coverage.ps1` and `scripts/update-screenshots.ps1`
 set `DOTNET_GENERATE_ASPNET_CERTIFICATE=false` before invoking the SDK. The coverage script
-also sets it inside its elevated runner. This opt-out applies to those script invocations.
+also sets it inside its elevated runner, and `scripts/verify-windows.sh` sets it in the preamble shared by
+every remote PowerShell step because a caller's environment does not reach the remote process. This opt-out applies to those script invocations.
 For direct `dotnet` commands in an isolated run, set the variable in the calling environment
 before the first SDK invocation, including restore or build. Redirecting the profile does
 not isolate the Windows current-user certificate store.

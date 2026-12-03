@@ -62,11 +62,14 @@ ps_quote() {
     printf "'%s'" "$value"
 }
 
+# Every remote step starts with this preamble, so the SDK first-run opt-out (no ASP.NET development
+# certificate written to the remote account certificate store) holds whatever the caller exported.
 PS_CONFIG_PREAMBLE="
 \$remote = $(ps_quote "$REMOTE")
 \$mftlibUrl = $(ps_quote "$MFTLIB_URL")
 \$vswhere = $(ps_quote "$VSWHERE")
 \$targetRef = $(ps_quote "$COMMIT_SHA")
+\$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 "
 
 # Runs one PowerShell step on $HOST in a single ssh call and returns its exit status. The bootstrap

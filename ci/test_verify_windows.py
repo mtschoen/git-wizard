@@ -109,6 +109,33 @@ class VerifyWindowsTests(unittest.TestCase):
             self.assertIn("$mftlibUrl = 'git@example:o''brien/MFTLib.git'", script)
             self.assertIn("$targetRef = 'abcdef1'", script)
 
+    def test_every_sdk_step_opts_out_of_certificate_provisioning_before_first_dotnet(self):
+        optout = "$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'"
+        with tempfile.TemporaryDirectory() as stub_directory:
+            stub_path = Path(stub_directory)
+            counter_path = stub_path / "counter"
+            # ssh stub: save each step's stdin as its own numbered file and report success.
+            write_stub(
+                stub_path / "ssh",
+                f'count=$(( $(cat "{counter_path.as_posix()}" 2>/dev/null || echo 0) + 1 ))\n'
+                f'echo $count > "{counter_path.as_posix()}"\n'
+                f'cat > "{stub_path.as_posix()}/step-$count.ps1"\necho Passed!\nexit 0\n',
+            )
+            environment = {
+                **os.environ,
+                "PATH": stub_path.as_posix() + os.pathsep + os.environ["PATH"],
+                "HOST": "operator@example",
+            }
+            environment.pop("DOTNET_GENERATE_ASPNET_CERTIFICATE", None)
+            subprocess.run([BASH, str(SCRIPT), "abcdef1"], capture_output=True, text=True, check=False, env=environment)
+            steps = [path.read_text(encoding="utf-8") for path in sorted(stub_path.glob("step-*.ps1"))]
+        first_sdk_call = re.compile(r"^dotnet ", re.MULTILINE)
+        sdk_steps = [step for step in steps if first_sdk_call.search(step)]
+        self.assertEqual(len(sdk_steps), 2, "expected the managed build and the test step")
+        for step in sdk_steps:
+            self.assertIn(optout, step)
+            self.assertLess(step.index(optout), first_sdk_call.search(step).start())
+
     def capture_bootstrap_command(self):
         with tempfile.TemporaryDirectory() as stub_directory:
             stub_path = Path(stub_directory)

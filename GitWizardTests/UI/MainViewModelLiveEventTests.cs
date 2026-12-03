@@ -348,6 +348,102 @@ public class MainViewModelLiveEventTests
     }
 
     [Test]
+    public async Task ApplyLiveEvent_Deleted_Issue736_DriveAndPendingChanges_RemovesEmptyGroup()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        viewModel.LiveWatch.IsLive = true;
+        viewModel.RepositoryList.AddRepository(new GitWizardRepository("/repos/clean"), streaming: false);
+        viewModel.RepositoryList.AddRepository(
+            new GitWizardRepository("/repos/dirty") { HasPendingChanges = true }, streaming: false);
+        viewModel.RepositoryList.ToggleFilter(FilterType.PendingChanges);
+        viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);
+
+        var boundRepositories = viewModel.RepositoryList.Repositories;
+        var header = boundRepositories.Single(node => node.IsGroupHeader);
+        viewModel.RepositoryList.ToggleGroupExpand(header);
+
+        await viewModel.LiveWatch.ApplyLiveEventAsync(
+            new RepositoryChangeEvent("/repos/dirty", RepositoryChangeKind.Deleted));
+        dispatcher.Drain();
+        Assert.That(boundRepositories.Any(node => node.WorkingDirectory == "/repos/dirty"), Is.True,
+            "Deletion stays buffered until the rename-correlation window expires.");
+
+        clock.Timer!.Fire();
+        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        dispatcher.Drain();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(viewModel.RepositoryList.Repositories, Is.SameAs(boundRepositories));
+            Assert.That(boundRepositories, Is.Empty);
+            Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey("/repos/dirty"), Is.False);
+            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo("1 repositories in 0 groups"));
+        }
+    }
+
+    [Test]
+    public async Task ApplyLiveEvent_Deleted_Issue736_RemoteUrl_UnpublishesSingletonKeepsExpandedPeerAndRePromotes()
+    {
+        const string firstRemote = "https://github.com/org/first.git";
+        const string secondRemote = "https://github.com/org/second.git";
+        var dispatcher = new QueuedUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        viewModel.LiveWatch.IsLive = true;
+        viewModel.RepositoryList.AddRepository(Repo("/repos/alpha-deleted", firstRemote), streaming: false);
+        viewModel.RepositoryList.AddRepository(Repo("/repos/beta-survivor", firstRemote, secondRemote), streaming: false);
+        viewModel.RepositoryList.AddRepository(Repo("/repos/gamma-peer", secondRemote), streaming: false);
+        viewModel.RepositoryList.ToggleGroupMode(GroupMode.RemoteUrl);
+
+        var boundRepositories = viewModel.RepositoryList.Repositories;
+        var firstHeader = boundRepositories.Single(node => node.IsGroupHeader && node.GroupKey == "github.com/org/first");
+        var secondHeader = boundRepositories.Single(node => node.IsGroupHeader && node.GroupKey == "github.com/org/second");
+        viewModel.RepositoryList.ToggleGroupExpand(firstHeader);
+        viewModel.RepositoryList.ToggleGroupExpand(secondHeader);
+        var survivorNode = viewModel.RepositoryList.RepositoryMap["/repos/beta-survivor"];
+        var peerNode = viewModel.RepositoryList.RepositoryMap["/repos/gamma-peer"];
+
+        await viewModel.LiveWatch.ApplyLiveEventAsync(
+            new RepositoryChangeEvent("/repos/alpha-deleted", RepositoryChangeKind.Deleted));
+        dispatcher.Drain();
+        Assert.That(boundRepositories.Any(node => node.WorkingDirectory == "/repos/alpha-deleted"), Is.True);
+
+        clock.Timer!.Fire();
+        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        dispatcher.Drain();
+
+        RepositoryNodeViewModel[] expectedAfterDelete = [secondHeader, survivorNode, peerNode];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(viewModel.RepositoryList.Repositories, Is.SameAs(boundRepositories));
+            Assert.That(boundRepositories[0], Is.SameAs(secondHeader));
+            Assert.That(secondHeader.IsExpanded, Is.True);
+            Assert.That(boundRepositories, Is.EqualTo(expectedAfterDelete));
+            Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey("/repos/alpha-deleted"), Is.False);
+            Assert.That(viewModel.RepositoryList.AllRepositories.Any(node => node.WorkingDirectory == "/repos/alpha-deleted"), Is.False);
+            Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey("/repos/beta-survivor"), Is.True);
+            Assert.That(viewModel.RepositoryList.AllRepositories, Does.Contain(survivorNode));
+            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo("2 repositories in 1 groups"));
+        }
+
+        viewModel.RepositoryList.AddRepository(Repo("/repos/delta-clone", firstRemote), streaming: false);
+        var promotedHeader = boundRepositories.Single(node => node.IsGroupHeader && node.GroupKey == "github.com/org/first");
+        Assert.That(promotedHeader.IsExpanded, Is.False);
+        viewModel.RepositoryList.ToggleGroupExpand(promotedHeader);
+
+        var newCloneNode = viewModel.RepositoryList.RepositoryMap["/repos/delta-clone"];
+        RepositoryNodeViewModel[] expectedPromotedChildren = [survivorNode, newCloneNode];
+        RepositoryNodeViewModel[] expectedFinalRows = [secondHeader, survivorNode, peerNode, promotedHeader, survivorNode, newCloneNode];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(promotedHeader.Children, Is.EqualTo(expectedPromotedChildren));
+            Assert.That(boundRepositories, Is.EqualTo(expectedFinalRows));
+        }
+    }
+
+    [Test]
     public async Task ApplyLiveEvent_Deleted_UnknownRepoRoot_NoOp()
     {
         var viewModel = NewViewModel();
@@ -357,27 +453,63 @@ public class MainViewModelLiveEventTests
         Assert.That(viewModel.RepositoryList.Repositories, Has.Count.EqualTo(1));
     }
 
-    [Test]
-    public async Task ApplyLiveEvent_DeletedThenCreatedWithMatchingRemote_CorrelatesAsRename()
+    [TestCase(GroupMode.None)]
+    [TestCase(GroupMode.Drive)]
+    [TestCase(GroupMode.RemoteUrl)]
+    public async Task ApplyLiveEvent_DeletedThenCreatedWithMatchingRemote_CorrelatesAsRename(GroupMode groupMode)
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOriginRemoteAndPush();
         var refreshed = new GitWizardRepository(fixture.Path);
         refreshed.Refresh();
         var remoteUrl = refreshed.RemoteUrls.Single();
+        var parentDirectory = Path.GetDirectoryName(fixture.Path)!;
+        var oldPath = Path.Combine(parentDirectory, "00-old-" + Path.GetFileName(fixture.Path));
+        var peerPath = Path.Combine(parentDirectory, "zz-peer-" + Path.GetFileName(fixture.Path));
 
         var viewModel = NewViewModel();
-        viewModel.RepositoryList.AddRepository(Repo("/old/path", remoteUrl), streaming: false);
+        viewModel.RepositoryList.AddRepository(Repo(oldPath, remoteUrl), streaming: false);
+        if (groupMode == GroupMode.RemoteUrl)
+        {
+            viewModel.RepositoryList.AddRepository(Repo(peerPath, remoteUrl), streaming: false);
+        }
 
-        await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/old/path", RepositoryChangeKind.Deleted));
+        RepositoryNodeViewModel? expandedHeader = null;
+        if (groupMode != GroupMode.None)
+        {
+            viewModel.RepositoryList.ToggleGroupMode(groupMode);
+            expandedHeader = viewModel.RepositoryList.Repositories.Single(node => node.IsGroupHeader);
+            viewModel.RepositoryList.ToggleGroupExpand(expandedHeader);
+        }
+
+        var boundRepositories = viewModel.RepositoryList.Repositories;
+
+        await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(oldPath, RepositoryChangeKind.Deleted));
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Created));
 
-        var paths = viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory).ToList();
+        var createdNode = viewModel.RepositoryList.RepositoryMap[fixture.Path];
+        RepositoryNodeViewModel[] expectedRepositoryNodes = groupMode == GroupMode.RemoteUrl
+            ? [createdNode, viewModel.RepositoryList.RepositoryMap[peerPath]]
+            : [createdNode];
+        var expectedVisibleRows = expandedHeader is null
+            ? expectedRepositoryNodes
+            : [expandedHeader, .. expectedRepositoryNodes];
+        IReadOnlyList<RepositoryNodeViewModel> actualGroupChildren = expandedHeader is null
+            ? expectedRepositoryNodes
+            : expandedHeader.Children;
+        var expectedHeaderText = groupMode == GroupMode.None
+            ? "GitWizard"
+            : $"{expectedRepositoryNodes.Length} repositories in 1 groups";
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(paths, Does.Not.Contain("/old/path"));
-            Assert.That(paths, Does.Contain(fixture.Path));
-            Assert.That(viewModel.RepositoryList.Repositories, Has.Count.EqualTo(1));
+            Assert.That(viewModel.RepositoryList.Repositories, Is.SameAs(boundRepositories));
+            Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(oldPath), Is.False);
+            Assert.That(viewModel.RepositoryList.AllRepositories, Is.EquivalentTo(expectedRepositoryNodes));
+            Assert.That(expandedHeader?.IsExpanded ?? true, Is.True);
+            Assert.That(actualGroupChildren, Is.EqualTo(expectedRepositoryNodes));
+            Assert.That(boundRepositories, Is.EqualTo(expectedVisibleRows));
+            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo(expectedHeaderText));
+            Assert.That(createdNode.Status, Is.EqualTo(RefreshStatus.Success));
         }
     }
 

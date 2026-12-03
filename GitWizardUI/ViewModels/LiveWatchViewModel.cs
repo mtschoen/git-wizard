@@ -254,6 +254,10 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
             }
 
             var renamedFrom = TryCorrelateRename(repoRoot, repository);
+
+            // Admit the replacement before removing a correlated old path so group reconciliation sees
+            // the post-rename membership instead of collapsing an expanded minimum-size group.
+            _repositoryList.AddRepository(repository, streaming: _refresh.IsRefreshing);
             if (renamedFrom != null)
             {
                 _repositoryList.RemoveRepositoryPathFromUi(renamedFrom);
@@ -261,7 +265,6 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
 
             // The repository was refreshed before it was adopted, so no RefreshCompleted command will
             // follow: settle the new row's status here (a fresh row starts in Refreshing).
-            _repositoryList.AddRepository(repository, streaming: _refresh.IsRefreshing);
             _repositoryList.UpdateCompletedRepository(repository, streaming: _refresh.IsRefreshing);
         });
     }

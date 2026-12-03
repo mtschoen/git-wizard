@@ -59,10 +59,49 @@ public class MainViewModelRefreshPruneTests
         {
             Assert.That(viewModel.RepositoryList.RepositoryMap, Is.Empty);
             Assert.That(viewModel.RepositoryList.AllRepositories, Is.Empty);
+            Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);
             Assert.That(groupHeader.Children, Is.Empty,
                 "Grouped views must not retain a fresh replacement for a rejected path.");
         }
+    }
 
+    [Test]
+    public void RemoveRepositoryPathFromUi_RemoteUrlGroups_KeepsQualifyingGroupAndDiscardsPendingEntry()
+    {
+        const string sharedRemote = "https://github.com/org/shared.git";
+        const string pendingRemote = "https://github.com/org/pending.git";
+        var viewModel = CreateViewModel();
+        viewModel.RepositoryList.ToggleGroupMode(GroupMode.RemoteUrl);
+
+        GitWizardRepository RemoteRepo(string path, string remoteUrl)
+        {
+            var repository = new GitWizardRepository(path);
+            repository.RefreshRemoteUrls([remoteUrl]);
+            return repository;
+        }
+
+        viewModel.RepositoryList.AddRepository(RemoteRepo("/repos/shared-1", sharedRemote), streaming: false);
+        viewModel.RepositoryList.AddRepository(RemoteRepo("/repos/shared-2", sharedRemote), streaming: false);
+        viewModel.RepositoryList.AddRepository(RemoteRepo("/repos/shared-3", sharedRemote), streaming: false);
+        viewModel.RepositoryList.AddRepository(RemoteRepo("/repos/pending-1", pendingRemote), streaming: false);
+
+        var sharedHeader = viewModel.RepositoryList.Repositories.Single(node => node.IsGroupHeader);
+        viewModel.RepositoryList.ToggleGroupExpand(sharedHeader);
+
+        viewModel.RepositoryList.RemoveRepositoryPathFromUi("/repos/shared-2");
+        viewModel.RepositoryList.RemoveRepositoryPathFromUi("/repos/pending-1");
+        var headerTextAfterRemoval = viewModel.StatusHeader.HeaderText;
+        viewModel.RepositoryList.AddRepository(RemoteRepo("/repos/pending-2", pendingRemote), streaming: false);
+
+        string[] expectedVisiblePaths = [string.Empty, "/repos/shared-1", "/repos/shared-3"];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(headerTextAfterRemoval, Is.EqualTo("2 repositories in 1 groups"));
+            Assert.That(sharedHeader.DisplayText, Does.Contain("(2)"));
+            Assert.That(viewModel.RepositoryList.Repositories.Select(node => node.IsGroupHeader ? string.Empty : node.WorkingDirectory),
+                Is.EqualTo(expectedVisiblePaths));
+            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo("3 repositories in 1 groups"));
+        }
     }
 
     [Test]

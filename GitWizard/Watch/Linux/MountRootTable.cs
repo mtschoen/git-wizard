@@ -19,9 +19,12 @@ sealed class MountRootTable
     /// <summary>
     /// Opens <paramref name="path"/> once to read its filesystem identifier, closes it, and registers the path.
     /// </summary>
+    /// <param name="path">The root to register.</param>
+    /// <param name="filesystemId">The filesystem identifier read from <paramref name="path"/>, or zero on failure.</param>
     /// <returns>A failure message, or <see langword="null"/> when the root is registered.</returns>
-    public string? TryAdd(string path)
+    public string? TryAdd(string path, out long filesystemId)
     {
+        filesystemId = 0;
         var openResult = _native.OpenDirectory(path);
         if (openResult.Value < 0)
         {
@@ -29,8 +32,9 @@ sealed class MountRootTable
         }
 
         using var descriptor = new SafeUnixFileDescriptor(openResult.Value, _native);
-        if (!_native.TryReadFilesystemIdentifier(descriptor.Value, out var filesystemId))
+        if (!_native.TryReadFilesystemIdentifier(descriptor.Value, out filesystemId))
         {
+            filesystemId = 0;
             return $"Could not read the filesystem identifier of {path}.";
         }
 
@@ -45,6 +49,35 @@ sealed class MountRootTable
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A fanotify filesystem mark covers the whole filesystem, so a marked root that lies inside another marked
+    /// root on the same filesystem is not a second watched location and is left out of the reported statuses.
+    /// The root stays registered for event resolution. A root on another filesystem, outside every other root,
+    /// or whose enclosing root failed to mark is reported on its own.
+    /// </summary>
+    internal static List<VolumeWatchStatus> CollapseNestedRoots(
+        IReadOnlyList<VolumeWatchStatus> statuses, IReadOnlyDictionary<string, long> filesystemByRoot)
+    {
+        var markedRoots = statuses.Where(status => status.State == VolumeWatchState.CaughtUp
+            && filesystemByRoot.ContainsKey(status.Volume)).Select(status => status.Volume).ToArray();
+        return [.. statuses.Where(status => !IsNestedUnderMarkedRoot(status, markedRoots, filesystemByRoot))];
+    }
+
+    static bool IsNestedUnderMarkedRoot(
+        VolumeWatchStatus status, string[] markedRoots, IReadOnlyDictionary<string, long> filesystemByRoot)
+    {
+        if (status.State != VolumeWatchState.CaughtUp || !filesystemByRoot.TryGetValue(status.Volume, out var filesystemId))
+        {
+            return false;
+        }
+
+        var path = WatchPath.Parse(status.Volume);
+        return markedRoots.Any(enclosing =>
+            filesystemByRoot[enclosing] == filesystemId
+            && path.IsUnderOrEqual(WatchPath.Parse(enclosing))
+            && !path.IsEqualTo(WatchPath.Parse(enclosing)));
     }
 
     /// <summary>Starts a decoding batch. Dispose it to close every descriptor the batch opened.</summary>

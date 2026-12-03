@@ -166,6 +166,29 @@ public class FanotifyVolumeChangeSourceArmTests
     }
 
     [Test]
+    public async Task ArmReportsRetainedRootNestedUnderSearchRootOnceAndKeepsItRegistered()
+    {
+        var native = new FakeFanotifyNative { InitializeResult = new FanotifyNativeCallResult(5, 0) };
+        using var directory = new TempDirectory("gw-fanotify-");
+        var searchRoot = Path.Combine(directory.Path, "root");
+        var repository = Path.Combine(searchRoot, "seed-repo");
+        Directory.CreateDirectory(repository);
+        native.FilesystemIdByMountPath[searchRoot] = 7;
+        native.FilesystemIdByMountPath[repository] = 7;
+        var source = new FanotifyVolumeChangeSource(native);
+
+        var result = await source.ArmAndCatchUpAsync([searchRoot, repository], CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(source.Readiness.CaughtUpVolumes, Is.EqualTo([searchRoot]));
+            Assert.That(source.Readiness.Volumes, Has.Count.EqualTo(1));
+            Assert.That(native.MarkCalls, Has.Count.EqualTo(2));
+        }
+    }
+
+    [Test]
     public async Task ArmPublishesMarkReadinessForAllRootsAsOneSnapshot()
     {
         var native = new FakeFanotifyNative

@@ -127,16 +127,18 @@ public sealed partial class FanotifyVolumeChangeSource : IVolumeChangeSource, IV
         _descriptor = new SafeUnixFileDescriptor(initializeResult.Value, _native);
 
         var statuses = new List<VolumeWatchStatus>();
-        var watched = MarkVolumes(volumes, errors, _descriptor.Value, statuses);
-        PublishVolumeStates(statuses);
-        _watchedVolumes = [.. watched.OrderByDescending(volume => volume.Length)];
+        var filesystemByRoot = new Dictionary<string, long>(WatchPath.StringComparer);
+        MarkVolumes(volumes, errors, _descriptor.Value, statuses, filesystemByRoot);
+        var reported = MountRootTable.CollapseNestedRoots(statuses, filesystemByRoot);
+        PublishVolumeStates(reported);
+        _watchedVolumes = [.. reported.Where(status => status.State == VolumeWatchState.CaughtUp)
+            .Select(status => status.Volume).OrderByDescending(volume => volume.Length)];
         return new VolumeArmResult(errors, []);
     }
 
-    List<string> MarkVolumes(IReadOnlyCollection<string> volumes, Dictionary<string, string> errors, int descriptor,
-        List<VolumeWatchStatus> statuses)
+    void MarkVolumes(IReadOnlyCollection<string> volumes, Dictionary<string, string> errors, int descriptor,
+        List<VolumeWatchStatus> statuses, Dictionary<string, long> filesystemByRoot)
     {
-        var watched = new List<string>();
         foreach (var volume in volumes)
         {
             if (string.IsNullOrWhiteSpace(volume))
@@ -163,20 +165,18 @@ public sealed partial class FanotifyVolumeChangeSource : IVolumeChangeSource, IV
                     errors[volume] = $"fanotify_mark failed on {volume} (errno {markResult.ErrorNumber}).";
                     statuses.Add(VolumeWatchStatus.Excluded(volume, VolumeBlockOrigin.Unknown, errors[volume]));
                 }
-                else if (_mounts.TryAdd(volume) is { } mountFailure)
+                else if (_mounts.TryAdd(volume, out var filesystemId) is { } mountFailure)
                 {
                     errors[volume] = mountFailure;
                     statuses.Add(VolumeWatchStatus.Excluded(volume, VolumeBlockOrigin.Unknown, mountFailure));
                 }
                 else
                 {
-                    watched.Add(volume);
+                    filesystemByRoot[volume] = filesystemId;
                     statuses.Add(VolumeWatchStatus.CaughtUp(volume, VolumeBlockOrigin.Unknown));
                 }
             }
         }
-
-        return watched;
     }
 
     public async IAsyncEnumerable<VolumeChangeBatch> WatchAsync([EnumeratorCancellation] CancellationToken ct)

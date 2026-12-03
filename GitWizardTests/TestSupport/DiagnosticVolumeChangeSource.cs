@@ -69,9 +69,23 @@ sealed class DiagnosticVolumeChangeSource : IVolumeChangeSource, IVolumeChangeDi
         CapacityWarningsChanged?.Invoke();
     }
 
+    /// <summary>Refuses each requested volume whose directory is gone, with the text FanotifyVolumeChangeSource gives it.</summary>
+    public bool ReportMissingDirectories { get; set; }
+
+    public IReadOnlyCollection<string> ArmedVolumes { get; private set; } = [];
+
     public Task<VolumeArmResult> ArmAndCatchUpAsync(IReadOnlyCollection<string> volumes, CancellationToken ct)
     {
+        ArmedVolumes = [.. volumes];
         Arming?.Invoke();
+        if (ReportMissingDirectories)
+        {
+            foreach (var volume in volumes.Where(volume => !Directory.Exists(volume)))
+            {
+                ArmErrors[volume] = $"Directory does not exist: {volume}";
+            }
+        }
+
         return Task.FromResult(new VolumeArmResult(ArmErrors, ArmWarnings));
     }
 

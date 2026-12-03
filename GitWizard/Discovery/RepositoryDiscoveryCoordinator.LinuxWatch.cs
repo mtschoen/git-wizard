@@ -1,4 +1,5 @@
 using GitWizard.Watch;
+using GitWizard.Watch.Linux;
 
 namespace GitWizard.Discovery;
 
@@ -18,7 +19,13 @@ public partial class RepositoryDiscoveryCoordinator
         try
         {
             progress?.Report(new WatchStartupProgress(WatchStartupPhase.Opening));
-            var allRoots = scope.SearchRoots.Concat(scope.RetainedRoots)
+            // Search roots are always submitted for arming. For retained-only roots, skip confirmed
+            // absences so a missing-directory error does not keep a deleted repository cached.
+            var absentRetainedRoots = scope.RetainedRoots
+                .Except(scope.SearchRoots, WatchPath.StringComparer)
+                .Where(root => ElevatedHelperVolumeChangeSource.IsConclusivelyMissing(root, dependencies.GetFileAttributes))
+                .ToHashSet(WatchPath.StringComparer);
+            var allRoots = scope.SearchRoots.Concat(scope.RetainedRoots.Where(root => !absentRetainedRoots.Contains(root)))
                 .Distinct(WatchPath.StringComparer)
                 .ToArray();
 
@@ -28,15 +35,15 @@ public partial class RepositoryDiscoveryCoordinator
                 accumulator.Errors[root] = message;
             }
 
-            if (allRoots.Length > 0 && armResult.Errors.Count == allRoots.Length)
+            if (allRoots.All(armResult.Errors.ContainsKey) && (allRoots.Length > 0 || scope.ExpansionErrors.Count > 0))
             {
                 await source.DisposeAsync().ConfigureAwait(false);
                 source = null;
-                return CreateUnmarkedLinuxStartup(armResult, accumulator);
+                return CreateUnmarkedLinuxStartup(armResult, accumulator, absentRetainedRoots);
             }
 
             progress?.Report(new WatchStartupProgress(WatchStartupPhase.Discovering));
-            await ObserveMarkedLinuxRootsAsync(request, armResult, accumulator, cancellationToken).ConfigureAwait(false);
+            await ObserveMarkedLinuxRootsAsync(request, armResult, accumulator, absentRetainedRoots, cancellationToken).ConfigureAwait(false);
             var inventory = accumulator.BuildInventory(DiscoveryRoute.RecursiveOnly, []);
             await PersistAsync(previousList, inventory, cancellationToken).ConfigureAwait(false);
 
@@ -84,7 +91,39 @@ public partial class RepositoryDiscoveryCoordinator
         }
     }
 
-    static WatchStartupResult CreateUnmarkedLinuxStartup(VolumeArmResult armResult, DiscoveryAccumulator accumulator)
+    // A repository missing under a search root that failed expansion or failed to arm may sit on an
+    // unmounted volume rather than be deleted, so its entry stays incomplete instead of being dropped.
+    static string? FindCoveringSearchFailure(DiscoveryScope scope, VolumeArmResult armResult, string root)
+    {
+        var candidate = WatchPath.Parse(root);
+        foreach (var search in scope.SearchRoots)
+        {
+            if (armResult.Errors.TryGetValue(search, out var armError) &&
+                candidate.IsUnderOrEqual(WatchPath.Parse(search)))
+            {
+                return armError;
+            }
+        }
+
+        foreach (var (configuredRoot, expansionError) in scope.ExpansionErrors)
+        {
+            if (GitWizardApi.ExpandIgnoredPath(configuredRoot) is { } expanded &&
+                candidate.IsUnderOrEqual(WatchPath.Parse(expanded)))
+            {
+                return expansionError;
+            }
+        }
+
+        return null;
+    }
+
+    bool RepositoryExists(string root) =>
+        Dependencies.CandidateExists(root, RepositoryCandidateKind.Ordinary) ||
+        Dependencies.CandidateExists(root, RepositoryCandidateKind.GitFile) ||
+        Dependencies.CandidateExists(root, RepositoryCandidateKind.Bare);
+
+    static WatchStartupResult CreateUnmarkedLinuxStartup(VolumeArmResult armResult, DiscoveryAccumulator accumulator,
+        HashSet<string> absentRetainedRoots)
     {
         var scope = accumulator.Scope;
         foreach (var root in scope.SearchRoots)
@@ -93,7 +132,7 @@ public partial class RepositoryDiscoveryCoordinator
                 armResult.Errors.GetValueOrDefault(root, "Mark failed.")));
         }
 
-        foreach (var root in scope.RetainedRoots)
+        foreach (var root in scope.RetainedRoots.Where(root => !absentRetainedRoots.Contains(root)))
         {
             accumulator.Observations.Add(new RootObservation(root, true, false, DiscoverySource.Scan, null,
                 armResult.Errors.GetValueOrDefault(root, "Mark failed.")));
@@ -107,6 +146,7 @@ public partial class RepositoryDiscoveryCoordinator
         DiscoveryRequest request,
         VolumeArmResult armResult,
         DiscoveryAccumulator accumulator,
+        HashSet<string> absentRetainedRoots,
         CancellationToken cancellationToken)
     {
         var dependencies = Dependencies;
@@ -127,16 +167,29 @@ public partial class RepositoryDiscoveryCoordinator
         foreach (var root in scope.RetainedRoots)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (absentRetainedRoots.Contains(root))
+            {
+                // A parent crawl can see a remounted repository even though its filesystem was not armed.
+                accumulator.Paths.Remove(root);
+                var failure = FindCoveringSearchFailure(scope, armResult, root);
+                if (failure is null && !ElevatedHelperVolumeChangeSource.IsConclusivelyMissing(root, dependencies.GetFileAttributes))
+                {
+                    failure = "Directory was missing before arming; its absence could not be confirmed afterward. Retained for the next watch start.";
+                    accumulator.Errors[root] = failure;
+                }
+
+                accumulator.Observations.Add(new RootObservation(
+                    root, true, failure is null, DiscoverySource.Scan, null, failure));
+                continue;
+            }
+
             if (armResult.Errors.TryGetValue(root, out var markError))
             {
                 accumulator.Observations.Add(new RootObservation(root, true, false, DiscoverySource.Scan, null, markError));
                 continue;
             }
 
-            var exists = dependencies.CandidateExists(root, RepositoryCandidateKind.Ordinary) ||
-                         dependencies.CandidateExists(root, RepositoryCandidateKind.GitFile) ||
-                         dependencies.CandidateExists(root, RepositoryCandidateKind.Bare);
-            if (exists && CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, root))
+            if (RepositoryExists(root) && CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, root))
             {
                 accumulator.Paths.Add(root);
             }

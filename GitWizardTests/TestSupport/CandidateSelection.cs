@@ -34,6 +34,7 @@ static class CandidateSelection
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
             CandidateExists = (_, _) => true,
+            GetFileAttributes = _ => FileAttributes.Directory,
             CreateLinuxSource = () => new ScriptedVolumeChangeSource { KeepWatching = true }
         });
         var configuration = new GitWizardConfiguration

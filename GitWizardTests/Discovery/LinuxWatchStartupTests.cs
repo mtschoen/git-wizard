@@ -230,9 +230,13 @@ public class LinuxWatchStartupTests
     {
         var firstRoot = CreateSearchRoot("one");
         var secondRoot = CreateSearchRoot("two");
+        var existingRetained = CreateSearchRoot("retained-existing");
+        var staleRetained = Path.Combine(_temporaryRoot, "outside", "deleted-repository");
+        var expandedStaleRetained = GitWizardApi.ExpandIgnoredPath(staleRetained)!;
         var source = new ScriptedLinuxVolumeSource();
         source.ArmErrors[firstRoot] = "fanotify_mark failed: EPERM";
         source.ArmErrors[secondRoot] = "fanotify_mark failed: EPERM";
+        source.ArmErrors[existingRetained] = "fanotify_mark failed: EPERM";
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {
@@ -240,23 +244,26 @@ public class LinuxWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("Crawl must not happen when all marks fail."),
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = _ => Task.FromResult<string[]?>([]),
-            WriteListAsync = (_, _) => Task.CompletedTask,
-            CandidateExists = (_, _) => true,
+            ReadListAsync = _ => Task.FromResult<string[]?>([existingRetained, expandedStaleRetained]),
+            WriteListAsync = (_, _) => throw new AssertionException("Unusable startup must not rewrite the cached list."),
+            CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => source
         });
 
-        var config = new GitWizardConfiguration { SearchPaths = { firstRoot, secondRoot } };
-        var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        var configuration = new GitWizardConfiguration { SearchPaths = { firstRoot, secondRoot } };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [existingRetained, staleRetained]);
+        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
 
-        await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
+        await using var startup = await coordinator.PrepareWatchAsync(request, null, cancellation.Token);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
             Assert.That(startup.Source, Is.Null, "Wholly failed marks must dispose source.");
             Assert.That(source.Disposed, Is.True);
+            Assert.That(startup.Inventory.Observations.Select(observation => observation.Root),
+                Does.Not.Contain(expandedStaleRetained).IgnoreCase);
+            Assert.That(startup.Inventory.Observations.Any(observation => observation.Complete), Is.False);
         }
     }
 

@@ -85,7 +85,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _exitWait = exitWait;
-        _isConclusivelyMissing = isConclusivelyMissing ?? IsConclusivelyMissing;
+        _isConclusivelyMissing = isConclusivelyMissing ?? (root => IsConclusivelyMissing(root, File.GetAttributes));
     }
 
     /// <summary>The helper's launch command, or null when no helper can start.</summary>
@@ -294,11 +294,11 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         !volume.Contains('\0', StringComparison.Ordinal);
 
     // Only absence this process can prove: a root it may not traverse is left for root to judge.
-    static bool IsConclusivelyMissing(string root)
+    internal static bool IsConclusivelyMissing(string root, Func<string, FileAttributes> getAttributes)
     {
         try
         {
-            var attributes = File.GetAttributes(root);
+            var attributes = getAttributes(root);
             return (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
         }
         catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)

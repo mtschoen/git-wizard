@@ -21,6 +21,7 @@ public sealed class RepositoryDiscoveryDependencies
     public required Func<IReadOnlyList<string>, CancellationToken, Task> WriteListAsync { get; init; }
     public required Func<string, RepositoryCandidateKind, bool> CandidateExists { get; init; }
     public required Func<IVolumeChangeSource> CreateLinuxSource { get; init; }
+    internal Func<string, FileAttributes> GetFileAttributes { get; init; } = File.GetAttributes;
 
     internal Func<FileIndexSet, IReadOnlyCollection<string>, CancellationToken, IReadOnlyDictionary<string, long>>
         ComputeRepositorySizes

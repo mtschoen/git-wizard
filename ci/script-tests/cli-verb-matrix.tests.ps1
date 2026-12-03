@@ -68,15 +68,23 @@ try {
 
     # A timeout fails the row and kills the whole process tree, grandchild included.
     $pidFile = Join-Path $scratch 'grandchild.pid'
-    $command = "`$child = Start-Process -FilePath '$pwshPath' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -PassThru; " +
-        "Set-Content -LiteralPath '$pidFile' -Value `$child.Id; Start-Sleep -Seconds 120"
+    # Start-Process without -NoNewWindow gives the child its own console; on Windows that is a visible
+    # window per run unless it is hidden. -WindowStyle is Windows-only.
+    $hiddenWindow = if ($IsWindows) { ' -WindowStyle Hidden' } else { '' }
+    $grandchildRecord = if ($IsWindows) { '@($child.Id, [string]$child.StartInfo.WindowStyle)' } else { '$child.Id' }
+    $command = "`$child = Start-Process -FilePath '$pwshPath' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120'$hiddenWindow -PassThru; " +
+        "Set-Content -LiteralPath '$pidFile' -Value $grandchildRecord; Start-Sleep -Seconds 120"
     $result = Invoke-StubRow @{ Name = 'timeout'; Command = $command } -TimeoutSeconds 3
     Assert-Equal 'FAIL' $result.Status 'timed out row'
     Assert-Contains ($result.Problems -join ';') 'timed out after 3 seconds' 'timeout message'
-    $grandchildId = [int](Get-Content -LiteralPath $pidFile)
+    $grandchildLaunch = @(Get-Content -LiteralPath $pidFile)
+    $grandchildId = [int]$grandchildLaunch[0]
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Process -Id $grandchildId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
     Assert-True ($null -eq (Get-Process -Id $grandchildId -ErrorAction SilentlyContinue)) 'the timed-out grandchild process is still alive'
+    if ($IsWindows) {
+        Assert-Equal 'Hidden' $grandchildLaunch[1] 'timed-out grandchild window style'
+    }
 
     if ($IsWindows) {
         # A parent that exits before its own child: ownership must not depend on the parent still being
@@ -183,10 +191,15 @@ try {
     }
 
     # Stop-MatrixStartedProcesses kills a process the matrix started and left running.
-    $straggler = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 120' -PassThru
-    $stragglerId = $straggler.Id
+    $stragglerWindow = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }
+    $straggler = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 120' -PassThru @stragglerWindow
     $script:MatrixStartedProcesses.Add($straggler)
+    $stragglerId = $straggler.Id
+    $stragglerWindowStyle = if ($IsWindows) { [string]$straggler.StartInfo.WindowStyle } else { '' }
     Stop-MatrixStartedProcesses
+    if ($IsWindows) {
+        Assert-Equal 'Hidden' $stragglerWindowStyle 'cleanup straggler window style'
+    }
     Assert-True ($null -eq (Get-Process -Id $stragglerId -ErrorAction SilentlyContinue)) 'a started process survived the cleanup'
 
     # Usage parsing reads options with aliases, subcommand scopes and the command list; consumer

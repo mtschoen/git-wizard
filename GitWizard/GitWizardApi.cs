@@ -85,7 +85,22 @@ public static partial class GitWizardApi
             rootPath = string.Concat(homeDirectory, rootPath.AsSpan(1));
         }
 
-        return !Directory.Exists(rootPath) ? null : ResolveOnDiskPath(rootPath);
+        if (string.IsNullOrWhiteSpace(rootPath))
+        {
+            return null;
+        }
+
+        var candidate = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? rootPath
+            : ResolveOnDiskPath(rootPath);
+        if (!Directory.Exists(candidate))
+        {
+            return null;
+        }
+
+        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? ResolveOnDiskPath(candidate)
+            : candidate;
     }
 
     /// <summary>

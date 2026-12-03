@@ -90,10 +90,14 @@ public class DirectoryRootAliasReconciliationTests
                 failedRootExcluded.TrySetResult();
             }
         });
+        var expandedAlias = GitWizardApi.ExpandSearchPath(alias)!;
+        var expandedFailedRoot = GitWizardApi.ExpandSearchPath(failedRoot)!;
+        // Production keys each index by the expanded configured root: Windows keeps the alias (the index
+        // reports the resolved directory itself), while a non-Windows host resolves the link first.
         var indices = await Task.WhenAll(
-            files.OpenMftIndexAsync(scripted, 'X', RootKey.FromDirectory(alias)),
-            files.OpenMftIndexAsync(scripted, 'Y', RootKey.FromDirectory(failedRoot)));
-        var session = new MftIndexSession(indices, null, [alias, failedRoot], new Dictionary<string, string>());
+            files.OpenMftIndexAsync(scripted, 'X', RootKey.FromDirectory(expandedAlias)),
+            files.OpenMftIndexAsync(scripted, 'Y', RootKey.FromDirectory(expandedFailedRoot)));
+        var session = new MftIndexSession(indices, null, [expandedAlias, expandedFailedRoot], new Dictionary<string, string>());
         var listWrites = new List<IReadOnlyList<string>>();
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {

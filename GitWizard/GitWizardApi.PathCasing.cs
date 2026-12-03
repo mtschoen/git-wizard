@@ -9,15 +9,18 @@ public static partial class GitWizardApi
     /// casing the filesystem stores. Windows matches names case-insensitively, so a typed path may differ
     /// in case from the directory; published paths carry the stored casing and comparisons go through
     /// <see cref="NormalizePath"/> or <see cref="Watch.WatchPath.StringComparer"/>. Segments that do not
-    /// exist or cannot be listed keep the casing they were given.
+    /// exist or cannot be listed keep the casing they were given. Outside Windows every symbolic link
+    /// in the path is resolved, because change events name the real directory and a lexical match
+    /// against a link alias would never see them.
     /// </summary>
     internal static string ResolveOnDiskPath(string path)
     {
-        var trimmed = TrimTrailingSeparators(Path.GetFullPath(path));
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            return trimmed;
+            return ResolveSymbolicLinks(path, ReadLinkTarget, Directory.GetCurrentDirectory());
         }
+
+        var trimmed = TrimTrailingSeparators(Path.GetFullPath(path));
 
         var root = Path.GetPathRoot(trimmed) ?? string.Empty;
         if (root.Length >= 2 && root[1] == ':')

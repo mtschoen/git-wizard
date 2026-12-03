@@ -144,10 +144,12 @@ public class GitWizardApiTests
         }
     }
 
-    [Test]
-    public void ExpandSearchPath_ReturnsNull_ForNonExistentDirectory()
+    [TestCase("/nonexistent/path/that/does/not/exist")]
+    [TestCase("")]
+    [TestCase("   ")]
+    public void ExpandSearchPath_ReturnsNull_ForNonExistentDirectory(string input)
     {
-        var result = GitWizardApi.ExpandSearchPath("/nonexistent/path/that/does/not/exist");
+        var result = GitWizardApi.ExpandSearchPath(input);
         Assert.That(result, Is.Null);
     }
 

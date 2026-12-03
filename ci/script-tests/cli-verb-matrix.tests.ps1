@@ -21,7 +21,11 @@ function Assert-Contains([string]$Text, [string]$Expected, [string]$What) {
 }
 
 $pwshPath = (Get-Command pwsh).Source
-$scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('gw-verb-matrix-tests-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+# Exercise the Windows path budget of a 92-character caller temporary directory while keeping the fixture push under Git's Windows path limit (issue 726).
+$callerTemporaryPath = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
+$paddingLength = if ($IsWindows) { [Math]::Max(0, 92 - $callerTemporaryPath.Length) } else { 0 }
+$uniqueSuffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
+$scratch = Join-Path $callerTemporaryPath (('p' * $paddingLength) + $uniqueSuffix)
 $null = New-Item -ItemType Directory -Path $scratch -Force
 
 function Invoke-StubRow([hashtable]$Row, [hashtable]$Context = @{}, [int]$TimeoutSeconds = 30) {
@@ -420,7 +424,7 @@ Options:
         }
     }
 
-    $temporaryRoot = Join-Path $scratch '.pr-crew\temporary-root'
+    $temporaryRoot = Join-Path $scratch '.pr-crew'
     $null = New-Item -ItemType Directory -Path $temporaryRoot -Force
     $matrixScript = Join-Path $scriptsRoot 'cli-verb-matrix.ps1'
     if ($IsWindows) {

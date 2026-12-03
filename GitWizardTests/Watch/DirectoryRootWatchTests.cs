@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -25,19 +26,48 @@ public class DirectoryRootWatchTests
         var indexSource = SyntheticIndexSource.Create(files.Producer, scripted);
         var first = await files.OpenMftIndexAsync(indexSource, 'X', firstRoot);
         var second = await files.OpenMftIndexAsync(indexSource, 'X', secondRoot);
+        var secondNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        var token = cancellation.Token;
+        var caughtUpNotifications = 0;
+        void HoldSecondCaughtUp(WatchStateChange change)
+        {
+            if (change.Watch.State == WatchState.CaughtUp && Interlocked.Increment(ref caughtUpNotifications) == 2)
+            {
+                secondNotification.TrySetResult();
+                releaseNotification.Task.Wait(token);
+            }
+        }
+        first.WatchStateChanged += HoldSecondCaughtUp;
+        second.WatchStateChanged += HoldSecondCaughtUp;
         var roots = new[] { firstRoot.ToString(), secondRoot.ToString() };
         var owner = new MftIndexSession([first, second], null, roots, new Dictionary<string, string>());
         await using var source = IndexVolumeChangeSource.CreatePrepared(owner);
         source.StartStartupBuffering();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        var arming = source.ArmAndCatchUpAsync(roots, cancellation.Token);
-        await scripted.WaitForStartAsync('X', 1, cancellation.Token);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        var snapshots = new ConcurrentQueue<VolumeReadinessSnapshot>();
+        source.ReadinessChanged += snapshots.Enqueue;
+        var arming = source.ArmAndCatchUpAsync(roots, token);
+        await source.PumpStarted.WaitAsync(token);
+        var publishing = scripted.WatchFor('X').PublishCaughtUpAsync();
+        try
+        {
+            await secondNotification.Task.WaitAsync(token);
+            await source.WaitForCatchUpWorkForTestAsync().WaitAsync(token);
+        }
+        finally
+        {
+            releaseNotification.TrySetResult();
+        }
+        await publishing;
         await arming;
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(source.Readiness.CaughtUpVolumes, Is.EqualTo(["X"]));
+            Assert.That(snapshots.SkipWhile(snapshot => !snapshot.CaughtUpVolumes.Contains("X"))
+                    .Select(snapshot => snapshot.CaughtUpVolumes),
+                Is.All.EqualTo(new[] { "X" }), "Sibling delivery must not reopen an already caught-up volume.");
             Assert.That(scripted.Starts, Has.Count.EqualTo(1), "both views share one watch");
         }
 
@@ -59,7 +89,7 @@ public class DirectoryRootWatchTests
             PackedIndexFixture.Entry(100, FirstDirectoryRow, "inside-first.txt", SyntheticJournalReason.FileCreate),
             PackedIndexFixture.Entry(101, SecondDirectoryRow, "inside-second.txt", SyntheticJournalReason.FileCreate)
         ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await Task.WhenAll(firstApplied.Task, secondApplied.Task).WaitAsync(cancellation.Token);
+        await Task.WhenAll(firstApplied.Task, secondApplied.Task).WaitAsync(token);
 
         var delivered = source.CompleteStartupBuffer().SelectMany(batch => batch.Entries)
             .Select(entry => entry.FullPath).ToArray();

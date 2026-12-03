@@ -4,18 +4,17 @@ namespace GitWizard.Watch;
 
 public sealed partial class IndexVolumeChangeSource
 {
-    readonly Dictionary<RootKey, long> _rootWatchVersions = [];
+    readonly Dictionary<RootKey, RootWatchStatus> _rootWatches = [];
     bool _watchOpeningComplete;
 
     void ObserveRootWatchState(MftIndexSession owner, RootKey root, WatchStateChange change)
     {
         lock (_watchStateLock)
         {
-            if (_watchStatesStopped || (_rootWatchVersions.TryGetValue(root, out var version) && change.Watch.StateVersion <= version))
+            if (_watchStatesStopped || !RecordRootWatch(root, change.Watch))
             {
                 return;
             }
-            _rootWatchVersions[root] = change.Watch.StateVersion;
             if (!owner.TryGetVolume(root, out _))
             {
                 owner.ObserveVolume(root, change.Volume);
@@ -28,16 +27,28 @@ public sealed partial class IndexVolumeChangeSource
                 return;
             }
             AcceptWatchState(change.Volume.Letter, AggregateWatch(owner, change.Volume, change.Watch,
-                    _watchedIndices.Select(index => index.Status)),
+                    _watchedIndices.Select(index => index.Status.Root)),
                 change.Fault, recordTransition: true);
         }
     }
 
-    RootWatchStatus AggregateWatch(MftIndexSession owner, VolumeKey volume, RootWatchStatus current,
-        IEnumerable<RootStatus> statuses)
+    bool RecordRootWatch(RootKey root, RootWatchStatus watch)
     {
-        var states = statuses.Where(status => !owner.TryGetVolume(status.Root, out var observed) || observed == volume)
-            .Select(status => status.Watch.State).ToArray();
+        if (_rootWatches.TryGetValue(root, out var previous) && watch.StateVersion <= previous.StateVersion)
+        {
+            return false;
+        }
+        _rootWatches[root] = watch;
+        return true;
+    }
+
+    RootWatchStatus AggregateWatch(MftIndexSession owner, VolumeKey volume, RootWatchStatus current,
+        IEnumerable<RootKey> roots)
+    {
+        // Shared scans update every sibling's Status before delivering their callbacks one by one.
+        // Counting undelivered states would let each callback reopen the same caught-up volume.
+        var states = roots.Where(root => !owner.TryGetVolume(root, out var observed) || observed == volume)
+            .Select(root => _rootWatches.GetValueOrDefault(root)?.State ?? WatchState.NotStarted).ToArray();
         var state = WatchState.CatchingUp;
         if (states.Contains(WatchState.Faulted))
         {
@@ -68,13 +79,13 @@ public sealed partial class IndexVolumeChangeSource
             // so that a delayed duplicate cannot reopen catch-up after the arm completes.
             foreach (var status in statuses)
             {
-                _rootWatchVersions[status.Root] = Math.Max(_rootWatchVersions.GetValueOrDefault(status.Root),
-                    status.Watch.StateVersion);
+                RecordRootWatch(status.Root, status.Watch);
             }
             foreach (var status in statuses.DistinctBy(status => owner.VolumeFor(status.Root)))
             {
                 var volume = owner.VolumeFor(status.Root);
-                AcceptWatchState(volume.Letter, AggregateWatch(owner, volume, status.Watch, statuses), null, recordTransition: false);
+                AcceptWatchState(volume.Letter, AggregateWatch(owner, volume, status.Watch,
+                    statuses.Select(item => item.Root)), null, recordTransition: false);
             }
         }
     }

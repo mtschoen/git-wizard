@@ -39,27 +39,13 @@ public partial class GitWizardRepository
             };
             GitCli.ClearRepositoryEnvironment(psi);
 
-            var errorBuilder = new System.Text.StringBuilder();
             using var process = System.Diagnostics.Process.Start(psi);
             if (process == null)
             {
                 return false;
             }
 
-            process.ErrorDataReceived += (_, args) =>
-            {
-                if (args.Data == null)
-                {
-                    return;
-                }
-
-                if (errorBuilder.Length > 0)
-                {
-                    errorBuilder.AppendLine();
-                }
-
-                errorBuilder.Append(args.Data);
-            };
+            // Drain stderr without relaying it: Git or a remote helper may echo credentials.
             process.BeginErrorReadLine();
 
             if (!process.WaitForExit(60000))
@@ -74,11 +60,8 @@ public partial class GitWizardRepository
                 return true;
             }
 
-            var error = errorBuilder.ToString();
-            if (!string.IsNullOrEmpty(error))
-            {
-                GitWizardLog.Log($"git fetch --all reported: {error}", GitWizardLog.LogType.Warning);
-            }
+            GitWizardLog.Log($"git fetch --all failed with exit code {process.ExitCode} for {workingDirectory}",
+                GitWizardLog.LogType.Warning);
 
             return true;
         }

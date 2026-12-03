@@ -50,7 +50,7 @@ public partial class GitWizardReport
         // Read the existing report as a JSON DOM rather than deserializing into GitWizardReport.
         // Deserialize-then-reserialize would drop every `private set` field (e.g. CurrentBranch)
         // on the UNTOUCHED entries - defeating the "leave other entries intact" contract (#42).
-        // Keeping untouched entries as their original JsonNode preserves them byte-for-byte.
+        // Keep the original nodes, except for remote credentials in reports written by older versions.
         var root = ReadJsonObjectFromFile(savePath) ?? new JsonObject();
         var jsonText = ApplyRefreshedEntries(root, refreshed, repositoryPaths);
         WriteAtomic(savePath, jsonText);
@@ -70,7 +70,15 @@ public partial class GitWizardReport
             root[nameof(Repositories)] = repositories;
         }
 
-        // Upsert ONLY the refreshed repos by path key; every other entry's JsonNode is untouched.
+        foreach (var (path, repository) in repositories)
+        {
+            if (!refreshed.Repositories.ContainsKey(path) && repository is JsonObject entry)
+            {
+                RedactStoredRemoteUrls(entry);
+            }
+        }
+
+        // Replace only the refreshed repos; retain the other fields on existing entries.
         foreach (var kvp in refreshed.Repositories)
         {
             repositories[kvp.Key] = JsonSerializer.SerializeToNode(kvp.Value, SerializerOptions);
@@ -102,6 +110,41 @@ public partial class GitWizardReport
         return root.ToJsonString(SerializerOptions);
     }
 
+    static void RedactStoredRemoteUrls(JsonObject repository)
+    {
+        if (repository[nameof(GitWizardRepository.RemoteUrls)] is JsonArray urls)
+        {
+            foreach (var node in urls.ToArray())
+            {
+                if (node is JsonValue value && value.TryGetValue<string>(out var url))
+                {
+                    var displayUrl = RemoteUrlDisplay.WithoutUserInfo(url);
+                    if (!string.Equals(url, displayUrl, StringComparison.Ordinal))
+                    {
+                        value.ReplaceWith(displayUrl);
+                    }
+                }
+            }
+        }
+
+        RedactChildren(repository[nameof(GitWizardRepository.Submodules)]);
+        RedactChildren(repository[nameof(GitWizardRepository.Worktrees)]);
+    }
+
+    static void RedactChildren(JsonNode? children)
+    {
+        if (children is JsonObject repositories)
+        {
+            foreach (var (_, repository) in repositories)
+            {
+                if (repository is JsonObject entry)
+                {
+                    RedactStoredRemoteUrls(entry);
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Builds the report returned from a merge: deserializes the merged JSON and overlays the
     /// freshly refreshed repositories so they carry their full in-memory state.
@@ -112,7 +155,7 @@ public partial class GitWizardReport
         // private-set fields on the UNTOUCHED entries read back null - a pre-existing limitation
         // of reading a report into typed objects), then overlay the freshly-refreshed repos so
         // the RETURNED target entries carry their full in-memory state (e.g. CurrentBranch). The
-        // ON-DISK file (the #42 contract surface) still preserved untouched entries verbatim.
+        // ON-DISK file (the #42 contract surface) preserved untouched fields other than credentials.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)

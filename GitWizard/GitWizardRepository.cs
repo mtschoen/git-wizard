@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -11,6 +12,11 @@ public partial class GitWizardRepository
     /// cache entry" case (safe to prune) from a merely missing directory (transient, kept).
     /// </summary>
     internal const string NotAGitRepositoryError = "Not a git repository";
+
+    /// <summary>
+    /// Placeholder stored in <see cref="RemoteUrls"/> when a scheme URL cannot be parsed safely.
+    /// </summary>
+    public const string InvalidRemoteUrl = "[invalid remote URL]";
 
     const int AuthorEmailCommitLimit = 200;
     const int RecentCommitLimit = 10;
@@ -32,6 +38,10 @@ public partial class GitWizardRepository
     public bool LocalOnlyCommits { get; internal set; }
     public int LocalCommitCount { get; private set; }
     public List<string> RemoteUrls { get; private set; } = [];
+    // SSH rename comparisons need the account and original path spelling even when the display URLs coincide.
+    [JsonIgnore]
+    [field: NonSerialized]
+    public IReadOnlyList<(string DisplayUrl, (string Account, string Path)? SshTarget)> RenameRemotes { get; private set; } = [];
     public DateTimeOffset? LastCommitDate { get; internal set; }
     public double RefreshTimeSeconds { get; set; }
     public double StatusTimeSeconds { get; set; }
@@ -318,7 +328,7 @@ public partial class GitWizardRepository
             RefreshPendingChangesStatus(repository, deepRefresh);
             AddModifiedSubmodulesToPendingChanges(refreshedSubmoduleKeys);
         });
-        Step(() => RefreshRemoteUrls(repository));
+        Step(() => RefreshRemoteUrls(repository.Network.Remotes.Select(remote => remote.Url)));
         _localOnlyTipShas = null;
         if (computeLocalCommitCount)
         {
@@ -361,10 +371,12 @@ public partial class GitWizardRepository
         }
     }
 
-    void RefreshRemoteUrls(Repository repository)
+    internal void RefreshRemoteUrls(IEnumerable<string> urls)
     {
+        var remotes = urls.Where(url => !string.IsNullOrEmpty(url)).Select(RemoteUrlDisplay.Parse).ToList();
         RemoteUrls.Clear();
-        RemoteUrls.AddRange(repository.Network.Remotes.Select(r => r.Url).Where(url => !string.IsNullOrEmpty(url)));
+        RemoteUrls.AddRange(remotes.Select(remote => remote.DisplayUrl));
+        RenameRemotes = [.. remotes.Where(remote => remote.DisplayUrl != InvalidRemoteUrl)];
     }
 
     // One revwalk feeds both the "My Repositories" author-email cache and the recent-commit

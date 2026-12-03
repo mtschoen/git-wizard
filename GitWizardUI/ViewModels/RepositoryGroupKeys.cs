@@ -95,14 +95,10 @@ static class RepositoryGroupKeys
     internal static string? FindRenamedRepo(GitWizardRepository erroredRepository, string oldPath,
         IReadOnlyDictionary<string, GitWizardRepository> healthyRepositories)
     {
-        if (erroredRepository.RemoteUrls.Count == 0)
-        {
-            return null;
-        }
-
-        foreach (var remoteUrl in erroredRepository.RemoteUrls)
+        foreach (var (remoteUrl, sshTarget) in erroredRepository.RenameRemotes)
         {
             var normalizedRemote = NormalizeRemoteUrl(remoteUrl);
+
             foreach (var (path, healthyRepo) in healthyRepositories)
             {
                 if (path == oldPath)
@@ -110,9 +106,9 @@ static class RepositoryGroupKeys
                     continue;
                 }
 
-                foreach (var healthyRemote in healthyRepo.RemoteUrls)
+                foreach (var (healthyRemote, healthyTarget) in healthyRepo.RenameRemotes)
                 {
-                    if (NormalizeRemoteUrl(healthyRemote) == normalizedRemote)
+                    if (sshTarget == healthyTarget && NormalizeRemoteUrl(healthyRemote) == normalizedRemote)
                     {
                         return path;
                     }

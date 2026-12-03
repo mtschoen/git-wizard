@@ -74,6 +74,7 @@ public sealed class TagInventoryReport
         ConcurrentDictionary<string, IReadOnlySet<string>> remoteCache)
     {
         var item = new RepositoryTagItem { Path = path };
+        string? pendingRemoteUrl = null;
 
         try
         {
@@ -103,7 +104,9 @@ public sealed class TagInventoryReport
 
                 if (!remoteCache.TryGetValue(remote.Url, out var remoteTags))
                 {
-                    remoteTags = await remoteTagFetcher(remote.Url).ConfigureAwait(false);
+                    pendingRemoteUrl = remote.Url;
+                    remoteTags = await remoteTagFetcher(pendingRemoteUrl).ConfigureAwait(false);
+                    pendingRemoteUrl = null;
                     remoteCache[remote.Url] = remoteTags;
                 }
 
@@ -137,7 +140,10 @@ public sealed class TagInventoryReport
         }
         catch (Exception exception)
         {
-            item.Error = exception.Message;
+            item.Error = pendingRemoteUrl is null
+                ? exception.Message
+                : RemoteUrlDisplay.InMessage(exception.Message, pendingRemoteUrl,
+                    RemoteUrlDisplay.WithoutUserInfo(pendingRemoteUrl));
             return item;
         }
     }
@@ -201,7 +207,8 @@ public sealed class TagInventoryReport
             if (completedTask == timeoutTask)
             {
                 TryKillProcess(process, "timeout");
-                GitWizardLog.Log($"git ls-remote timed out for {remoteUrl}", GitWizardLog.LogType.Warning);
+                GitWizardLog.Log($"git ls-remote timed out for {RemoteUrlDisplay.WithoutUserInfo(remoteUrl)}",
+                    GitWizardLog.LogType.Warning);
                 return new HashSet<string>(StringComparer.Ordinal);
             }
 
@@ -211,7 +218,9 @@ public sealed class TagInventoryReport
         }
         catch (Exception exception)
         {
-            GitWizardLog.LogException(exception, $"Failed to fetch remote tags for {remoteUrl}");
+            var displayUrl = RemoteUrlDisplay.WithoutUserInfo(remoteUrl);
+            var message = RemoteUrlDisplay.InMessage(exception.Message, remoteUrl, displayUrl);
+            GitWizardLog.Log($"Failed to fetch remote tags for {displayUrl}: {message}", GitWizardLog.LogType.Error);
             return new HashSet<string>(StringComparer.Ordinal);
         }
     }

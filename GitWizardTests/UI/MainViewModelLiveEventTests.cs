@@ -24,7 +24,7 @@ public class MainViewModelLiveEventTests
     static GitWizardRepository Repo(string workingDirectory, params string[] remotes)
     {
         var repository = new GitWizardRepository(workingDirectory);
-        repository.RemoteUrls.AddRange(remotes);
+        repository.RefreshRemoteUrls(remotes);
         return repository;
     }
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GitWizard;
 using GitWizardUI.ViewModels;
 
@@ -13,7 +14,7 @@ public class RepositoryGroupKeysTests
     static RepositoryNodeViewModel Node(string workingDirectory, params string[] remoteUrls)
     {
         var repository = new GitWizardRepository(workingDirectory);
-        repository.RemoteUrls.AddRange(remoteUrls);
+        repository.RefreshRemoteUrls(remoteUrls);
         return new RepositoryNodeViewModel(repository);
     }
 
@@ -55,7 +56,7 @@ public class RepositoryGroupKeysTests
     public void FindRenamedRepo_ReturnsTheOtherCloneSharingARemote()
     {
         var errored = new GitWizardRepository("C:/old/name");
-        errored.RemoteUrls.Add("https://github.com/user/repo.git");
+        errored.RefreshRemoteUrls([GitWizardRepository.InvalidRemoteUrl, "https://github.com/user/repo.git"]);
         var healthy = new Dictionary<string, GitWizardRepository>
         {
             ["C:/old/name"] = errored,
@@ -71,7 +72,7 @@ public class RepositoryGroupKeysTests
     {
         var withoutRemote = new GitWizardRepository("C:/old/name");
         var withRemote = new GitWizardRepository("C:/old/name");
-        withRemote.RemoteUrls.Add("https://github.com/user/repo");
+        withRemote.RefreshRemoteUrls(["https://github.com/user/repo"]);
         var healthy = new Dictionary<string, GitWizardRepository>
         {
             ["C:/other"] = Node("C:/other", "https://github.com/user/different").Repository
@@ -81,6 +82,37 @@ public class RepositoryGroupKeysTests
         {
             Assert.That(RepositoryGroupKeys.FindRenamedRepo(withoutRemote, "C:/old/name", healthy), Is.Null);
             Assert.That(RepositoryGroupKeys.FindRenamedRepo(withRemote, "C:/old/name", healthy), Is.Null);
+        }
+    }
+
+    [Test]
+    public void FindRenamedRepo_TwoInvalidRemotes_ReturnsNull_Issue642()
+    {
+        var errored = Node("C:/old/name", "https://user:one@host-a:invalid/x").Repository;
+        var healthy = new Dictionary<string, GitWizardRepository>
+        {
+            ["C:/new/name"] = Node("C:/new/name", "https://user:two@host-b:invalid/y").Repository
+        };
+
+        Assert.That(RepositoryGroupKeys.FindRenamedRepo(errored, "C:/old/name", healthy), Is.Null);
+    }
+
+    [TestCase("bob", "/~/../shared/repo.git", null)]
+    [TestCase("Alice", "/~/../shared/repo.git", null)]
+    [TestCase("alice", "/~/../shared/repo.git", "new")]
+    [TestCase("alice", "/shared/repo.git", null)]
+    public void FindRenamedRepo_SshRequiresSameAccountAndPath(string newAccount, string remotePath, string? expectedPath)
+    {
+        var oldRepository = Node("old", "ssh://alice:first@host/~/../shared/repo.git").Repository;
+        var candidate = Node("new", $"ssh://{newAccount}:second@host{remotePath}").Repository;
+        var healthy = new Dictionary<string, GitWizardRepository> { ["new"] = candidate };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(candidate.RemoteUrls, Is.EqualTo(oldRepository.RemoteUrls));
+            Assert.That(JsonSerializer.Serialize(oldRepository), Does.Not.Contain("alice").And.Not.Contain("first")
+                .And.Not.Contain(nameof(GitWizardRepository.RenameRemotes)));
+            Assert.That(RepositoryGroupKeys.FindRenamedRepo(oldRepository, "old", healthy), Is.EqualTo(expectedPath));
         }
     }
 }

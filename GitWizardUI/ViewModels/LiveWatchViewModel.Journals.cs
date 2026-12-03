@@ -280,12 +280,14 @@ public sealed partial class LiveWatchViewModel
             messages.Add($"Live watch active ({string.Join(", ", notes)})");
         }
 
-        if (Controller is { } controller)
+        var scanErrors = Controller?.ScanErrors;
+        if (scanErrors != null)
         {
-            messages.AddRange(controller.ScanErrors.Select(error => $"Live scan error on {error.Key}: {error.Value}"));
+            messages.AddRange(scanErrors.Select(error => $"Live scan error on {error.Key}: {error.Value}"));
         }
 
-        _statusHeader.ShowLiveMessage(messages.Count == 0 ? "Live watch active" : string.Join(" ", messages));
+        _statusHeader.ShowLiveMessage(messages.Count == 0 ? "Live watch active" : string.Join(" ", messages),
+            hasScanErrors: scanErrors is { Count: > 0 });
     }
 }
 

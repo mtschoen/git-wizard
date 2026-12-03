@@ -47,19 +47,14 @@ public sealed partial class RepositoryListViewModel
                 RepositorySortOrder.InsertRepositoryNode(Repositories, node, ActiveSortMode);
             }
         }
+        else if (streaming)
+        {
+            AddStreamingToGroups(node);
+        }
         else
         {
-            if (streaming)
-            {
-                foreach (var key in RepositoryGroupKeys.GetGroupKeys(node, ActiveGroupMode))
-                {
-                    MergeGroupBatch(key, [node], sort: false);
-                }
-            }
-            else
-            {
-                AddToGroups(node);
-            }
+            AddToGroups(node);
+            UpdateHeaderWithFilterInfo();
         }
     }
 
@@ -142,8 +137,8 @@ public sealed partial class RepositoryListViewModel
     }
 
     // Shared visibility rule for paths that evaluate filter membership: a row must match both the
-    // active status filter and the search text. UpdateCompletedRepository reconciles membership
-    // only in ungrouped mode with an active status filter.
+    // active status filter and the search text. UpdateCompletedRepository reconciles top-level
+    // membership in both ungrouped and grouped modes when a status filter is active.
     bool IsVisibleUnderFilters(RepositoryNodeViewModel node) =>
         node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail) &&
         (string.IsNullOrWhiteSpace(SearchText) ||
@@ -190,12 +185,37 @@ public sealed partial class RepositoryListViewModel
 
             UpdateHeaderWithFilterInfo();
         }
-        // A repository can appear in multiple remote groups; refresh every aggregate and status summary.
+
         if (ActiveGroupMode == GroupMode.None)
         {
             return;
         }
 
+        if (ActiveFilter != FilterType.None && AllRepositories.Contains(node))
+        {
+            var isGrouped = node.ParentHeaders.Any(header => header.IsGroupHeader);
+            var shouldShow = IsVisibleUnderFilters(node);
+            if (isGrouped != shouldShow)
+            {
+                if (shouldShow)
+                {
+                    AdmitToGroups(node, streaming);
+                }
+                else
+                {
+                    RemoveFromGroups(node);
+                }
+
+                if (!_statusHeader.IsShowingLiveScanWarning)
+                {
+                    UpdateHeaderWithFilterInfo();
+                }
+
+                return;
+            }
+        }
+
+        // A repository can appear in multiple remote groups; refresh every aggregate and status summary.
         foreach (var header in node.ParentHeaders)
         {
             header.UpdateDisplayText();

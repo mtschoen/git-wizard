@@ -77,7 +77,8 @@ public sealed partial class LiveWatchViewModel
                 // watch ended, including the sole-drive case where the terminal header is all
                 // the UI shows. A user-initiated stop still clears them (StopLiveAsync).
                 SurfaceNewLiveScanWarnings(controller);
-                _statusHeader.ShowLiveMessage($"Live watch stopped: {reason}{FormatLiveScanErrorSuffix(controller)}");
+                var scanErrorSuffix = FormatLiveScanErrorSuffix(controller);
+                _statusHeader.ShowLiveMessage($"Live watch stopped: {reason}{scanErrorSuffix}", hasScanErrors: scanErrorSuffix.Length > 0);
             }),
             IsElevated);
 
@@ -273,7 +274,7 @@ public sealed partial class LiveWatchViewModel
                 continue;
             }
 
-            _statusHeader.ShowLiveMessage($"Live scan error on {drive}: {message}");
+            _statusHeader.ShowLiveMessage($"Live scan error on {drive}: {message}", hasScanErrors: true);
         }
         if (JournalWarnings.Count > 0 || CapacityWarnings.Count > 0)
         {

@@ -7,7 +7,7 @@ using GitWizardUI.ViewModels;
 namespace GitWizardTests.UI;
 
 // Live watch tests are split by concern because the combined fixture exceeds 500 lines.
-// Covers LiveWatchViewModel.cs (ApplyLiveEventAsync), RepositoryListViewModel.Rows.cs, and RepositoryListViewModel.CachedRows.cs.
+// Covers LiveWatchViewModel.cs (ApplyLiveEventAsync), RepositoryListViewModel.Rows.cs, RepositoryListViewModel.Groups.cs, and RepositoryListViewModel.CachedRows.cs.
 [NonParallelizable]
 public class MainViewModelLiveEventTests
 {
@@ -51,6 +51,66 @@ public class MainViewModelLiveEventTests
         {
             Assert.That(node.Repository.HasPendingChanges, Is.True);
             Assert.That(node.DisplayText, Does.Contain("*"));
+        }
+    }
+
+    [TestCase(true, 1, 0, TestName = "ApplyLiveEvent_Changed_GroupedWithStatusFilter_DirtyTargetCleanedLeavesGroup_Issue724")]
+    [TestCase(false, 0, 1, TestName = "ApplyLiveEvent_Changed_GroupedWithStatusFilter_CleanTargetDirtiedEntersGroup_Issue724")]
+    public async Task ApplyLiveEvent_Changed_GroupedWithStatusFilter_ReconcilesMembership(
+        bool startsDirty, int initialOccurrences, int settledOccurrences)
+    {
+        using var targetFixture = TempRepoFixture.CreateWithInitialCommit();
+        using var siblingFixture = TempRepoFixture.CreateWithInitialCommit();
+        siblingFixture.AddUntrackedFile("sibling.txt");
+        if (startsDirty)
+        {
+            targetFixture.AddUntrackedFile("untracked.txt");
+        }
+
+        var targetRepository = new GitWizardRepository(targetFixture.Path);
+        targetRepository.Refresh();
+        var siblingRepository = new GitWizardRepository(siblingFixture.Path);
+        siblingRepository.Refresh();
+
+        await using var viewModel = TestViewModels.Create();
+        viewModel.LiveWatch.IsLive = true;
+        viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);
+        viewModel.RepositoryList.ToggleFilter(FilterType.PendingChanges);
+        viewModel.RepositoryList.AddRepository(siblingRepository, streaming: false);
+        viewModel.RepositoryList.AddRepository(targetRepository, streaming: false);
+        viewModel.RepositoryList.UpdateCompletedRepository(siblingRepository, streaming: false);
+        viewModel.RepositoryList.UpdateCompletedRepository(targetRepository, streaming: false);
+
+        var header = viewModel.RepositoryList.Repositories.Single(row => row.IsGroupHeader);
+        viewModel.RepositoryList.ToggleGroupExpand(header);
+        var trackedNode = viewModel.RepositoryList.RepositoryMap[targetFixture.Path];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(header.Children.Count(row => ReferenceEquals(row, trackedNode)), Is.EqualTo(initialOccurrences));
+            Assert.That(viewModel.RepositoryList.Repositories.Skip(1).Count(row => ReferenceEquals(row, trackedNode)),
+                Is.EqualTo(initialOccurrences));
+        }
+
+        if (startsDirty)
+        {
+            File.Delete(Path.Combine(targetFixture.Path, "untracked.txt"));
+        }
+        else
+        {
+            targetFixture.AddUntrackedFile("untracked.txt");
+        }
+
+        await viewModel.LiveWatch.ApplyLiveEventAsync(
+            new RepositoryChangeEvent(targetFixture.Path, RepositoryChangeKind.Changed));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(viewModel.RepositoryList.RepositoryMap[targetFixture.Path], Is.SameAs(trackedNode));
+            Assert.That(trackedNode.Status, Is.EqualTo(RefreshStatus.Success));
+            Assert.That(trackedNode.Repository.HasPendingChanges, Is.EqualTo(!startsDirty));
+            Assert.That(header.Children.Count(row => ReferenceEquals(row, trackedNode)), Is.EqualTo(settledOccurrences));
+            Assert.That(viewModel.RepositoryList.Repositories.Skip(1).Count(row => ReferenceEquals(row, trackedNode)),
+                Is.EqualTo(settledOccurrences));
         }
     }
 

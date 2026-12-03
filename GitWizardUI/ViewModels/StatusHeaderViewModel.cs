@@ -21,13 +21,24 @@ public sealed class StatusHeaderViewModel : INotifyPropertyChanged
 
     internal string? LastRefreshMessage { get; set; }
 
-    internal void ShowRefreshMessage(string message) => HeaderText = message;
+    internal bool IsShowingLiveScanWarning { get; private set; }
 
-    internal void ShowLiveMessage(string message) => HeaderText = message;
+    internal void ShowRefreshMessage(string message)
+    {
+        IsShowingLiveScanWarning = false;
+        HeaderText = message;
+    }
+
+    internal void ShowLiveMessage(string message, bool hasScanErrors = false)
+    {
+        IsShowingLiveScanWarning = hasScanErrors;
+        HeaderText = message;
+    }
 
     internal void ShowFilterInfo(FilterType filter, GroupMode groupMode, int repositoryCount,
         IReadOnlyCollection<RepositoryNodeViewModel> visibleRows)
     {
+        IsShowingLiveScanWarning = false;
         if (filter == FilterType.None && groupMode == GroupMode.None)
         {
             HeaderText = LastRefreshMessage ?? $"{repositoryCount} repositories";

@@ -197,8 +197,8 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             return;
         }
 
-        // ApplyFilterAndGrouping builds off-thread and marshals its UI swap internally, so it is
-        // safe to invoke from this thread-pool continuation.
+        // ApplyFilterAndGrouping marshals its UI swap internally, so it is safe to invoke from
+        // this thread-pool continuation.
         ApplyFilterAndGrouping();
     }
 
@@ -213,6 +213,32 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     // have its own suppressed by it (pr-crew round-9 review of PR #241/#243).
     internal void ApplyFilterAndGrouping(bool suppressAnchorCapture = false)
     {
+        // When both grouping and a status filter are active, UpdateCompletedRepository reconciles
+        // membership against ParentHeaders and PendingGroups on the UI thread; build the detached
+        // replacement collection at swap time so completions never observe unpublished headers.
+        Func<ObservableCollection<RepositoryNodeViewModel>> resolveCollection;
+        if (_activeGroupMode != GroupMode.None && _activeFilter != FilterType.None)
+        {
+            resolveCollection = RebuildRepositoryCollection;
+        }
+        else
+        {
+            var newCollection = RebuildRepositoryCollection();
+            resolveCollection = () => newCollection;
+        }
+
+        if (_ui.IsOnUiThread)
+        {
+            SwapInRepositories(resolveCollection, suppressAnchorCapture);
+        }
+        else
+        {
+            _ui.Post(() => SwapInRepositories(resolveCollection, suppressAnchorCapture));
+        }
+    }
+
+    ObservableCollection<RepositoryNodeViewModel> RebuildRepositoryCollection()
+    {
         PendingGroups.Clear();
 
         foreach (var repositoryNode in AllRepositories)
@@ -221,18 +247,8 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
         }
 
         var filtered = AllRepositories.Where(IsVisibleUnderFilters).ToList();
-
         var sorted = RepositorySortOrder.ApplySort(filtered, _activeSortMode);
-        var newCollection = BuildRepositoryCollection(sorted);
-
-        if (_ui.IsOnUiThread)
-        {
-            SwapInRepositories(newCollection, suppressAnchorCapture);
-        }
-        else
-        {
-            _ui.Post(() => SwapInRepositories(newCollection, suppressAnchorCapture));
-        }
+        return BuildRepositoryCollection(sorted);
     }
 
     ObservableCollection<RepositoryNodeViewModel> BuildRepositoryCollection(List<RepositoryNodeViewModel> sorted)
@@ -257,11 +273,6 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             // Add group headers (collapsed); children are stored on the header node
             foreach (var group in groups.OrderByDescending(g => g.Value.Count))
             {
-                if (group.Value.Count < minGroupSize)
-                {
-                    continue;
-                }
-
                 var header = RepositoryNodeViewModel.CreateGroupHeader(group.Key);
                 foreach (var repo in RepositorySortOrder.ApplySort(group.Value, _activeSortMode))
                 {
@@ -270,6 +281,12 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
 
                 // Update display text now that children are added (so count is correct)
                 header.UpdateDisplayText();
+                if (group.Value.Count < minGroupSize)
+                {
+                    PendingGroups[group.Key] = header;
+                    continue;
+                }
+
                 newCollection.Add(header);
             }
         }
@@ -281,13 +298,14 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     // ScrollViewer offset (whose getter enforces UI-thread affinity), and RefreshAsync reaches
     // ApplyFilterAndGrouping on a thread-pool thread via its ConfigureAwait(false) continuation - so an
     // inline swap there throws "Call from invalid thread", so the swap must run on the UI
-    // thread while the build above stays off-thread to preserve the off-screen-build perf win.
+    // thread while ungrouped and unfiltered builds stay off-thread to preserve the off-screen-build
+    // perf win.
     // The header's repository/group count is computed here, after the swap, rather than as a
     // separate call below: computing it on the calling thread right after posting an async
     // swap would read the OLD Repositories collection, showing a stale group count until some
     // later update happened to refresh it (issue #241 addendum: "953 repositories in 2 groups"
     // while six groups were listed).
-    void SwapInRepositories(ObservableCollection<RepositoryNodeViewModel> newCollection, bool suppressAnchorCapture)
+    void SwapInRepositories(Func<ObservableCollection<RepositoryNodeViewModel>> resolveCollection, bool suppressAnchorCapture)
     {
         var previousSelectedPath = SelectedRepository?.WorkingDirectory;
         if (!suppressAnchorCapture)
@@ -295,6 +313,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             BeforeRepositoriesSwap?.Invoke();
         }
 
+        var newCollection = resolveCollection();
         Repositories = newCollection;
         if (previousSelectedPath != null)
         {

@@ -21,10 +21,7 @@ public sealed partial class RepositoryListViewModel
         {
             // Collapse: remove children after the header
             node.IsExpanded = false;
-            while (index + 1 < Repositories.Count && !Repositories[index + 1].IsGroupHeader)
-            {
-                Repositories.RemoveAt(index + 1);
-            }
+            RemoveExpandedFlatChildren(index);
         }
         else
         {
@@ -115,8 +112,63 @@ public sealed partial class RepositoryListViewModel
                 PendingGroups.Remove(key);
             }
         }
+    }
 
-        UpdateHeaderWithFilterInfo();
+    void AddStreamingToGroups(RepositoryNodeViewModel node)
+    {
+        foreach (var key in RepositoryGroupKeys.GetGroupKeys(node, _activeGroupMode))
+        {
+            MergeGroupBatch(key, [node], sort: false);
+        }
+    }
+
+    void AdmitToGroups(RepositoryNodeViewModel node, bool streaming)
+    {
+        if (streaming)
+        {
+            AddStreamingToGroups(node);
+            return;
+        }
+
+        AddToGroups(node);
+    }
+
+    void RemoveFromGroups(RepositoryNodeViewModel node)
+    {
+        var minimumGroupSize = _activeGroupMode == GroupMode.RemoteUrl ? 2 : 1;
+        var headers = node.ParentHeaders.ToArray();
+
+        foreach (var header in headers)
+        {
+            var childIndex = header.Children.IndexOf(node);
+            header.Children.RemoveAt(childIndex);
+
+            var headerIndex = Repositories.IndexOf(header);
+            if (headerIndex < 0)
+            {
+                PendingGroups.Remove(header.GroupKey);
+                continue;
+            }
+
+            if (header.Children.Count < minimumGroupSize)
+            {
+                RemoveExpandedFlatChildren(headerIndex);
+                header.IsExpanded = false;
+                header.UpdateDisplayText();
+                Repositories.RemoveAt(headerIndex);
+                if (header.Children.Count > 0)
+                {
+                    PendingGroups[header.GroupKey] = header;
+                }
+
+                continue;
+            }
+
+            if (header.IsExpanded)
+            {
+                Repositories.RemoveAt(headerIndex + 1 + childIndex);
+            }
+        }
     }
 
     // Merges one group key's whole batch of new children into its header in one shot, instead of
@@ -204,16 +256,21 @@ public sealed partial class RepositoryListViewModel
             return;
         }
 
+        RemoveExpandedFlatChildren(headerIndex);
+
+        var insertAt = headerIndex + 1;
+        foreach (var child in header.Children)
+        {
+            Repositories.Insert(insertAt++, child);
+        }
+    }
+
+    void RemoveExpandedFlatChildren(int headerIndex)
+    {
         var removeFrom = headerIndex + 1;
         while (removeFrom < Repositories.Count && !Repositories[removeFrom].IsGroupHeader)
         {
             Repositories.RemoveAt(removeFrom);
-        }
-
-        var insertAt = removeFrom;
-        foreach (var child in header.Children)
-        {
-            Repositories.Insert(insertAt++, child);
         }
     }
 }

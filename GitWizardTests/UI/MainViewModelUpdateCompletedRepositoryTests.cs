@@ -86,6 +86,25 @@ public class MainViewModelUpdateCompletedRepositoryTests
             "After update, a repo that no longer matches the active filter must be removed.");
     }
 
+    [Test]
+    public void UpdateCompletedRepository_RowHiddenBySearch_StaysHiddenWhenStatusFilterMatches()
+    {
+        var vm = CreateViewModel();
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddUntrackedFile("dirty.txt");
+        var repo = new GitWizardRepository(fixture.Path);
+        repo.Refresh();
+        vm.RepositoryList.ToggleFilter(FilterType.PendingChanges);
+        vm.RepositoryList.SetSearchText("absent-from-every-path-9f3a");
+        vm.RepositoryList.AddRepository(repo, streaming: false);
+        Assert.That(vm.RepositoryList.Repositories, Is.Empty, "Precondition: search hides the tracked row.");
+
+        vm.RepositoryList.UpdateCompletedRepository(repo, streaming: false);
+
+        Assert.That(vm.RepositoryList.Repositories, Is.Empty,
+            "A status update must not show a row the search hides.");
+    }
+
     [TestCase(false, "", new[] { "C:/repos/alpha", "C:/repos/zulu" })]
     [TestCase(true, "", new[] { "C:/repos/zulu", "C:/repos/alpha" })]
     [TestCase(false, "ALPHA", new[] { "C:/repos/alpha" })]

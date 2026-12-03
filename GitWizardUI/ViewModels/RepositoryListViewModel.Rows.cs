@@ -26,13 +26,7 @@ public sealed partial class RepositoryListViewModel
 
         AllRepositories.Add(node);
 
-        if (!node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail))
-        {
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(SearchText) &&
-            !node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+        if (!IsVisibleUnderFilters(node))
         {
             return;
         }
@@ -147,6 +141,14 @@ public sealed partial class RepositoryListViewModel
             GitWizardLog.LogType.Verbose);
     }
 
+    // Shared visibility rule for paths that evaluate filter membership: a row must match both the
+    // active status filter and the search text. UpdateCompletedRepository reconciles membership
+    // only in ungrouped mode with an active status filter.
+    bool IsVisibleUnderFilters(RepositoryNodeViewModel node) =>
+        node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail) &&
+        (string.IsNullOrWhiteSpace(SearchText) ||
+         node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+
     internal void UpdateCompletedRepository(GitWizardRepository repository, bool streaming)
     {
         var path = repository.WorkingDirectory;
@@ -167,9 +169,7 @@ public sealed partial class RepositoryListViewModel
         if (ActiveFilter != FilterType.None && ActiveGroupMode == GroupMode.None)
         {
             var isShown = Repositories.Contains(node);
-            var shouldShow = node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail) &&
-                             (string.IsNullOrWhiteSpace(SearchText) ||
-                              node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+            var shouldShow = IsVisibleUnderFilters(node);
             switch (isShown, shouldShow)
             {
                 case (true, false):
@@ -271,13 +271,7 @@ public sealed partial class RepositoryListViewModel
 
         foreach (var node in newNodes)
         {
-            if (!node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail))
-            {
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchText) &&
-                !node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+            if (!IsVisibleUnderFilters(node))
             {
                 continue;
             }

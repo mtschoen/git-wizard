@@ -220,14 +220,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             repositoryNode.ClearParentHeaders();
         }
 
-        var filtered = _activeFilter == FilterType.None
-            ? AllRepositories
-            : [.. AllRepositories.Where(r => r.MatchesFilter(_activeFilter, MainViewModel.GlobalUserEmail))];
-
-        if (!string.IsNullOrWhiteSpace(_searchText))
-        {
-            filtered = [.. filtered.Where(r => r.WorkingDirectory.Contains(_searchText, StringComparison.OrdinalIgnoreCase))];
-        }
+        var filtered = AllRepositories.Where(IsVisibleUnderFilters).ToList();
 
         var sorted = RepositorySortOrder.ApplySort(filtered, _activeSortMode);
         var newCollection = BuildRepositoryCollection(sorted);

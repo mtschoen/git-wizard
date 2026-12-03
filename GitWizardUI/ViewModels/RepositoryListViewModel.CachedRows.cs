@@ -47,13 +47,7 @@ public sealed partial class RepositoryListViewModel
             _prePopulatedNodes ??= [];
             _prePopulatedNodes.Add(node);
 
-            if (!node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail))
-            {
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(SearchText) &&
-                !path.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+            if (!IsVisibleUnderFilters(node))
             {
                 continue;
             }

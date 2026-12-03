@@ -37,16 +37,13 @@ public class IndexVolumeChangeSourceCompletionTests
             Assert.That(scenario.Violations, Is.Empty);
         }
 
-        var releaseIssued = new TaskCompletionSource();
-        var completedBeforeRelease = arming.ContinueWith(_ => !releaseIssued.Task.IsCompleted,
-            TaskScheduler.Default);
-        releaseIssued.SetResult();
+        var armWasCompleteAtRelease = arming.IsCompleted;
         scenario.ReleaseHeldRescan();
+        Assert.That(armWasCompleteAtRelease, Is.False,
+            "The arm was already complete when sampled before release.");
         var result = await arming.WaitAsync(TestTimeouts.HangGuard);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await completedBeforeRelease.WaitAsync(TestTimeouts.HangGuard), Is.False,
-                    "The arm must not complete before the newer recovery finishes.");
             Assert.That(result.Errors, Is.Empty);
             Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.CaughtUp));
             Assert.That(scenario.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp));

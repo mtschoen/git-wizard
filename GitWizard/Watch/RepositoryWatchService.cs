@@ -23,10 +23,8 @@ public sealed partial class RepositoryWatchService
 {
     readonly IVolumeChangeSource _source;
     readonly IReadOnlyCollection<string> _trackedRoots;
-    readonly IReadOnlyCollection<string> _searchRoots;
-    readonly IReadOnlyCollection<string> _ignoredPaths;
+    readonly WatchFilterScope _filterScope;
     readonly TimeSpan _debounce;
-    readonly bool _includeTempDirectories;
 
     readonly Lock _errorsLock = new();
     FrozenDictionary<string, string> _scanErrors = FrozenDictionary<string, string>.Empty;
@@ -65,13 +63,20 @@ public sealed partial class RepositoryWatchService
         TimeSpan? debounce = null,
         bool includeTempDirectories = false,
         IReadOnlyCollection<string>? ignoredPaths = null)
+        : this(source, trackedRoots, new WatchFilterScope(searchRoots, ignoredPaths ?? [], includeTempDirectories, false), debounce)
+    {
+    }
+
+    RepositoryWatchService(
+        IVolumeChangeSource source,
+        IReadOnlyCollection<string> trackedRoots,
+        WatchFilterScope filterScope,
+        TimeSpan? debounce)
     {
         _source = source;
         _trackedRoots = trackedRoots;
-        _searchRoots = searchRoots;
+        _filterScope = filterScope;
         _debounce = debounce ?? TimeSpan.FromMilliseconds(500);
-        _includeTempDirectories = includeTempDirectories;
-        _ignoredPaths = ignoredPaths ?? [];
     }
 
     public async IAsyncEnumerable<RepositoryChangeEvent> RunAsync(
@@ -287,8 +292,8 @@ public sealed partial class RepositoryWatchService
     async Task<Dictionary<string, RepositoryChangeFilter>> BuildFiltersByVolumeAsync(CancellationToken ct)
     {
         var trackedByVolume = GroupRootsByVolume(_trackedRoots);
-        var searchByVolume = GroupRootsByVolume(_searchRoots);
-        var ignoredByVolume = GroupRootsByVolume(_ignoredPaths);
+        var searchByVolume = GroupRootsByVolume(_filterScope.SearchRoots);
+        var ignoredByVolume = GroupRootsByVolume(_filterScope.IgnoredPaths);
 
         IReadOnlyCollection<string> volumes;
         if (_startup is not null)
@@ -317,7 +322,8 @@ public sealed partial class RepositoryWatchService
                 trackedByVolume.GetValueOrDefault(volume) ?? [],
                 searchByVolume.GetValueOrDefault(volume) ?? [],
                 ignoredByVolume.GetValueOrDefault(volume) ?? [],
-                _includeTempDirectories),
+                _filterScope.IncludeTempDirectories,
+                _filterScope.SkipHiddenDirectories),
             WatchKeyComparer.Instance);
     }
 

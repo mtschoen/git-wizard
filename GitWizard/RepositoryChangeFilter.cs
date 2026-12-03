@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using GitWizard.Discovery;
 using GitWizard.Watch;
 
 namespace GitWizard;
@@ -37,6 +38,9 @@ public sealed class RepositoryChangeFilter
     readonly WatchPath[] _orderedSearchRoots;
     readonly WatchPath[] _orderedIgnoredPaths;
     readonly bool _includeTempDirectories;
+    readonly CandidateAdmissionPolicy _admission;
+
+    internal bool SkipHiddenDirectories => _admission.SkipHiddenDirectories;
 
     /// <summary>
     /// Build the filter for one volume.
@@ -53,11 +57,16 @@ public sealed class RepositoryChangeFilter
     /// <param name="includeTempDirectories">When false (the default), a repository under a temp
     /// directory (<see cref="TempDirectories"/>) is not reported as changed or created,
     /// unless the containing search root is itself inside a temp directory.</param>
+    /// <param name="skipHiddenDirectories">When true, a new repository below a dot-prefixed
+    /// directory (relative to its search root) is not reported as created or as a moved-in
+    /// candidate. This filter stays I/O-free; the watch service checks Windows
+    /// <see cref="FileAttributes.Hidden"/> on disk before adopting a candidate.</param>
     public RepositoryChangeFilter(
         IReadOnlyCollection<string> repositoryRootPaths,
         IReadOnlyCollection<string>? searchRoots = null,
         IReadOnlyCollection<string>? ignoredPaths = null,
-        bool includeTempDirectories = false)
+        bool includeTempDirectories = false,
+        bool skipHiddenDirectories = false)
     {
         _windowsRootLookup = _windowsRoots.GetAlternateLookup<ReadOnlySpan<char>>();
         _posixRootLookup = _posixRoots.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -69,6 +78,7 @@ public sealed class RepositoryChangeFilter
         _orderedSearchRoots = OrderRootsForClassify(searchRoots ?? []);
         _orderedIgnoredPaths = OrderRootsForClassify(ignoredPaths ?? []);
         _includeTempDirectories = includeTempDirectories;
+        _admission = new CandidateAdmissionPolicy(_orderedIgnoredPaths, includeTempDirectories, skipHiddenDirectories);
     }
 
     public RepositoryChangeFilter(
@@ -113,9 +123,7 @@ public sealed class RepositoryChangeFilter
                             : null;
                     }
 
-                    if (path.TryGetGitDirectoryParent(out var parent)
-                        && FindContainingRoot(parent, _orderedSearchRoots) is not null
-                        && !IsExcludedTempPath(parent))
+                    if (path.TryGetGitDirectoryParent(out var parent) && AdmitsNewRoot(parent))
                     {
                         return (RepositoryChangeKind.Created, parent.Original);
                     }
@@ -189,7 +197,8 @@ public sealed class RepositoryChangeFilter
         if (trackedRoot is not null)
         {
             if (candidate.IsEqualTo(trackedRoot.Value)
-                && !string.Equals(candidate.Original, trackedRoot.Value.Original, StringComparison.Ordinal))
+                && !string.Equals(candidate.Original, trackedRoot.Value.Original, StringComparison.Ordinal)
+                && AdmitsWithinSearchRoot(candidate))
             {
                 candidateRoot = candidate.Original;
                 return true;
@@ -199,8 +208,7 @@ public sealed class RepositoryChangeFilter
             return false;
         }
 
-        if (FindContainingRoot(candidate, _orderedSearchRoots) is not null
-            && !IsExcludedTempPath(candidate))
+        if (AdmitsNewRoot(candidate))
         {
             candidateRoot = candidate.Original;
             return true;
@@ -269,6 +277,20 @@ public sealed class RepositoryChangeFilter
         var root = FindContainingTrackedRoot(path);
         return root is not null && path.IsLockFileInGitDirectoryOf(root.Value);
     }
+
+    // A root not yet tracked enters the Live list only when a search root claims and admits it
+    // through the shared path-only ignored, temporary and dot-prefixed hidden rules.
+    bool AdmitsNewRoot(WatchPath root) =>
+        FindContainingRoot(root, _orderedSearchRoots) is { } searchRoot
+        && _admission.AdmitsWithin(searchRoot, root);
+
+    // Checks search-root admission for a candidate that already passed root-origin selection (a
+    // Created root, a case-only rename of a tracked root, or a same-window replacement of a
+    // deleted tracked root). An exact retained root outside every search root has no enclosing
+    // search root to restrict it.
+    internal bool AdmitsWithinSearchRoot(WatchPath candidate, Func<int, bool>? hasHiddenAttributeWithin = null) =>
+        FindContainingRoot(candidate, _orderedSearchRoots) is not { } searchRoot
+        || _admission.AdmitsWithin(searchRoot, candidate, hasHiddenAttributeWithin);
 
     bool IsExcludedTempPath(WatchPath path)
     {

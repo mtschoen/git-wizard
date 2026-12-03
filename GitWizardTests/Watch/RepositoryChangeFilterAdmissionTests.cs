@@ -185,4 +185,92 @@ public class RepositoryChangeFilterAdmissionTests
 
         Assert.That(result.Changed, Is.Empty);
     }
+
+    [Test]
+    public void Classify_GitCreatedUnderDotPrefixedDirectory_IsIgnoredWhenHiddenDirectoriesAreSkipped()
+    {
+        var filter = new RepositoryChangeFilter([], ["/repos"], skipHiddenDirectories: true);
+
+        var result = filter.Classify([Created("/repos/.cache/repo/.git")]);
+
+        Assert.That(result.Created, Is.Empty);
+    }
+
+    [Test]
+    public void Classify_GitCreatedUnderDotPrefixedDirectory_MapsToCreatedWhenHiddenDirectoriesAreNotSkipped()
+    {
+        var filter = new RepositoryChangeFilter([], ["/repos"]);
+
+        var result = filter.Classify([Created("/repos/.cache/repo/.git")]);
+
+        Assert.That(result.Created, Is.EquivalentTo(["/repos/.cache/repo"]));
+    }
+
+    [Test]
+    public void Classify_MovedInDotPrefixedDirectory_IsNotACandidateWhenHiddenDirectoriesAreSkipped()
+    {
+        var filter = new RepositoryChangeFilter([], ["/repos"], skipHiddenDirectories: true);
+
+        var result = filter.Classify([new VolumeChangeEntry("/repos/.cache/repo", VolumeEntryKind.MovedIn)]);
+
+        Assert.That(result.MovedInCandidates, Is.Empty);
+    }
+
+    [Test]
+    public void Classify_GitCreatedUnderVisibleDirectory_StillMapsToCreatedWhenHiddenDirectoriesAreSkipped()
+    {
+        var filter = new RepositoryChangeFilter([], ["/repos"], skipHiddenDirectories: true);
+
+        var result = filter.Classify([Created("/repos/visible/repo/.git")]);
+
+        Assert.That(result.Created, Is.EquivalentTo(["/repos/visible/repo"]));
+    }
+
+    [TestCase(true, true, false)]
+    [TestCase(true, false, true)]
+    [TestCase(false, true, true)]
+    public void AdmitsWithinSearchRoot_ConsultsHiddenAttributeProbeOnlyWhenSkipHiddenEnabled(
+        bool skipHiddenDirectories, bool ancestorIsHidden, bool expectedAdmitted)
+    {
+        var filter = new RepositoryChangeFilter([], [@"C:\repos"], skipHiddenDirectories: skipHiddenDirectories);
+        var observedDepth = 0;
+
+        var admitted = filter.AdmitsWithinSearchRoot(
+            WatchPath.Parse(@"C:\repos\plain\repo"),
+            depth =>
+            {
+                observedDepth = depth;
+                return ancestorIsHidden;
+            });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitted, Is.EqualTo(expectedAdmitted));
+            Assert.That(observedDepth, Is.EqualTo(skipHiddenDirectories ? 2 : 0));
+        }
+    }
+
+    [Test, Platform("Win")]
+    public void Classify_NormalNamedHiddenAttributeDirectory_StaysPathOnlyInFilter()
+    {
+        using var scratch = new TempDirectory("gw-filter-io-free-");
+        var hidden = Path.Combine(scratch.Path, "hidden");
+        var createdRepo = Path.Combine(hidden, "created");
+        var movedInRepo = Path.Combine(hidden, "moved");
+        Directory.CreateDirectory(Path.Combine(createdRepo, ".git"));
+        Directory.CreateDirectory(Path.Combine(movedInRepo, ".git"));
+        File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+        var filter = new RepositoryChangeFilter([], [scratch.Path], skipHiddenDirectories: true);
+
+        var result = filter.Classify([
+            Created(Path.Combine(createdRepo, ".git")),
+            new VolumeChangeEntry(movedInRepo, VolumeEntryKind.MovedIn)
+        ]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Created, Is.EquivalentTo([createdRepo]));
+            Assert.That(result.MovedInCandidates, Is.EquivalentTo([movedInRepo]));
+        }
+    }
 }

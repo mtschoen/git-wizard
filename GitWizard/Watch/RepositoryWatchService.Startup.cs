@@ -13,10 +13,9 @@ public sealed partial class RepositoryWatchService
         : this(
             (startup ?? throw new ArgumentNullException(nameof(startup))).Source ?? throw new ArgumentException("Cannot start watch service with null source.", nameof(startup)),
             startup.Inventory.Paths,
-            startup.SearchRoots,
-            debounce,
-            startup.IncludeTempDirectories,
-            startup.IgnoredRoots)
+            new WatchFilterScope(
+                startup.SearchRoots, startup.IgnoredRoots, startup.IncludeTempDirectories, startup.SkipHiddenDirectories),
+            debounce)
     {
         _startup = startup;
     }

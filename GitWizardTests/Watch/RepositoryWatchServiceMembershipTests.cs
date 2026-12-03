@@ -1,3 +1,4 @@
+using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using static GitWizardTests.TestSupport.WatchEventDrain;
@@ -300,5 +301,93 @@ public class RepositoryWatchServiceMembershipTests
                 new RepositoryChangeEvent(lowerPath, RepositoryChangeKind.Deleted),
                 new RepositoryChangeEvent(upperPath, RepositoryChangeKind.Created),
             ]));
+    }
+
+    public enum HiddenArrivalKind
+    {
+        CreatedGitMarker = 0,
+        MovedInUntracked = 1,
+        ReplacedTrackedInSameWindow = 2,
+        ReplacedRetainedOutsideSearchRoots = 3
+    }
+
+    public sealed record HiddenAdmissionCase(
+        string Name,
+        HiddenArrivalKind Arrival,
+        string RelativeRepository,
+        bool SkipHiddenDirectories,
+        RepositoryChangeKind[] ExpectedKinds)
+    {
+        public string? HiddenAttributeDirectory { get; init; }
+        public override string ToString() => Name;
+    }
+
+    static IEnumerable<HiddenAdmissionCase> HiddenAdmissionCases()
+    {
+        yield return new("dot-prefixed Created skipped", HiddenArrivalKind.CreatedGitMarker, ".cache/repo", true, []);
+        yield return new("dot-prefixed Created kept when skip off", HiddenArrivalKind.CreatedGitMarker, ".cache/repo", false, [RepositoryChangeKind.Created]);
+        yield return new("dot-prefixed MovedIn skipped", HiddenArrivalKind.MovedInUntracked, ".cache/repo", true, []);
+        yield return new("dot-prefixed MovedIn kept when skip off", HiddenArrivalKind.MovedInUntracked, ".cache/repo", false, [RepositoryChangeKind.Created]);
+        yield return new("dot-prefixed same-window replacement skipped", HiddenArrivalKind.ReplacedTrackedInSameWindow, ".cache/repo", true, [RepositoryChangeKind.Deleted]);
+        yield return new("dot-prefixed same-window replacement kept when skip off", HiddenArrivalKind.ReplacedTrackedInSameWindow, ".cache/repo", false, [RepositoryChangeKind.Deleted, RepositoryChangeKind.Created]);
+        yield return new("visible same-window replacement re-adds when skip on", HiddenArrivalKind.ReplacedTrackedInSameWindow, "visible/repo", true, [RepositoryChangeKind.Deleted, RepositoryChangeKind.Created]);
+        yield return new("retained root outside search roots same-window replacement re-adds", HiddenArrivalKind.ReplacedRetainedOutsideSearchRoots, ".cache/repo", true, [RepositoryChangeKind.Deleted, RepositoryChangeKind.Created]);
+        yield return new("Windows Hidden-attribute Created skipped", HiddenArrivalKind.CreatedGitMarker, "plain/repo", true, []) { HiddenAttributeDirectory = "plain" };
+        yield return new("Windows Hidden-attribute Created kept when skip off", HiddenArrivalKind.CreatedGitMarker, "plain/repo", false, [RepositoryChangeKind.Created]) { HiddenAttributeDirectory = "plain" };
+        yield return new("Windows Hidden-attribute MovedIn skipped", HiddenArrivalKind.MovedInUntracked, "plain/repo", true, []) { HiddenAttributeDirectory = "plain" };
+        yield return new("Windows Hidden-attribute MovedIn kept when skip off", HiddenArrivalKind.MovedInUntracked, "plain/repo", false, [RepositoryChangeKind.Created]) { HiddenAttributeDirectory = "plain" };
+        yield return new("Windows Hidden-attribute same-window replacement skipped", HiddenArrivalKind.ReplacedTrackedInSameWindow, "repo", true, [RepositoryChangeKind.Deleted]) { HiddenAttributeDirectory = "repo" };
+        yield return new("Windows Hidden-attribute same-window replacement kept when skip off", HiddenArrivalKind.ReplacedTrackedInSameWindow, "repo", false, [RepositoryChangeKind.Deleted, RepositoryChangeKind.Created]) { HiddenAttributeDirectory = "repo" };
+    }
+
+    [TestCaseSource(nameof(HiddenAdmissionCases))]
+    public async Task HiddenDirectoryAdmission_FollowsTheStartupSkipHiddenSetting(HiddenAdmissionCase testCase)
+    {
+        if (testCase.HiddenAttributeDirectory is not null && !OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("The Hidden file attribute exists only on Windows.");
+        }
+
+        using var scratch = new TempDirectory("gw-watch-hidden-");
+        var repositoryPath = Path.Combine(scratch.Path, testCase.RelativeRepository.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.Combine(repositoryPath, ".git"));
+        if (testCase.HiddenAttributeDirectory is { } hiddenDirectory)
+        {
+            var directory = Path.Combine(scratch.Path, hiddenDirectory.Replace('/', Path.DirectorySeparatorChar));
+            File.SetAttributes(directory, File.GetAttributes(directory) | FileAttributes.Hidden);
+        }
+
+        var configuration = new GitWizardConfiguration
+        {
+            IncludeTempDirectories = testCase.Arrival == HiddenArrivalKind.ReplacedRetainedOutsideSearchRoots,
+            SkipHiddenDirectories = testCase.SkipHiddenDirectories
+        };
+        configuration.SearchPaths.Add(testCase.Arrival == HiddenArrivalKind.ReplacedRetainedOutsideSearchRoots
+            ? Path.Combine(scratch.Path, "unclaimed-search-root")
+            : scratch.Path);
+        var retainedRoots = testCase.Arrival is HiddenArrivalKind.ReplacedTrackedInSameWindow or HiddenArrivalKind.ReplacedRetainedOutsideSearchRoots
+            ? new[] { repositoryPath }
+            : [];
+        var entries = testCase.Arrival switch
+        {
+            HiddenArrivalKind.CreatedGitMarker => new[] { new VolumeChangeEntry(Path.Combine(repositoryPath, ".git"), VolumeEntryKind.Created) },
+            HiddenArrivalKind.MovedInUntracked => [new VolumeChangeEntry(repositoryPath, VolumeEntryKind.MovedIn)],
+            _ =>
+            [
+                new VolumeChangeEntry(repositoryPath, VolumeEntryKind.Deleted),
+                new VolumeChangeEntry(repositoryPath, VolumeEntryKind.MovedIn),
+            ]
+        };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, retainedRoots);
+        var source = new ScriptedVolumeChangeSource([new VolumeChangeBatch(WatchPath.Parse(repositoryPath).Volume!, entries)]);
+        await using var startup = await FakeLiveStartup.FromSourceArmedAsync(source, request, CancellationToken.None);
+        var service = new RepositoryWatchService(startup, debounce: TimeSpan.Zero);
+
+        var events = await DrainAsync(service);
+
+        var expected = testCase.ExpectedKinds
+            .Select(kind => new RepositoryChangeEvent(repositoryPath, kind))
+            .ToArray();
+        Assert.That(events, Is.EqualTo(expected));
     }
 }

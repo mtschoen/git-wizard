@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using GitWizard.Discovery;
 
 namespace GitWizard.Watch;
 
@@ -24,7 +25,7 @@ public sealed partial class RepositoryWatchService
                     ApplyBatch(filtersByVolume, batch, pending);
                 }
 
-                await FlushAsync(pending, filtersByVolume, writer, ct).ConfigureAwait(false);
+                await FlushAsync(pending, writer, ct).ConfigureAwait(false);
             }
             await PumpLoopAsync(enumerator, filtersByVolume, pending, writer, ct).ConfigureAwait(false);
         }
@@ -98,7 +99,7 @@ public sealed partial class RepositoryWatchService
                 }
 
                 await idle.ConfigureAwait(false);
-                await FlushAsync(pending, filtersByVolume, writer, ct).ConfigureAwait(false);
+                await FlushAsync(pending, writer, ct).ConfigureAwait(false);
                 idle = Task.Delay(Timeout.InfiniteTimeSpan, ct);
                 flushScheduled = false;
             }
@@ -114,7 +115,7 @@ public sealed partial class RepositoryWatchService
             await ObserveCancellationAsync(nextBatch).ConfigureAwait(false);
         }
 
-        await FlushAsync(pending, filtersByVolume, writer, ct).ConfigureAwait(false);
+        await FlushAsync(pending, writer, ct).ConfigureAwait(false);
     }
 
     // Publishes the startup fence only when the pump is confirmed active (or, for a source with
@@ -160,7 +161,7 @@ public sealed partial class RepositoryWatchService
             if (filter.TryClassifyMovedInCandidate(entry, out var candidate))
             {
                 hasRelevantChanges = true;
-                pending.AddMovedInCandidate(candidate);
+                pending.AddMovedInCandidate(candidate, filter);
                 continue;
             }
 
@@ -168,10 +169,10 @@ public sealed partial class RepositoryWatchService
             {
                 var path = WatchPath.Parse(entry.FullPath);
                 var movedInCandidate = path.TryGetGitDirectoryParent(out var parent) ? parent : path;
-                if (pending.HasDeletedRoot(movedInCandidate))
+                if (pending.HasDeletedRoot(movedInCandidate) && filter.AdmitsWithinSearchRoot(movedInCandidate))
                 {
                     hasRelevantChanges = true;
-                    pending.AddMovedInCandidate(movedInCandidate.Original);
+                    pending.AddMovedInCandidate(movedInCandidate.Original, filter);
                     continue;
                 }
             }
@@ -182,10 +183,11 @@ public sealed partial class RepositoryWatchService
                 continue;
             }
 
-            hasRelevantChanges = true;
             var (kind, root) = classification.Value;
             switch (kind)
             {
+                case RepositoryChangeKind.Created when !AdmitsOnDisk(filter, root):
+                    continue;
                 case RepositoryChangeKind.Created:
                     filter.AddRepositoryRoot(root);
                     break;
@@ -200,6 +202,7 @@ public sealed partial class RepositoryWatchService
                     throw new ArgumentOutOfRangeException(nameof(batch), kind, "Unknown repository change kind.");
             }
 
+            hasRelevantChanges = true;
             if (pending.Add(root, kind) && kind == RepositoryChangeKind.Changed)
             {
                 GitWizardLog.Log(
@@ -213,7 +216,6 @@ public sealed partial class RepositoryWatchService
 
     static async Task FlushAsync(
         PendingChanges pending,
-        IReadOnlyDictionary<string, RepositoryChangeFilter> filtersByVolume,
         ChannelWriter<RepositoryChangeEvent> writer, CancellationToken ct)
     {
         var createdRoots = new HashSet<string>(WatchPath.StringComparer);
@@ -240,25 +242,30 @@ public sealed partial class RepositoryWatchService
 
         // Candidates flush after the window's regular events, so a same-window rename delivers
         // Deleted(old) before the probe-emitted Created(new) - the UI's pending-delete rename
-        // correlation depends on that order. Ignored and temp-excluded candidates were already
-        // dropped by RepositoryChangeFilter.TryClassifyMovedInCandidate, so only the repository
-        // probe remains here.
-        foreach (var candidate in pending.DrainMovedInCandidates())
+        // correlation depends on that order. Path-only exclusions ran in RepositoryChangeFilter;
+        // once .git is confirmed on disk, Windows Hidden-attribute admission runs here too.
+        foreach (var (candidate, filter) in pending.DrainMovedInCandidates())
         {
-            if (createdRoots.Contains(candidate) || !LooksLikeRepository(candidate))
+            if (createdRoots.Contains(candidate) || !LooksLikeRepository(candidate) || !AdmitsOnDisk(filter, candidate))
             {
                 continue;
             }
 
-            var volume = WatchPath.Parse(candidate).Volume;
-            if (volume is not null && filtersByVolume.TryGetValue(volume, out var filter))
-            {
-                filter.AddRepositoryRoot(candidate);
-            }
-
+            filter.AddRepositoryRoot(candidate);
             createdRoots.Add(candidate);
             await writer.WriteAsync(new RepositoryChangeEvent(candidate, RepositoryChangeKind.Created), ct).ConfigureAwait(false);
         }
+    }
+
+    static bool AdmitsOnDisk(RepositoryChangeFilter filter, string rootPath)
+    {
+        if (!filter.SkipHiddenDirectories)
+        {
+            return true;
+        }
+
+        var candidate = WatchPath.Parse(rootPath);
+        return filter.AdmitsWithinSearchRoot(candidate, DiskHiddenAncestors.For(candidate));
     }
 
     // A gitfile worktree or submodule has .git as a file, not a directory.
@@ -282,9 +289,10 @@ public sealed partial class RepositoryWatchService
 
         readonly List<RepositoryChangeEvent> _events = [];
         readonly Dictionary<string, RootPendingState> _stateByRoot = new(WatchPath.StringComparer);
-        readonly HashSet<string> _movedInCandidates = new(WatchPath.StringComparer);
+        readonly Dictionary<string, RepositoryChangeFilter> _movedInCandidates = new(WatchPath.StringComparer);
 
-        public void AddMovedInCandidate(string candidate) => _movedInCandidates.Add(candidate);
+        public void AddMovedInCandidate(string candidate, RepositoryChangeFilter filter) =>
+            _movedInCandidates.TryAdd(candidate, filter);
 
         public bool HasDeletedRoot(WatchPath candidate) =>
             _stateByRoot.Any(pair => pair.Value.LastEvent == RepositoryChangeKind.Deleted && candidate.IsEqualTo(WatchPath.Parse(pair.Key)));
@@ -331,7 +339,7 @@ public sealed partial class RepositoryWatchService
 
         // Drained after DrainEvents; the flush probes these paths for a .git entry before
         // turning them into Created events.
-        public string[] DrainMovedInCandidates()
+        public KeyValuePair<string, RepositoryChangeFilter>[] DrainMovedInCandidates()
         {
             var candidates = _movedInCandidates.ToArray();
             _movedInCandidates.Clear();

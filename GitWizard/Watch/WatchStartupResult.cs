@@ -18,6 +18,7 @@ public sealed class WatchStartupResult : IAsyncDisposable
     public IReadOnlyList<string> SearchRoots { get; }
     public IReadOnlyList<string> IgnoredRoots { get; }
     public bool IncludeTempDirectories { get; }
+    public bool SkipHiddenDirectories { get; }
 
     /// <summary>
     /// Change batches the source buffered while discovery armed and reconciled membership.
@@ -62,6 +63,7 @@ public sealed class WatchStartupResult : IAsyncDisposable
         SearchRoots = effectiveScope.SearchRoots;
         IgnoredRoots = effectiveScope.IgnoredRoots;
         IncludeTempDirectories = effectiveScope.Request.Configuration.IncludeTempDirectories ?? false;
+        SkipHiddenDirectories = effectiveScope.Request.Configuration.SkipHiddenDirectories ?? false;
         StartupBatches = startupBatches ?? [];
     }
 

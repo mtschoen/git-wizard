@@ -12,7 +12,8 @@ namespace GitWizardTests.Watch;
 /// a fault that lands while a recovered drive's reconciliation runs keeps the drive's observation
 /// pending, and a fault whose event is still being delivered when readiness is published corrects it
 /// through the ordinary fault path. MFTLib's own state can be newer than the event being delivered,
-/// so the assertions compare versions rather than reading its state at publication time.
+/// so the assertions compare versions rather than reading its state at publication time. Kept in one
+/// fixture file with its scripted recovery harness and startup ordering log per one-file-per-fixture rules.
 /// </summary>
 [TestFixture]
 public class IndexVolumeChangeSourceCompletionTests
@@ -23,31 +24,42 @@ public class IndexVolumeChangeSourceCompletionTests
     public async Task StartupObservation_SupersededDuringReconciliation_StaysPending(string kind)
     {
         await using var scenario = await Scenario.CreateAsync(['X'], faultDuringFirstReconciliation: kind);
-        var arming = scenario.Source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
-        var productionsBefore = scenario.ProductionsAtSecondFault;
-        await WaitUntilAsync(() => scenario.Productions > productionsBefore);
-
-        using (Assert.EnterMultipleScope())
+        var arming = scenario.StartArming(["X"]);
+        try
         {
-            Assert.That(arming.IsCompleted, Is.False, "The arm keeps following the newer recovery.");
-            Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.Recovering));
-            Assert.That(scenario.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CatchingUp));
-            Assert.That(scenario.Violations, Is.Empty);
+            await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+            var productionsBefore = scenario.ProductionsAtSecondFault;
+            await WaitUntilAsync(() => scenario.Productions > productionsBefore);
+
+            var completedAtPendingCheck = scenario.RecordArmStatus("pending-assertion", arming);
+            var pendingDiagnostics = scenario.FormatStartupDiagnostics();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(completedAtPendingCheck, Is.False,
+                    $"The arm keeps following the newer recovery.{Environment.NewLine}{pendingDiagnostics}");
+                Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.Recovering), pendingDiagnostics);
+                Assert.That(scenario.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CatchingUp), pendingDiagnostics);
+                Assert.That(scenario.Violations, Is.Empty, pendingDiagnostics);
+            }
+
+            var armWasCompleteAtRelease = arming.IsCompleted;
+            scenario.ReleaseHeldRescan();
+            Assert.That(armWasCompleteAtRelease, Is.False,
+                $"The arm was already complete when sampled before release.{Environment.NewLine}{scenario.FormatStartupDiagnostics()}");
+            var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+            scenario.RecordArmStatus("completed-assertion", arming);
+            var completedDiagnostics = scenario.FormatStartupDiagnostics();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Errors, Is.Empty, completedDiagnostics);
+                Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.CaughtUp), completedDiagnostics);
+                Assert.That(scenario.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp), completedDiagnostics);
+                Assert.That(scenario.Violations, Is.Empty, completedDiagnostics);
+            }
         }
-
-        var armWasCompleteAtRelease = arming.IsCompleted;
-        scenario.ReleaseHeldRescan();
-        Assert.That(armWasCompleteAtRelease, Is.False,
-            "The arm was already complete when sampled before release.");
-        var result = await arming.WaitAsync(TestTimeouts.HangGuard);
-        using (Assert.EnterMultipleScope())
+        finally
         {
-            Assert.That(result.Errors, Is.Empty);
-            Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.CaughtUp));
-            Assert.That(scenario.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp));
-            Assert.That(scenario.Violations, Is.Empty);
+            scenario.ReleaseRescansForCleanup();
         }
     }
 
@@ -296,14 +308,16 @@ public class IndexVolumeChangeSourceCompletionTests
         readonly TaskCompletionSource _firstRescan = new(TaskCreationOptions.RunContinuationsAsynchronously);
         readonly TaskCompletionSource _secondFaultInjected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         readonly List<string> _violations = [];
+        readonly StartupObservationLog? _startupObservations;
         int _productions;
         int _productionsAtSecondFault;
         int _secondFault;
         int _caughtUpAfterSecondFault;
         int _startupFaulted;
 
-        Scenario()
+        Scenario(StartupObservationLog? startupObservations)
         {
+            _startupObservations = startupObservations;
         }
 
         public ScriptedWatchSource Scripted { get; } = new() { CatchUpOnStart = true };
@@ -328,12 +342,13 @@ public class IndexVolumeChangeSourceCompletionTests
         public static async Task<Scenario> CreateAsync(char[] drives, string? faultDuringFirstReconciliation,
             bool faultAfterStartup = true, string? faultOnRecoveredCaughtUp = null)
         {
-            var scenario = new Scenario();
+            var startupObservations = faultAfterStartup
+                ? new StartupObservationLog(faultDuringFirstReconciliation ?? "none")
+                : null;
+            var scenario = new Scenario(startupObservations);
             scenario._files.AddMarker("repo");
             var index = await scenario._files.OpenMftIndicesAsync(scenario.Scripted, drives);
-            scenario._files.BeforeProduceAsync = (_, token) =>
-                (Interlocked.Increment(ref scenario._productions) == 1 ? scenario._firstRescan : scenario._heldRescan)
-                .Task.WaitAsync(token);
+            scenario._files.BeforeProduceAsync = (_, token) => scenario.WaitBeforeProduceAsync(token);
             // The startup fault releases the first rescan itself once it has seen the drive recovering.
             if (!faultAfterStartup)
             {
@@ -349,12 +364,50 @@ public class IndexVolumeChangeSourceCompletionTests
                     : null,
                 ReconciliationCapturedForTest = faultDuringFirstReconciliation is null
                     ? null
-                    : drive => scenario.InjectSecondFault(drive, faultDuringFirstReconciliation,
-                        awaitSourceApplied: true)
+                    : drive =>
+                    {
+                        scenario.RecordStartupObservation($"reconciliation-captured(drive={drive})");
+                        scenario.InjectSecondFault(drive, faultDuringFirstReconciliation,
+                            awaitSourceApplied: true);
+                    }
             };
             scenario.Source.ReadinessChanged += snapshot =>
                 scenario.OnReadinessChanged(snapshot, faultOnRecoveredCaughtUp);
             return scenario;
+        }
+
+        public Task<VolumeArmResult> StartArming(IReadOnlyCollection<string> volumes) =>
+            _startupObservations is null
+                ? Source.ArmAndCatchUpAsync(volumes, CancellationToken.None)
+                : _startupObservations.StartArming(volumes, Source);
+
+        public bool RecordArmStatus(string stage, Task<VolumeArmResult> arming)
+        {
+            var (completed, status) = SampleTaskState(arming);
+            var readiness = ReadinessOf('X');
+            var producerState = StateOf('X');
+            RecordStartupObservation(() =>
+                $"arm-status(stage={stage}, isCompleted={completed}, status={status}, readiness={readiness}, producerState={producerState}, productions={Productions})");
+            return completed;
+        }
+
+        public string FormatStartupDiagnostics() =>
+            _startupObservations?.FormatSnapshot() ?? string.Empty;
+
+        void RecordStartupObservation(string detail) =>
+            _startupObservations?.Record(detail);
+
+        void RecordStartupObservation(Func<string> detailFactory) =>
+            _startupObservations?.Record(detailFactory);
+
+        Task WaitBeforeProduceAsync(CancellationToken token)
+        {
+            var production = _startupObservations is null
+                ? Interlocked.Increment(ref _productions)
+                : _startupObservations.RecordRescanEntered(ref _productions);
+            return production == 1
+                ? _firstRescan.Task.WaitAsync(token)
+                : _heldRescan.Task.WaitAsync(token);
         }
 
         Task FaultAfterStartupOnceAsync(char drive)
@@ -364,6 +417,8 @@ public class IndexVolumeChangeSourceCompletionTests
                 return Task.CompletedTask;
             }
 
+            RecordStartupObservation($"startup-catch-up-settled(drive={drive})");
+            RecordStartupObservation($"first-fault-requested(drive={drive}, kind=volume)");
             Scripted.WatchFor(drive).FailVolume(new IOException($"{drive} failed after its first catch-up"));
             return ReleaseFirstRescanWhenRecoveringAsync(drive);
         }
@@ -371,7 +426,14 @@ public class IndexVolumeChangeSourceCompletionTests
         async Task ReleaseFirstRescanWhenRecoveringAsync(char drive)
         {
             await WaitUntilAsync(() => StateOf(drive) == WatchState.Recovering);
-            _firstRescan.SetResult();
+            var version = WatchVersionOf(drive);
+            RecordStartupObservation(() =>
+                $"producer-recovering-observed(drive={drive}, version={version}, productions={Productions})");
+            RecordStartupObservation(() =>
+                $"first-rescan-release-requested(drive={drive}, productions={Productions})");
+            _firstRescan.TrySetResult();
+
+            RecordStartupObservation($"startup-hook-returning(drive={drive})");
         }
 
         // Runs inside the source's delivery gate or its readiness publication, so it waits on
@@ -387,7 +449,10 @@ public class IndexVolumeChangeSourceCompletionTests
                 return;
             }
 
-            Volatile.Write(ref _productionsAtSecondFault, Volatile.Read(ref _productions));
+            var productionsBefore = Volatile.Read(ref _productions);
+            Volatile.Write(ref _productionsAtSecondFault, productionsBefore);
+            RecordStartupObservation(
+                $"superseding-fault-requested(drive={drive}, kind={kind}, productions={productionsBefore})");
             switch (kind)
             {
                 case "drive":
@@ -402,17 +467,22 @@ public class IndexVolumeChangeSourceCompletionTests
             }
             var settled = kind == "channel" ? WatchState.Faulted : WatchState.Recovering;
             Assert.That(SpinWait.SpinUntil(() => StateOf(drive) == settled, TestTimeouts.HangGuard), Is.True);
+            var settledVersion = WatchVersionOf(drive);
+            RecordStartupObservation(
+                $"superseding-fault-producer-settlement-observed(drive={drive}, kind={kind}, state={settled}, version={settledVersion})");
             if (awaitSourceApplied)
             {
-                var settledVersion = Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.StateVersion;
                 Assert.That(SpinWait.SpinUntil(() => SourceHasApplied(drive, settledVersion), TestTimeouts.HangGuard),
                     Is.True, "The source applied the settled state's event.");
+                RecordStartupObservation(
+                    $"superseding-fault-source-application-observed(drive={drive}, kind={kind}, version={settledVersion})");
             }
             _secondFaultInjected.TrySetResult();
         }
 
         void OnReadinessChanged(VolumeReadinessSnapshot snapshot, string? faultOnRecoveredCaughtUp)
         {
+            _startupObservations?.ObserveReadiness(snapshot);
             if (!snapshot.TryGet("X", out var status) || status.State != VolumeWatchState.CaughtUp)
             {
                 return;
@@ -450,7 +520,20 @@ public class IndexVolumeChangeSourceCompletionTests
             Source.Readiness.RecentTransitions.Any(transition =>
                 transition.Volume == drive.ToString() && transition.Version >= version);
 
-        public void ReleaseHeldRescan() => _heldRescan.TrySetResult();
+        public void ReleaseHeldRescan()
+        {
+            RecordStartupObservation(() => $"held-rescan-release-requested(productions={Productions})");
+            _heldRescan.TrySetResult();
+        }
+
+        public void ReleaseRescansForCleanup()
+        {
+            _firstRescan.TrySetResult();
+            _heldRescan.TrySetResult();
+        }
+
+        long WatchVersionOf(char drive) =>
+            Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.StateVersion;
 
         public WatchState? StateOf(char drive) =>
             Owner.Indices.Select(owned => owned.Status).FirstOrDefault(status => status.Root == new VolumeKey(drive))?.Watch.State;
@@ -460,6 +543,7 @@ public class IndexVolumeChangeSourceCompletionTests
 
         public async ValueTask DisposeAsync()
         {
+            ReleaseRescansForCleanup();
             try
             {
                 await Source.DisposeAsync();
@@ -469,5 +553,177 @@ public class IndexVolumeChangeSourceCompletionTests
                 _files.Dispose();
             }
         }
+    }
+
+    sealed class StartupObservationLog
+    {
+        readonly Lock _gate = new();
+        readonly List<string> _entries = [];
+        readonly string _faultKind;
+        Task<VolumeArmResult>? _arming;
+        long? _lastTransitionVersion;
+        (VolumeWatchState State, long? Version)? _lastPublishedStatus;
+        FirstRecoveringSample? _firstRecovering;
+
+        public StartupObservationLog(string faultKind)
+        {
+            _faultKind = faultKind;
+        }
+
+        sealed record FirstRecoveringSample(
+            long Version,
+            bool ArmPublished,
+            bool ArmCompleted,
+            TaskStatus? ArmStatus);
+
+        public Task<VolumeArmResult> StartArming(
+            IReadOnlyCollection<string> volumes,
+            IndexVolumeChangeSource source)
+        {
+            lock (_gate)
+            {
+                RecordLocked($"arm-start(faultKind={_faultKind})");
+                var arming = source.ArmAndCatchUpAsync(volumes, CancellationToken.None);
+                _arming = arming;
+                return arming;
+            }
+        }
+
+        public void Record(string detail)
+        {
+            lock (_gate)
+            {
+                RecordLocked(detail);
+            }
+        }
+
+        public void Record(Func<string> detailFactory)
+        {
+            lock (_gate)
+            {
+                RecordLocked(detailFactory());
+            }
+        }
+
+        public int RecordRescanEntered(ref int productions)
+        {
+            lock (_gate)
+            {
+                var production = Volatile.Read(ref productions) + 1;
+                RecordLocked(production == 1
+                    ? "first-rescan-entered(production=1)"
+                    : $"held-rescan-entered(production={production})");
+                Volatile.Write(ref productions, production);
+                return production;
+            }
+        }
+
+        public void ObserveReadiness(VolumeReadinessSnapshot snapshot)
+        {
+            lock (_gate)
+            {
+                ObserveTransitionsLocked(snapshot.RecentTransitions);
+                if (snapshot.TryGet("X", out var status))
+                {
+                    var currentStatus = (status.State, status.WatchStateVersion);
+                    if (_lastPublishedStatus != currentStatus)
+                    {
+                        _lastPublishedStatus = currentStatus;
+                        var versionText = status.WatchStateVersion is { } version ? $"{version}" : "none";
+                        var armSample = SampleArmLocked(out _, out _, out _);
+                        RecordLocked(
+                            $"readiness-published(volume=X, state={status.State}, version={versionText}, arm={armSample})");
+                    }
+                }
+            }
+        }
+
+        public string FormatSnapshot()
+        {
+            string firstRecoveringSummary;
+            string[] entries;
+            lock (_gate)
+            {
+                firstRecoveringSummary = DescribeFirstRecoveringLocked();
+                entries = [.. _entries];
+            }
+
+            return $"Fault kind: {_faultKind}{Environment.NewLine}" +
+                   $"{firstRecoveringSummary}{Environment.NewLine}" +
+                   $"Observed sequence ({entries.Length}):{Environment.NewLine}  " +
+                   string.Join($"{Environment.NewLine}  ", entries);
+        }
+
+        void ObserveTransitionsLocked(IReadOnlyList<VolumeWatchTransition> transitions)
+        {
+            foreach (var transition in transitions)
+            {
+                if (transition.Volume != "X" ||
+                    (_lastTransitionVersion.HasValue && transition.Version <= _lastTransitionVersion.Value))
+                {
+                    continue;
+                }
+
+                _lastTransitionVersion = transition.Version;
+                var armSample = SampleArmLocked(out var published, out var completed, out var status);
+                if (_firstRecovering is null && transition.State == nameof(WatchState.Recovering))
+                {
+                    _firstRecovering = new FirstRecoveringSample(transition.Version, published, completed, status);
+                    RecordLocked(
+                        $"transition-delivered(volume=X, state={transition.State}, version={transition.Version}, firstRecovering=true, arm={armSample})");
+                }
+                else
+                {
+                    RecordLocked(
+                        $"transition-delivered(volume=X, state={transition.State}, version={transition.Version}, arm={armSample})");
+                }
+            }
+        }
+
+        string SampleArmLocked(out bool published, out bool completed, out TaskStatus? status)
+        {
+            if (_arming is null)
+            {
+                published = false;
+                completed = false;
+                status = null;
+                return "unpublished";
+            }
+
+            published = true;
+            (completed, var sampledStatus) = SampleTaskState(_arming);
+            status = sampledStatus;
+            var stateLabel = completed ? "completed" : "pending";
+            return $"{stateLabel}(isCompleted={completed}, status={sampledStatus})";
+        }
+
+        string DescribeFirstRecoveringLocked()
+        {
+            if (_firstRecovering is null)
+            {
+                return "First GitWizard Recovering notification for X: no Recovering notification was observed.";
+            }
+
+            if (!_firstRecovering.ArmPublished)
+            {
+                return $"First GitWizard Recovering notification for X (version {_firstRecovering.Version}): " +
+                       "arm task reference was not yet published when the callback ran.";
+            }
+
+            var state = _firstRecovering.ArmCompleted ? "COMPLETE" : "PENDING";
+            return $"Arm was {state} when sampled in the first Recovering callback for X (version {_firstRecovering.Version}, " +
+                   $"IsCompleted={_firstRecovering.ArmCompleted}, status={_firstRecovering.ArmStatus}). " +
+                   "This sample does not establish whether the arm completed before the source received Recovering.";
+        }
+
+        void RecordLocked(string detail) =>
+            _entries.Add($"#{_entries.Count + 1} {detail}");
+    }
+
+    static (bool IsCompleted, TaskStatus Status) SampleTaskState(Task task)
+    {
+        var status = task.Status;
+        var isCompleted = status is TaskStatus.RanToCompletion or TaskStatus.Faulted or TaskStatus.Canceled;
+        return (isCompleted, status);
     }
 }

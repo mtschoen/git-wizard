@@ -22,7 +22,7 @@ Initialize with `.\init.ps1` (cmd: `.\init.bat`) or `./init.sh`; add `-Build` /
 prerequisites; see [building and testing](docs/testing.md).
 
 MFTLib is pinned at `external/MFTLib`. Initialize it with
-`git submodule update --init`. Use `bash ci/gates.sh native` for the shared Release
+`git submodule update --init`. Use `bash ci/gates.sh native` for the shared
 native and managed recipe, then `dotnet restore git-wizard.slnx` and
 `dotnet build git-wizard.slnx -c Release --no-restore`.
 On Windows, native C++ requires VS MSBuild, not `dotnet build`.

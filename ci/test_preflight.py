@@ -584,6 +584,72 @@ class PreflightTests(unittest.TestCase):
                     self.assertIn(f"aislop analyzer roslynator analyzed: {project}", output)
                 self.assertIn("aislop findings by engine/severity: lint/warning=1", output)
 
+    def test_windows_native_gate_builds_release_and_debug(self):
+        executables = self.directory / "executables"
+        executables.mkdir()
+        log = self.directory / "commands.log"
+        for name, source in {
+            "uname": "#!/usr/bin/env bash\necho MINGW64_NT\n",
+            "pwsh": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "pwsh\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
+            "dotnet": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "dotnet\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
+        }.items():
+            executable = executables / name
+            executable.write_text(source, newline="\n")
+            executable.chmod(0o755)
+        environment = dict(
+            os.environ,
+            PATH=f"{executables}{os.pathsep}{os.environ['PATH']}",
+            COMMAND_LOG=str(log),
+        )
+        result = subprocess.run(
+            [BASH, "ci/gates.sh", "native"],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        invocations = [line.split("\t") for line in log.read_text().splitlines()]
+        configurations = []
+        for command in invocations:
+            if command[0] != "pwsh":
+                continue
+            self.assertEqual(
+                ["pwsh", "-NoProfile", "-File", "ci/windows-gates.ps1", "native"],
+                command[:5],
+            )
+            remainder = command[5:]
+            if not remainder:
+                configurations.append("Release")
+            else:
+                self.assertEqual(2, len(remainder), command)
+                self.assertEqual("-Configuration", remainder[0], command)
+                configurations.append(remainder[1])
+        self.assertEqual(["Release", "Debug"], configurations)
+        dotnet_calls = [command for command in invocations if command[0] == "dotnet"]
+        self.assertEqual(
+            [
+                [
+                    "dotnet",
+                    "build",
+                    "external/MFTLib/MFTLib/MFTLib.csproj",
+                    "-c",
+                    "Release",
+                    "-p:Platform=x64",
+                ],
+                [
+                    "dotnet",
+                    "build",
+                    "external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj",
+                    "-c",
+                    "Release",
+                    "-p:Platform=x64",
+                ],
+            ],
+            dotnet_calls,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

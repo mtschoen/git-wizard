@@ -18,6 +18,8 @@ case "${1:?gate required}" in
     native)
         if $windows; then
             pwsh -NoProfile -File ci/windows-gates.ps1 native
+            # aislop's jb inspectcode pass compiles git-wizard.slnx in Debug, so CopyMFTLibNativeWindows needs Debug too.
+            pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
         else
             cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
             cmake --build external/MFTLib/build-linux

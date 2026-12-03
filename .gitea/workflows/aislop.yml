@@ -84,15 +84,13 @@ jobs:
           if (-not (Get-Command roslynator -ErrorAction SilentlyContinue)) { throw "roslynator is not provisioned; run runner-converge" }
       - name: Build MFTLib (native Release + Debug, managed Release)
         shell: bash
-        # ci/gates.sh native builds native Release plus both managed assemblies.
-        # jb inspectcode's own build pass compiles the solution in Debug, and
-        # Directory.Build.targets' CopyMFTLibNativeWindows errors without the
-        # matching native library (file-wizard precedent), so the Debug native
-        # build is a scan input too. The managed Debug reference needs no
-        # build: the HintPath bridge falls back to Release.
-        run: |
-          bash ci/gates.sh native
-          pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
+        # On Windows, ci/gates.sh native builds native Release and Debug plus both
+        # managed Release assemblies: jb inspectcode's own build pass compiles the
+        # solution in Debug, and Directory.Build.targets' CopyMFTLibNativeWindows
+        # errors without the matching native library (file-wizard precedent). The
+        # managed Debug reference needs no build because the HintPath bridge falls
+        # back to Release.
+        run: bash ci/gates.sh native
       - name: Restore (full solution)
         shell: bash
         # roslynator cannot load .slnx on .NET 10 and analyzes the restored

@@ -1,0 +1,4 @@
+JetBrains Inspect Code 2026.2
+Running inspections
+Roslyn error AssemblyLoading from Microsoft.CodeAnalysis.CodeStyle: Microsoft.Bcl.AsyncInterfaces, Version=10.0.0.10 could not be loaded
+Inspection report was written

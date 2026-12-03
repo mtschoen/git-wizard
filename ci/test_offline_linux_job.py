@@ -21,7 +21,9 @@ def inspection_arguments(text):
     match = INSPECTION_COMMAND.search(text)
     if match is None:
         raise AssertionError("Missing InspectCode invocation")
-    return shlex.split(match.group(0))
+    arguments = shlex.split(match.group(0))
+    redirections = [index for index, argument in enumerate(arguments) if argument in (">", "2>")]
+    return arguments[: redirections[0]] if redirections else arguments
 
 
 def inspection_restore_properties():

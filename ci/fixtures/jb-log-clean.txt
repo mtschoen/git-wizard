@@ -1,0 +1,4 @@
+JetBrains Inspect Code 2026.2
+Warning: [MsBuild] P.cs (1,32)  CS0219: The variable is assigned but its value is never used
+Running inspections
+Inspection report was written

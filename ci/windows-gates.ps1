@@ -20,8 +20,15 @@ if (-not $directory) { throw 'Set CI_RESULTS_DIRECTORY or RUNNER_TEMP for inspec
 New-Item -ItemType Directory -Force -Path $directory | Out-Null
 $reportPath = Join-Path $directory 'jb-report.json'
 Remove-Item -LiteralPath $reportPath -ErrorAction SilentlyContinue
-& jb inspectcode git-wizard.slnx "-o=$reportPath" --settings=git-wizard.slnx.DotSettings --severity=WARNING --no-updates --properties:Configuration=Release --properties:NuGetLockFilePath=obj/packages.lock.json
+$standardOutputPath = Join-Path $directory 'jb-stdout.log'
+$standardErrorPath = Join-Path $directory 'jb-stderr.log'
+& jb inspectcode git-wizard.slnx "-o=$reportPath" --settings=git-wizard.slnx.DotSettings --severity=WARNING --no-updates --properties:Configuration=Release --properties:NuGetLockFilePath=obj/packages.lock.json > $standardOutputPath 2> $standardErrorPath
+$toolExit = $LASTEXITCODE
+foreach ($logPath in $standardOutputPath, $standardErrorPath) { if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath | Write-Host } }
+if ($toolExit -ne 0) { exit $toolExit }
+& (Join-Path $PSScriptRoot 'jb-log-gate.ps1') -LogPath $standardOutputPath, $standardErrorPath
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (-not (Test-Path -LiteralPath $reportPath) -or (Get-Item -LiteralPath $reportPath).Length -eq 0) { throw 'InspectCode wrote no SARIF report' }
 $report = Get-Content $reportPath -Raw | ConvertFrom-Json
 if (-not $report.runs -or $null -eq $report.runs[0].results) { throw 'Invalid InspectCode SARIF report' }
 $results = @($report.runs[0].results)

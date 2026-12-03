@@ -259,7 +259,10 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
                 _repositoryList.RemoveRepositoryPathFromUi(renamedFrom);
             }
 
+            // The repository was refreshed before it was adopted, so no RefreshCompleted command will
+            // follow: settle the new row's status here (a fresh row starts in Refreshing).
             _repositoryList.AddRepository(repository, streaming: _refresh.IsRefreshing);
+            _repositoryList.UpdateCompletedRepository(repository, streaming: _refresh.IsRefreshing);
         });
     }
 

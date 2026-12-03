@@ -131,7 +131,12 @@ public sealed partial class LiveWatchViewModel
                 continue;
             }
 
-            _ui.Post(() => _repositoryList.AddRepository(repository, streaming: _refresh.IsRefreshing));
+            _ui.Post(() =>
+            {
+                // Refreshed before adoption, so settle the new row's status here.
+                _repositoryList.AddRepository(repository, streaming: _refresh.IsRefreshing);
+                _repositoryList.UpdateCompletedRepository(repository, streaming: _refresh.IsRefreshing);
+            });
         }
     }
 

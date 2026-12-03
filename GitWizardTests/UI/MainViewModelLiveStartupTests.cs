@@ -359,11 +359,9 @@ public class MainViewModelLiveStartupTests
         // The coordinator's startup inventory claims only the fixture repository: the stale
         // row leaves and the repository created while Live was closed enters, before any
         // watch event is applied.
-        await WaitUntilAsync(() =>
-        {
-            var paths = viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory).ToList();
-            return paths.Count == 1 && paths[0] == repositoryPath;
-        });
+        await WaitUntilAsync(() => viewModel.RepositoryList.RepositoryMap.TryGetValue(repositoryPath, out var row) &&
+                                   row.Status == RefreshStatus.Success);
+        Assert.That(viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory), Is.EqualTo([repositoryPath]));
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;

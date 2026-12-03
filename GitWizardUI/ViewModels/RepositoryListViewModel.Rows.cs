@@ -167,7 +167,9 @@ public sealed partial class RepositoryListViewModel
         if (ActiveFilter != FilterType.None && ActiveGroupMode == GroupMode.None)
         {
             var isShown = Repositories.Contains(node);
-            var shouldShow = node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail);
+            var shouldShow = node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail) &&
+                             (string.IsNullOrWhiteSpace(SearchText) ||
+                              node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
             switch (isShown, shouldShow)
             {
                 case (true, false):

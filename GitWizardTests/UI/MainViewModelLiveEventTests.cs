@@ -89,6 +89,28 @@ public class MainViewModelLiveEventTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ApplyLiveEvent_Created_RowLeavesRefreshingStatus(bool matchesSearch)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddUntrackedFile("untracked.txt");
+        await using var viewModel = TestViewModels.Create(timeProvider: new ControlledDelayClock());
+        viewModel.RepositoryList.ToggleFilter(FilterType.PendingChanges);
+        viewModel.RepositoryList.SetSearchText(matchesSearch ? Path.GetFileName(fixture.Path) : "nonmatching-search-token");
+
+        await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Created));
+
+        var node = viewModel.RepositoryList.RepositoryMap[fixture.Path];
+        string[] expectedPaths = matchesSearch ? [fixture.Path] : [];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(node.Status, Is.EqualTo(RefreshStatus.Success));
+            Assert.That(viewModel.RepositoryList.Repositories.Select(row => row.WorkingDirectory),
+                Is.EqualTo(expectedPaths));
+        }
+    }
+
     [Test]
     public async Task ApplyLiveEvent_Created_VanishedRepo_IsDroppedQuietly()
     {

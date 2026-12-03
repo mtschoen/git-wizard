@@ -86,29 +86,33 @@ public class MainViewModelUpdateCompletedRepositoryTests
             "After update, a repo that no longer matches the active filter must be removed.");
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task UpdateCompletedRepository_AddsRepoWhenFilterNewlyMatches(bool streaming)
+    [TestCase(false, "", new[] { "C:/repos/alpha", "C:/repos/zulu" })]
+    [TestCase(true, "", new[] { "C:/repos/zulu", "C:/repos/alpha" })]
+    [TestCase(false, "ALPHA", new[] { "C:/repos/alpha" })]
+    [TestCase(false, "widget", new string[0])]
+    public async Task UpdateCompletedRepository_AddsRepoWhenFilterNewlyMatches(
+        bool streaming, string searchText, string[] expectedPaths)
     {
         await using var viewModel = TestViewModels.Create();
         var repository = Repo("C:/repos/alpha");
         var laterRepository = Repo("C:/repos/zulu");
         laterRepository.HasPendingChanges = true;
         viewModel.RepositoryList.ToggleFilter(FilterType.PendingChanges);
+        viewModel.RepositoryList.SetSearchText(searchText);
         viewModel.RepositoryList.AddRepository(laterRepository, streaming: false);
         viewModel.RepositoryList.AddRepository(repository, streaming: false);
-        Assert.That(viewModel.RepositoryList.Repositories.Single().WorkingDirectory, Is.EqualTo("C:/repos/zulu"));
+        string[] expectedBefore = string.IsNullOrEmpty(searchText) ? ["C:/repos/zulu"] : [];
+        Assert.That(viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory), Is.EqualTo(expectedBefore));
         repository.HasPendingChanges = true;
 
         viewModel.RepositoryList.UpdateCompletedRepository(repository, streaming);
 
-        var expectedPaths = streaming
-            ? new[] { "C:/repos/zulu", "C:/repos/alpha" }
-            : new[] { "C:/repos/alpha", "C:/repos/zulu" };
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(viewModel.RepositoryList.RepositoryMap["C:/repos/alpha"].Status, Is.EqualTo(RefreshStatus.Success));
             Assert.That(viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory), Is.EqualTo(expectedPaths));
-            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo("Showing 2 of 2 repositories"));
+            Assert.That(viewModel.StatusHeader.HeaderText,
+                Is.EqualTo($"Showing {expectedPaths.Length} of 2 repositories"));
         }
     }
 

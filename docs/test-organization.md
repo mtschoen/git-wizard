@@ -115,10 +115,8 @@ Run these PowerShell blocks from the repository root, with the prerequisites in 
 $evidence = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("GitWizard/test-results/test-layout-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $evidence | Out-Null
 
-git submodule update --init
-if ($LASTEXITCODE -ne 0) { throw 'Submodule initialization failed' }
-bash ci/gates.sh native
-if ($LASTEXITCODE -ne 0) { throw 'Dependency build failed' }
+dotnet restore git-wizard.slnx
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
 
 function Invoke-LayoutBatch([string]$Label, [string]$Filter) {
     dotnet build git-wizard.slnx -c Release | Out-Host
@@ -142,7 +140,7 @@ $filter = '' # Full suite; use an unchanged subject filter only for a scoped bat
 $before = Invoke-LayoutBatch 'batch-before' $filter
 ```
 
-Apply the mechanical batch now, or switch to its after revision. Keep this PowerShell session open so `$evidence`, `$filter` and `$before` remain assigned. If the dependency pin changed, repeat `git submodule update --init` and `bash ci/gates.sh native`, checking their exit codes as above. Then collect the after snapshot; the function rebuilds it rather than reusing stale binaries:
+Apply the mechanical batch now, or switch to its after revision. Keep this PowerShell session open so `$evidence`, `$filter` and `$before` remain assigned. If the MFTLib package version changed, repeat `dotnet restore git-wizard.slnx`, checking its exit code as above. Then collect the after snapshot; the function rebuilds it rather than reusing stale binaries:
 
 ```powershell
 $after = Invoke-LayoutBatch 'batch-after' $filter

@@ -15,22 +15,6 @@ if ! $windows; then locked_mode=(-p:RestoreLockedMode=true); fi
 python_command=python3
 if $windows || ! command -v python3 > /dev/null; then python_command=python; fi
 case "${1:?gate required}" in
-    native)
-        if $windows; then
-            pwsh -NoProfile -File ci/windows-gates.ps1 native
-            # aislop's jb inspectcode pass compiles git-wizard.slnx in Debug, so CopyMFTLibNativeWindows needs Debug too.
-            pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
-        else
-            cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-            cmake --build external/MFTLib/build-linux
-        fi
-        # GitWizard ships MFTLib's assembly and symbols from this gate, but on Gitea CI the submodule's
-        # ../MFTLib.git origin resolves to this forge, which SourceLink.GitHub cannot map. Those builds
-        # already lacked usable SourceLink, so this gate intentionally omits it rather than warn with an
-        # empty source link.
-        dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false "${locked_mode[@]}"
-        dotnet build external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false "${locked_mode[@]}"
-        ;;
     restore|build)
         operation=$1
         arguments=()

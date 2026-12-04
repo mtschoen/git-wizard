@@ -112,9 +112,8 @@ the Windows backstop while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
 
-Both test jobs initialize the submodule and use shared native, restore, build and
-test recipes. Release, preview and screenshot builds also use
-`bash ci/gates.sh native`; screenshots use Release consistently.
+Both test jobs use shared restore, build and test recipes; MFTLib arrives as a NuGet
+package, so no job builds it. Screenshots use Release consistently.
 
 - **Windows toolchain:** `windows-latest` is a host-mode runner; the .NET SDK is provisioned on the host, so Windows jobs in `ci.yml` carry no `actions/setup-dotnet` step under the runner provisioning policy (setup actions are permitted only in Linux containers; `preview.yml`, `release.yml`, and `screenshot.yml` still use setup-dotnet until updated).
 - **Runners:** `ci.yml` uses `ubuntu-latest` for cross-platform build and NUnit with coverage, and `windows-latest` for full-solution build and NUnit with coverage. Both runners run the suite and collect coverage.

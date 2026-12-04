@@ -1,19 +1,6 @@
-param([Parameter(Mandatory)][ValidateSet('native', 'inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
+param([Parameter(Mandatory)][ValidateSet('inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-if ($Gate -eq 'native') {
-    $msbuild = Get-Command msbuild -ErrorAction SilentlyContinue
-    if (-not $msbuild) {
-        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-        $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/amd64/MSBuild.exe' | Select-Object -First 1
-    }
-    if (-not $msbuild) { throw 'Visual Studio amd64 MSBuild is required' }
-    # Debug is a documented input too: jb inspectcode's own build pass compiles the
-    # solution in Debug, so the aislop quality gate needs x64/Debug/MFTLibNative.dll
-    # for CopyMFTLibNativeWindows (Directory.Build.targets).
-    & $msbuild external/MFTLib/MFTLibNative/MFTLibNative.vcxproj -t:Build "-p:Configuration=$Configuration" -p:Platform=x64 -nologo -v:minimal
-    exit $LASTEXITCODE
-}
 function Test-HasNewerMajorDirectory {
     param([string]$ParentPath, [int]$MaximumMajor)
     if (-not (Test-Path -LiteralPath $ParentPath -PathType Container)) { return $false }

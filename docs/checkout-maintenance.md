@@ -17,13 +17,12 @@ What a clean removes and how each comes back:
 | `.claude/scripts/` scan output and tool caches (`.pi-subagents/`, `.ruff_cache/`, `.superpowers/`) | re-run the corresponding tool |
 | `.claude/settings.local.json` | re-granted as needed; broad grants live in the user-scope settings, and any provisioned project-scope overrides are re-applied by the tool that wrote them |
 | `.claude/AISLOP.md`, `.claude/CLAUDE.md` | `aislop hook install claude --project` |
-| `external/MFTLib/` (submodule contents) | `git submodule update --init --recursive`, or `init.ps1`/`init.sh` below |
 
 `.claude/AISLOP.md` and `.claude/CLAUDE.md` are generated boilerplate the aislop installer writes into a sentinel-fenced block, which is why they are not tracked. They do not restore themselves - nothing rewrites them until that command is run, so run it after a clean. It is also how to refresh them after an aislop upgrade.
 
 ## Getting back to work after a clean
 
-`init.ps1` (Windows) and `init.sh` (Linux) at the repository root do the things a clean does not undo by itself - the `external/MFTLib` submodule checkout, the NuGet restore, and the generated agent files - and report any prerequisite they cannot install for you:
+`init.ps1` (Windows) and `init.sh` (Linux) at the repository root do the things a clean does not undo by itself - the NuGet restore and the generated agent files - and report any prerequisite they cannot install for you:
 
 ```powershell
 git clean -ffxd && .\init.ps1
@@ -51,9 +50,9 @@ CI verifies this post-clean path in `.gitea/workflows/ci.yml`: `test-windows` ru
 
 They also make one optional call: if a settings-provisioning tool is on PATH, they ask it to re-apply the project-scope settings it owns, since a clean removes `.claude/settings.local.json`. The call names a single feature rather than running the tool's whole pipeline, and the step is skipped entirely when the tool is absent, so nothing here depends on it.
 
-They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows resolves MSBuild through `vswhere` and builds `MFTLibNative.vcxproj` (the only toolchain that can), while Linux drives cmake/Ninja directly and restores/builds the four cross-platform projects individually rather than `git-wizard.slnx` as a whole, mirroring the Linux CI job exactly (`.gitea/workflows/ci.yml`).
+They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows restores and builds `git-wizard.slnx`, while Linux restores/builds the four cross-platform projects individually rather than `git-wizard.slnx` as a whole, mirroring the Linux CI job exactly (`.gitea/workflows/ci.yml`).
 
-Prerequisites checked but not installed - Windows: .NET SDK, Visual Studio with the MSVC C++ workload, aislop. Linux: .NET SDK, cmake, ninja, g++, aislop.
+Prerequisites checked but not installed - Windows and Linux: .NET SDK, aislop.
 
 ## Sources
 

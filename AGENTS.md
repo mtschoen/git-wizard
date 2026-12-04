@@ -21,25 +21,20 @@ Initialize with `.\init.ps1` (cmd: `.\init.bat`) or `./init.sh`; add `-Build` /
 `--build` for builds. Keep cmd's `.\` prefix. Init checks, never installs,
 prerequisites; see [building and testing](docs/testing.md).
 
-MFTLib is pinned at `external/MFTLib`. Initialize it with
-`git submodule update --init`. Use `bash ci/gates.sh native` for the shared
-native and managed recipe, then `dotnet restore git-wizard.slnx` and
-`dotnet build git-wizard.slnx -c Release --no-restore`.
-On Windows, native C++ requires VS MSBuild, not `dotnet build`.
+MFTLib 0.3.0 arrives as the `MFTLib` NuGet package (and `MFTLib.TestExtensions` in
+`GitWizardTests`, at the exact same version); its native library comes from the
+package's `runtimes` folder. Run `dotnet restore git-wizard.slnx` and
+`dotnet build git-wizard.slnx -c Release --no-restore`; no Visual Studio MSBuild
+or C++ toolchain is needed.
 
-`Directory.Build.targets` owns the HintPath bridge, native copying and retire-to-NuGet
-instructions. Do not pull `.vcxproj` into dotnet through project references.
-Build both managed dependency assemblies first; only tests reference TestExtensions.
-The relative submodule URL is `../MFTLib.git`; publish pinned commits to both remotes.
-
-For dependency changes, edit the submodule, rebuild, and commit its new pin only
-after publishing the dependency commit. Read MFTLib's own
-[instructions](external/MFTLib/AGENTS.md),
-[architecture](external/MFTLib/docs/architecture.md),
-[broker lifetime](external/MFTLib/docs/broker-lifetime.md),
-[watch lifetime](external/MFTLib/docs/watch-lifetime.md),
-[block ownership](external/MFTLib/docs/block-ownership.md) and
-[test isolation](external/MFTLib/docs/test-isolation.md) rather than maintaining
+For dependency changes, publish the new MFTLib version first, then bump both
+`PackageReference` versions together. Read MFTLib's own
+[instructions](https://github.com/mtschoen/MFTLib/blob/main/AGENTS.md),
+[architecture](https://github.com/mtschoen/MFTLib/blob/main/docs/architecture.md),
+[broker lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/broker-lifetime.md),
+[watch lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/watch-lifetime.md),
+[block ownership](https://github.com/mtschoen/MFTLib/blob/main/docs/block-ownership.md) and
+[test isolation](https://github.com/mtschoen/MFTLib/blob/main/docs/test-isolation.md) rather than maintaining
 a second description of library contracts here.
 
 ## Testing
@@ -100,13 +95,13 @@ git clean -ffxd && ./init.sh --build
 
 Regenerate agent files after clean/upgrades: `aislop hook install claude --project`.
 Init also restores these and optional provisioner-owned settings. Keep it idempotent.
-Verify post-clean locally for init/submodule/build-input changes; CI `init-verify`
+Verify post-clean locally for init/build-input changes; CI `init-verify`
 runs only after non-pin-only main pushes, not PRs.
 
 ## Local CI preflight
 
 Run `bash tools/ci-preflight.sh --all` before pushing, or
-`bash tools/ci-preflight.sh --changed-from main`. Scopes: `native`, `restore`,
+`bash tools/ci-preflight.sh --changed-from main`. Scopes: `restore`,
 `format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`.
 Every selected gate finishes even after failure.
 

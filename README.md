@@ -23,11 +23,9 @@ Scan, organize, and manage all the git repositories on your machine. Find duplic
 
 The [GitWizardUI 0.4.0 build](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases/tag/v0.4.0) is available as a release asset.
 
-Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a git submodule and built from source until it ships on NuGet - see [building and testing](docs/testing.md#build) for the shared native and managed recipe:
+Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a NuGet package - see [building and testing](docs/testing.md#build):
 
 ```bash
-git submodule update --init
-
 # CLI
 dotnet build git-wizard/git-wizard.csproj
 
@@ -148,7 +146,6 @@ git clone https://gitea.fleet.sticktoitive.net/schoen/git-wizard.git git-wizard-
 cd git-wizard-pre-pin
 git checkout --detach 44dfbbcb76d4292ae93ceac489265fbda9d642ef
 git submodule update --init --recursive
-bash ci/gates.sh native
 dotnet run --project git-wizard/git-wizard.csproj -c Release -- --clear-index-cache
 ```
 

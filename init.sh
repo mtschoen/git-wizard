@@ -2,14 +2,13 @@
 # init.sh - restore this checkout to a working state after `git clean -ffxd`.
 #
 # A deep clean removes everything not tracked, which is safe by design - but
-# several things do not come back on their own: the git submodule checkout,
-# the NuGet restore, and the agent instruction files the aislop installer
-# generates. This does all three, and reports any prerequisite it cannot
-# install for you.
+# several things do not come back on their own: the NuGet restore and the agent
+# instruction files the aislop installer generates. This does both, and reports
+# any prerequisite it cannot install for you.
 #
 # Usage:
 #   git clean -ffxd && ./init.sh
-#   git clean -ffxd && ./init.sh --build    # also build native (cmake/ninja) + managed
+#   git clean -ffxd && ./init.sh --build    # also build the solution
 #
 # Safe to run at any time; every step is idempotent.
 # Windows equivalent: init.ps1
@@ -46,22 +45,6 @@ else
     missing+=("dotnet SDK 10 - https://dotnet.microsoft.com/download")
 fi
 
-for tool in cmake ninja; do
-    if have "$tool"; then
-        printf '  %-20s %s\n' "$tool" "present"
-    else
-        printf '  %-20s %s\n' "$tool" "MISSING"
-        missing+=("$tool - required to build external/MFTLib's native library on Linux")
-    fi
-done
-
-if have g++; then
-    printf '  %-20s %s\n' "g++" "$(g++ -dumpversion 2>/dev/null)"
-else
-    printf '  %-20s %s\n' "g++" "MISSING"
-    missing+=("g++ - required to build external/MFTLib's native library on Linux")
-fi
-
 if have aislop; then
     printf '  %-20s %s\n' "aislop" "$(aislop --version 2>/dev/null)"
     aislop_available=1
@@ -76,15 +59,6 @@ echo
 if ! have dotnet; then
     echo "Cannot continue without the dotnet SDK." >&2
     exit 1
-fi
-
-# external/MFTLib is a git submodule that a fresh clone or a post-clean checkout
-# leaves empty. Nothing here builds until it is checked out, so restore it
-# unconditionally rather than only under --build.
-if [ ! -f "$ROOT/external/MFTLib/MFTLib/MFTLib.csproj" ]; then
-    echo "Initializing external/MFTLib submodule..."
-    git -C "$ROOT" submodule update --init --recursive
-    completed+=("external/MFTLib submodule checked out")
 fi
 
 # Restore each cross-platform project individually rather than git-wizard.slnx
@@ -140,21 +114,6 @@ if [ -n "$provisioner" ]; then
 fi
 
 if [ "$BUILD" -eq 1 ]; then
-    if ! have cmake || ! have ninja; then
-        echo "Cannot build: cmake and ninja are required." >&2
-        exit 1
-    fi
-
-    echo
-    echo "Building MFTLib native library..."
-    cmake -S "$ROOT/external/MFTLib/MFTLibNative" -B "$ROOT/external/MFTLib/build-linux" -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$ROOT/external/MFTLib/build-linux"
-
-    echo
-    echo "Building MFTLib managed projects..."
-    dotnet build "$ROOT/external/MFTLib/MFTLib/MFTLib.csproj" -c Release -p:Platform=x64
-    dotnet build "$ROOT/external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj" -c Release -p:Platform=x64
-
     echo
     echo "Building git-wizard (cross-platform projects)..."
     for proj in \
@@ -165,7 +124,7 @@ if [ "$BUILD" -eq 1 ]; then
     do
         dotnet build "$ROOT/$proj" -c Release --no-restore
     done
-    completed+=("MFTLib and git-wizard built (Release)")
+    completed+=("git-wizard built (Release)")
 fi
 
 echo

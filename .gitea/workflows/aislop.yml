@@ -46,11 +46,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          # MFTLib is a scan input now: jb/roslynator load the solution, whose
-          # projects reference the submodule's built assemblies through
-          # Directory.Build.targets HintPaths.
-          submodules: recursive
       - name: Read aislop fork pin
         # Pinned by commit, not a published version - the registry publish
         # route is retired. The pin is bumped by the aislop fork's
@@ -82,15 +77,6 @@ jobs:
           & pwsh -NoProfile -File $resolver jb --add-to-path
           if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
           if (-not (Get-Command roslynator -ErrorAction SilentlyContinue)) { throw "roslynator is not provisioned; run runner-converge" }
-      - name: Build MFTLib (native Release + Debug, managed Release)
-        shell: bash
-        # On Windows, ci/gates.sh native builds native Release and Debug plus both
-        # managed Release assemblies: jb inspectcode's own build pass compiles the
-        # solution in Debug, and Directory.Build.targets' CopyMFTLibNativeWindows
-        # errors without the matching native library (file-wizard precedent). The
-        # managed Debug reference needs no build because the HintPath bridge falls
-        # back to Release.
-        run: bash ci/gates.sh native
       - name: Restore (full solution)
         shell: bash
         # roslynator cannot load .slnx on .NET 10 and analyzes the restored

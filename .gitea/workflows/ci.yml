@@ -26,8 +26,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       # Pin-only PRs (a bump of .aislop/fork-commit, opened by the aislop fork's
       # sync-consumers workflow) don't touch anything this job builds or tests.
@@ -70,16 +68,9 @@ jobs:
           DIRECTORY: ${{ steps.timing_fetch.outputs.directory }}
         run: python3 "$DIRECTORY/timing_report.py" --write-start-stamp "$DIRECTORY/start.json"
 
-      # The fleet Linux image bakes the .NET 10 SDK, cmake, ninja and g++, and mounts the
-      # per-host NuGet cache; restores run in locked mode (ci/gates.sh) to keep
-      # the build and tests off the public internet.
-      # MFTLib is a source submodule (external/MFTLib) until 0.3.0 ships to NuGet.
-      # Native via CMake (POSIX path is real: platform_posix.cpp), managed via dotnet;
-      # Directory.Build.targets consumes both from fixed paths.
-      - name: Build MFTLib (native + managed)
-        if: steps.changed-files.outputs.pin_only != 'true'
-        run: bash ci/gates.sh native
-
+      # The fleet Linux image bakes the .NET 10 SDK and mounts the per-host NuGet cache;
+      # restores run in locked mode (ci/gates.sh) to keep the build and tests off the
+      # public internet.
       - name: Restore (cross-platform projects)
         if: steps.changed-files.outputs.pin_only != 'true'
         run: bash ci/gates.sh restore
@@ -171,8 +162,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       # Pin-only PRs (a bump of .aislop/fork-commit, opened by the aislop fork's
       # sync-consumers workflow) don't touch anything this job builds or tests.
@@ -207,11 +196,6 @@ jobs:
         if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         shell: bash
         run: bash ci/gates.sh contracts
-
-      - name: Build MFTLib (native + managed)
-        if: steps.changed-files.outputs.pin_only != 'true'
-        shell: bash
-        run: bash ci/gates.sh native
 
       - name: Restore (full solution)
         if: steps.changed-files.outputs.pin_only != 'true'
@@ -334,8 +318,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Verify git clean -ffxd leaves a clean tree
         shell: pwsh

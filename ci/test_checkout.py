@@ -51,11 +51,12 @@ class CheckoutTests(unittest.TestCase):
         self.assertNotRegex(workflow, r"(?m)^[ \t]+git clean -ffxd[ \t]*$")
         for path in ("release.yml", "preview.yml", "screenshot.yml"):
             source = (root / ".gitea/workflows" / path).read_text(encoding="utf-8")
-            self.assertIn("bash ci/gates.sh native", source)
+            self.assertNotIn("gates.sh native", source)
+            self.assertNotIn("submodules", source)
             self.assertNotIn("dotnet build external", source)
             self.assertNotIn("cmake --build external", source)
-        self.assertIn(
-            "bash ci/gates.sh native",
+        self.assertNotIn(
+            "gates.sh native",
             (root / ".preview/up").read_text(encoding="utf-8"),
         )
         screenshot = (root / ".gitea/workflows/screenshot.yml").read_text(

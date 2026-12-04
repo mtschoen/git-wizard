@@ -3,12 +3,12 @@
 This page retains the discovery and desktop narrative from AGENTS.md. See
 [watch and recovery](watch-and-recovery.md), [testing](testing.md) and
 [CI and release](ci-and-release.md) for their areas. Library-owned behavior is
-defined in MFTLib's [architecture](../external/MFTLib/docs/architecture.md),
-[block ownership](../external/MFTLib/docs/block-ownership.md),
-[broker lifetime](../external/MFTLib/docs/broker-lifetime.md),
-[query lifetime](../external/MFTLib/docs/query-lifetime.md),
-[checkpoint loss](../external/MFTLib/docs/checkpoint-loss.md) and
-[watch lifetime](../external/MFTLib/docs/watch-lifetime.md), not duplicated here.
+defined in MFTLib's [architecture](https://github.com/mtschoen/MFTLib/blob/main/docs/architecture.md),
+[block ownership](https://github.com/mtschoen/MFTLib/blob/main/docs/block-ownership.md),
+[broker lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/broker-lifetime.md),
+[query lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/query-lifetime.md),
+[checkpoint loss](https://github.com/mtschoen/MFTLib/blob/main/docs/checkpoint-loss.md) and
+[watch lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/watch-lifetime.md), not duplicated here.
 
 ## Discovery and cache integration
 
@@ -33,7 +33,7 @@ The default CLI report prints human-readable attention details and run diagnosti
 
 - **Discovery index residency** - Repository sizing runs in the background alongside refresh. After finishing each index, including skipped or failed sizing, it calls `FileIndex.ReleaseResidentPages` so mapped pages do not accumulate across volumes while the session remains prepared for Live. This is advisory page release, not index disposal; ownership, query results and longest-first refresh scheduling are unchanged. Later index reads may fault pages back into the working set.
 
-- **Elevation integration** - WindowsDefender calls `ElevationUtilities.TryAddDefenderProcessExclusions`; tests supply a fake `IElevationProvider`. MFT discovery uses the journal broker, including when the caller is already elevated. The elevation API contract is in MFTLib's [elevation documentation](../external/MFTLib/docs/elevation.md).
+- **Elevation integration** - WindowsDefender calls `ElevationUtilities.TryAddDefenderProcessExclusions`; tests supply a fake `IElevationProvider`. MFT discovery uses the journal broker, including when the caller is already elevated. The elevation API contract is in MFTLib's [elevation documentation](https://github.com/mtschoen/MFTLib/blob/main/docs/elevation.md).
 
 - **Windows Defender setup:** On Windows, Configure Windows Defender adds process-name exclusions for `dotnet.exe`, `git.exe`, `git-lfs.exe`, `git-wizard.exe`, and `GitWizardUI.exe`. The desktop executable also hosts its elevated MFT broker. The result and process list appear in the setup alert and the in-memory Errors window; this window includes successful Defender setup diagnostics as well as errors. These exclusions reduce protection for files opened by any executable with a matching name, regardless of location; they do not exclude the executable file itself or guarantee that every Defender capability is bypassed. No MFT cache-path, temporary-directory, or volume exclusion is added.
 

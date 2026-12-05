@@ -21,7 +21,7 @@ Scan, organize, and manage all the git repositories on your machine. Find duplic
 
 ## Getting Started
 
-The [GitWizardUI 0.4.0 build](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases/tag/v0.4.0) is available as a release asset.
+The GitWizardUI build is available as an asset on the [releases page](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases).
 
 Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a git submodule and built from source until it ships on NuGet - see [building and testing](docs/testing.md#build) for the shared native and managed recipe:
 
@@ -37,7 +37,7 @@ dotnet build GitWizardUI/GitWizardUI.csproj
 
 On first run, configure your search paths in Settings. GitWizard will scan those paths for git repositories and cache the results for fast subsequent launches.
 
-The default CLI report prints a human-readable attention overview and repository paths,
+The default CLI report prints a human-readable attention overview listing the repositories that need attention,
 followed by one run summary (created, refreshed and skipped callback counts) and any
 ordering warnings. Dirty, unpushed, stale, merged-branch, behind-remote and index-needs-refresh reasons are
 shown. Use `git-wizard --json > report.json` for a strict JSON report, or add
@@ -187,8 +187,8 @@ publishes an empty report. Complete-nonempty publishes normally. Unusable preser
 previous list and published report, exits the CLI nonzero, and surfaces a UI error, with no
 automatic crawl or second elevation attempt. Partial reports the failed drives, keeps
 watching healthy ones, and retains cached entries for failed or unobserved scope when
-reconciling the list; a partial zero-result is never globally empty. A report-producing CLI
-run whose discovery cannot publish a full inventory exits `3` (see
+reconciling the list; a partial zero-result is never globally empty. A full-inventory CLI
+run (report, `--sweep`, `tags`, `branches`, `prune`) whose discovery cannot publish a full inventory exits `3` (see
 [the report schema](docs/report-schema.md#exit-codes)); explicit `--paths` runs are
 unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
 discovery pass per start, then consume queued events; that per-start crawl adds

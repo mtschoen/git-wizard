@@ -1,8 +1,8 @@
 # Test report: generated on main by CI; must not be edited in a pull request
 
-Source commit: afb14c41e2a059d9ee52ebd95e13430a9e333686
-Workflow run: 64438
-Generated at: 2026-12-04T21:26:13Z (workflow run creation time).
+Source commit: 245c1996cf71288857670005a43c085a6fe09759
+Workflow run: 64537
+Generated at: 2026-12-05T00:39:22Z (workflow run creation time).
 
 ## Windows
 

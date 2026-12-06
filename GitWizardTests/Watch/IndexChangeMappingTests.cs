@@ -263,7 +263,7 @@ public class IndexChangeMappingTests
         expected.Add(new VolumeChangeEntry(renameChange.Path, VolumeEntryKind.MovedIn));
         Assert.That(mappedEntries, Is.EqualTo(expected));
 
-        var root = index.Root().Path;
+        var root = index.RootEntry().Path;
         var discoveryFilter = new RepositoryChangeFilter([], [root], includeTempDirectories: true);
         Assert.That(discoveryFilter.Classify(mappedEntries).MovedInCandidates, Is.EqualTo([renameChange.Path]),
             "An unknown type must reach probing rather than silently discard an untracked directory.");

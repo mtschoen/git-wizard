@@ -96,7 +96,7 @@ public class IndexVolumeChangeSourceTests
         // This test subscribes to MFTLib's raw FileIndex.Changed event directly, bypassing
         // IndexVolumeChangeSource's drive-letter-root rewrite, so every path here renders
         // MFTLib's real indexed root directory rather than the synthetic "X:\" shape (MFTLib #143).
-        var root = index.Root().Path;
+        var root = index.RootEntry().Path;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(change.Kind, Is.EqualTo(FileChangeKind.Renamed));

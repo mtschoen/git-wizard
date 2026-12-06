@@ -56,7 +56,7 @@ public sealed partial class IndexVolumeChangeSource
         if (drive.Root.IsVolume)
         {
             _driveRealRoots[letter] = (owner.IndexFor(drive.Root)
-                ?? throw new InvalidOperationException($"No index holds root {drive.Root}.")).Root(cancellationToken).Path;
+                ?? throw new InvalidOperationException($"No index holds root {drive.Root}.")).RootEntry(cancellationToken).Path;
         }
 
         AddJournalWarning(drive, owner, configuration, warnings);

@@ -56,7 +56,7 @@ public sealed class WatchStartupResult : IAsyncDisposable
                     ? $"{configuredVolume}:\\"
                     : index.Status.Root.ToString();
                 rootVolumes.Add((WatchPath.Parse(configured), volume.ToString()));
-                rootVolumes.Add((WatchPath.Parse(index.Root().Path), volume.ToString()));
+                rootVolumes.Add((WatchPath.Parse(index.RootEntry().Path), volume.ToString()));
             }
             _rootVolumes = rootVolumes.ToArray();
         }

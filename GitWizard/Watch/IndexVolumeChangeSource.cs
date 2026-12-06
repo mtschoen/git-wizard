@@ -286,7 +286,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
     {
         var path = WatchPath.Parse(change.Path);
         var participating = _watchedIndices
-            .Select(index => (index.Status.Root, Path: WatchPath.Parse(index.Root().Path)))
+            .Select(index => (index.Status.Root, Path: WatchPath.Parse(index.RootEntry().Path)))
             .Where(candidate => path.IsUnderOrEqual(candidate.Path) ||
                 change.PreviousPath is not null && WatchPath.Parse(change.PreviousPath).IsUnderOrEqual(candidate.Path))
             .ToArray();

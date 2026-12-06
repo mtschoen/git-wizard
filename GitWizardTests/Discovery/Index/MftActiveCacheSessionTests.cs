@@ -32,7 +32,7 @@ public class MftActiveCacheSessionTests
             Assert.That(captured.Drives.Single().VolumeSerial, Is.EqualTo(42));
             Assert.That(captured.Drives.Single().Drive.IndexStatus!.Block?.CacheLocation,
                 Is.EqualTo(cacheLocation));
-            Assert.That(index.Root().IsDirectory, Is.True);
+            Assert.That(index.RootEntry().IsDirectory, Is.True);
         }
         await source.DisposeAsync();
         using (Assert.EnterMultipleScope())

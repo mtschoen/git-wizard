@@ -181,6 +181,39 @@ public class MergeDetectorTests
     }
 
     [Test]
+    public void ConflictingLegacyEncodedEdits_AreNullInBothDetectors()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        var lines = new[] { "one", "two", "three", "four", "five", "six", "seven" };
+        CommitBytes(scenario, lines, 1, [0x63, 0x61, 0x66, 0xE9], "shared");
+        scenario.NewBranch("feature");
+        CommitBytes(scenario, lines, 1, [0x63, 0x61, 0x66, 0xE8], "feature edit");
+        scenario.Checkout("main");
+        CommitBytes(scenario, lines, 1, [0x63, 0x61, 0x66, 0xEA], "main edit of the same line", changedLast: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Detect(scenario, "feature"), Is.Null);
+            Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+        }
+    }
+
+    // Writes shared.txt as raw bytes (Windows-1252 text is not valid UTF-8) with one line replaced.
+    static void CommitBytes(GitScenarioRepo scenario, string[] lines, int index, byte[] replacement, string message, bool changedLast = false)
+    {
+        var content = new List<byte>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            content.AddRange(i == index ? replacement : System.Text.Encoding.ASCII.GetBytes(changedLast && i == lines.Length - 1 ? "SEVEN" : lines[i]));
+            content.Add((byte)'\n');
+        }
+
+        File.WriteAllBytes(System.IO.Path.Combine(scenario.Path, "shared.txt"), content.ToArray());
+        scenario.Git("add", "shared.txt");
+        scenario.Git("commit", "-q", "-m", message);
+    }
+
+    [Test]
     public void ConflictingUnmergedBranch_IsNullInBothDetectors()
     {
         using var scenario = GitScenarioRepo.Create();

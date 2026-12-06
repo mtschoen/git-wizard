@@ -70,8 +70,8 @@ public static class MergeDetector
     /// <summary>
     /// The in-process tiers only: <see cref="MergedBy.Ancestor"/>, then (for a branch ahead of
     /// the base) the merge check reported as <see cref="MergedBy.Content"/>. Skips the git cherry
-    /// tiers, which can take tens of seconds per branch on a large repository, so a rebase or squash
-    /// merge whose paths later changed on the base reports null here while <see cref="Detect"/> finds it.
+    /// tiers (patch-id and squash), which can take tens of seconds per branch on a large repository,
+    /// so it may return null for work that only those tiers recognize while <see cref="Detect"/> finds it.
     /// </summary>
     public static string? DetectCheap(Repository repository, Commit branchTip, Commit baseTip)
     {

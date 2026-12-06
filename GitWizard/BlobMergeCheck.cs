@@ -9,6 +9,8 @@ namespace GitWizard;
 /// </summary>
 static class BlobMergeCheck
 {
+    const char ReplacementCharacter = '\uFFFD';
+
     static readonly CompareOptions ZeroContext = new() { ContextLines = 0, InterhunkLines = 0 };
 
     /// <summary>
@@ -16,12 +18,20 @@ static class BlobMergeCheck
     /// also appears, with the same old-side range and the same replacement lines, among the hunks of
     /// <paramref name="mergeBase"/> to <paramref name="baseTip"/>. False for binary content and for
     /// any hunk the base does not carry exactly, which includes branch and base edits that touch.
+    /// Also false when either patch holds U+FFFD: LibGit2Sharp decodes patch lines as UTF-8 with
+    /// replacement, so different legacy-encoded bytes (such as Windows-1252 accents) would compare
+    /// equal, and an unproven comparison must report not merged.
     /// </summary>
     public static bool BranchChangesAlreadyInBase(Repository repository, Blob mergeBase, Blob baseTip, Blob branch)
     {
         var branchChanges = repository.Diff.Compare(mergeBase, branch, ZeroContext);
         var baseChanges = repository.Diff.Compare(mergeBase, baseTip, ZeroContext);
         if (branchChanges.IsBinaryComparison || baseChanges.IsBinaryComparison)
+        {
+            return false;
+        }
+
+        if (branchChanges.Patch.Contains(ReplacementCharacter) || baseChanges.Patch.Contains(ReplacementCharacter))
         {
             return false;
         }

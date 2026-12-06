@@ -69,9 +69,9 @@ public static class MergeDetector
 
     /// <summary>
     /// The in-process tiers only: <see cref="MergedBy.Ancestor"/>, then (for a branch ahead of
-    /// the base) the in-memory merge check reported as <see cref="MergedBy.Content"/>. Skips the git cherry tiers, which can take tens of
-    /// seconds per branch on a large repository, so a rebase or squash merge whose paths later
-    /// changed on the base reports null here while <see cref="Detect"/> finds it.
+    /// the base) the merge check reported as <see cref="MergedBy.Content"/>. Skips the git cherry
+    /// tiers, which can take tens of seconds per branch on a large repository, so a rebase or squash
+    /// merge whose paths later changed on the base reports null here while <see cref="Detect"/> finds it.
     /// </summary>
     public static string? DetectCheap(Repository repository, Commit branchTip, Commit baseTip)
     {
@@ -93,43 +93,38 @@ public static class MergeDetector
         return IsContentMerged(repository, branchTip, baseTip, mergeBase) ? MergedBy.Content : null;
     }
 
-    // Rename detection is quadratic in the diff size and a rename on either side only turns a
-    // clean merge into a conflict, which reports "not merged" (the safe answer).
-    static readonly MergeTreeOptions MergeCheckOptions = new() { FailOnConflict = true, FindRenames = false, SkipReuc = true };
-
     // Merging the branch into the base changes nothing exactly when the base already carries the
     // branch's work, including when the base later changed other lines of the same files. Paths
-    // the base left alone or already holds identically settle the answer from the trees; only
-    // paths both sides changed need the in-memory merge (libgit2 merge_commits), which writes
-    // merged blobs and trees into the object database and never touches the working tree, index
-    // or refs. A merge that writes objects costs about 20 times a tree comparison, hence the
-    // short-circuits.
+    // the base left alone or already holds identically settle the answer from the trees. A path
+    // both sides changed is merged per file (BlobMergeCheck): it must exist as a blob with one
+    // mode in all three trees and the base must carry each of the branch's hunks. A rename,
+    // deletion, mode change, binary file or add/add difference therefore reports not merged,
+    // never merged, and leaves the squash and patch-id tiers to recognise it.
     static bool IsContentMerged(Repository repository, Commit branchTip, Commit baseTip, Commit mergeBase)
     {
-        var bothChanged = false;
         foreach (var path in ChangedPaths(repository, mergeBase.Tree, branchTip.Tree))
         {
-            if (EntriesMatch(branchTip.Tree[path], baseTip.Tree[path]))
+            var branchEntry = branchTip.Tree[path];
+            var baseEntry = baseTip.Tree[path];
+            if (EntriesMatch(branchEntry, baseEntry))
             {
                 continue;
             }
 
-            if (EntriesMatch(mergeBase.Tree[path], baseTip.Tree[path]))
+            var mergeBaseEntry = mergeBase.Tree[path];
+            if (EntriesMatch(mergeBaseEntry, baseEntry)
+                || mergeBaseEntry?.Target is not Blob mergeBaseBlob
+                || baseEntry?.Target is not Blob baseBlob
+                || branchEntry?.Target is not Blob branchBlob
+                || mergeBaseEntry.Mode != baseEntry.Mode
+                || mergeBaseEntry.Mode != branchEntry.Mode
+                || !BlobMergeCheck.BranchChangesAlreadyInBase(repository, mergeBaseBlob, baseBlob, branchBlob))
             {
                 return false;
             }
-
-            bothChanged = true;
         }
 
-        if (!bothChanged)
-        {
-            return true;
-        }
-
-        var merge = repository.ObjectDatabase.MergeCommits(baseTip, branchTip, MergeCheckOptions);
-        return merge.Status == MergeTreeStatus.Succeeded
-            && string.Equals(merge.Tree.Sha, baseTip.Tree.Sha, StringComparison.Ordinal);
+        return true;
     }
 
     /// <summary>

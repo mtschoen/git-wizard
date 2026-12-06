@@ -230,6 +230,90 @@ public class MergeDetectorTests
         }
     }
 
+    [Test]
+    public void AddedFileIdenticalOnBase_IsContent()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.NewBranch("feature");
+        scenario.Commit("added.txt", "added", "add");
+        scenario.Checkout("main");
+        scenario.Commit("added.txt", "added", "same add");
+        scenario.Commit("other.txt", "other", "other");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.EqualTo(MergedBy.Content));
+    }
+
+    [Test]
+    public void FileDeletedByBranchAndEditedOnBase_IsNull()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("doomed.txt", "one\ntwo\nthree\n", "doomed");
+        scenario.NewBranch("feature");
+        scenario.Git("rm", "-q", "doomed.txt");
+        scenario.Git("commit", "-q", "-m", "delete");
+        scenario.Checkout("main");
+        scenario.Commit("doomed.txt", "one\nTWO\nthree\n", "edit");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+    }
+
+    [Test]
+    public void BranchRenameWhoseTargetWasLaterEditedOnBase_IsNull()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("old.txt", "one\ntwo\nthree\nfour\n", "old");
+        scenario.NewBranch("feature");
+        scenario.Git("mv", "old.txt", "new.txt");
+        scenario.Git("commit", "-q", "-m", "rename");
+        scenario.Checkout("main");
+        scenario.Git("mv", "old.txt", "new.txt");
+        scenario.Git("commit", "-q", "-m", "same rename");
+        scenario.Commit("new.txt", "one\ntwo\nthree\nFOUR\n", "edit after rename");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+    }
+
+    [Test]
+    public void BranchEditWithModeChangeOnlyOnBase_IsNull()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("tool.sh", "one\ntwo\nthree\n", "tool");
+        scenario.NewBranch("feature");
+        scenario.Commit("tool.sh", "ONE\ntwo\nthree\n", "edit");
+        scenario.Checkout("main");
+        scenario.Commit("tool.sh", "ONE\ntwo\nthree\n", "same edit");
+        scenario.Git("update-index", "--chmod=+x", "tool.sh");
+        scenario.Git("commit", "-q", "-m", "make executable");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+    }
+
+    [Test]
+    public void BinaryFileChangedOnBothSides_IsNull()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("blob.bin", "head\0one\0tail", "binary");
+        scenario.NewBranch("feature");
+        scenario.Commit("blob.bin", "head\0two\0tail", "edit");
+        scenario.Checkout("main");
+        scenario.Commit("blob.bin", "head\0two\0tail!", "same edit plus more");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+    }
+
+    [Test]
+    public void AdjacentBaseEditAfterSquash_IsNull()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("shared.txt", "one\ntwo\nthree\nfour\nfive\n", "shared");
+        scenario.NewBranch("feature");
+        scenario.Commit("shared.txt", "one\nTWO\nthree\nfour\nfive\n", "edit");
+        scenario.Checkout("main");
+        scenario.Commit("shared.txt", "one\nTWO\nTHREE\nfour\nfive\n", "edit touching the branch hunk");
+
+        Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+    }
+
     [TestCase("new-file")]
     [TestCase("pr439-executable-bit-only")]
     [TestCase("pr439-symlink-mode-only")]

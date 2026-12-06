@@ -69,7 +69,15 @@ public static partial class Program
                 }
 
                 report.Run = updateHandler.CaptureRun();
-                await SaveReportAsync(runConfiguration, report).ConfigureAwait(false);
+                try
+                {
+                    await SaveReportAsync(runConfiguration, report).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (IsReportWriteFailure(exception))
+                {
+                    return ReportWriteFailureExitCode(exception, runConfiguration, stderr);
+                }
+
                 report.Run = updateHandler.CaptureRun();
 
                 return OutputReport(report, runConfiguration, stdout);
@@ -193,6 +201,22 @@ public static partial class Program
         };
         await GitWizardReport.MergeIntoFileAsync(savePath, configuration, explicitPaths, updateHandler,
             mergeOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Exit code of a run whose report file could not be written.</summary>
+    internal const int ReportWriteFailedExitCode = 4;
+
+    static bool IsReportWriteFailure(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException;
+
+    static int ReportWriteFailureExitCode(Exception exception, RunConfiguration runConfiguration, TextWriter stderr)
+    {
+        if (!runConfiguration.Silent && !GitWizardLog.SilentMode)
+        {
+            stderr.WriteLine($"The report could not be written: {exception.Message}");
+        }
+
+        return ReportWriteFailedExitCode;
     }
 
     static async Task SaveReportAsync(RunConfiguration runConfiguration, GitWizardReport report)

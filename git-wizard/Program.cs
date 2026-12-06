@@ -120,7 +120,15 @@ public static partial class Program
                     return await RunPruneAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Merge:
                     configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
-                    await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (IsReportWriteFailure(exception))
+                    {
+                        return ReportWriteFailureExitCode(exception, runConfiguration, stderr);
+                    }
+
                     return 0;
                 case CommandKind.ScanOnly:
                     configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);

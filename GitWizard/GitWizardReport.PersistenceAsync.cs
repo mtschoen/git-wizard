@@ -155,8 +155,8 @@ public partial class GitWizardReport
 
     /// <summary>
     /// Asynchronous atomic write: streams to a same-directory temp file with overlapped I/O, then
-    /// renames it over <paramref name="path"/>. Failures are logged and swallowed exactly like the
-    /// synchronous overload; cancellation removes the temp file and propagates.
+    /// renames it over <paramref name="path"/>. Any failure, including cancellation, removes the temp
+    /// file and propagates to the caller; the destination keeps its previous contents.
     /// </summary>
     /// <remarks>
     /// Internal so tests can drive the two cancellation stages (mid-write and pre-rename) from a
@@ -174,6 +174,7 @@ public partial class GitWizardReport
         }
 
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var published = false;
         try
         {
             await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
@@ -184,16 +185,14 @@ public partial class GitWizardReport
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(tempPath, path, overwrite: true);
+            published = true;
         }
-        catch (OperationCanceledException)
+        finally
         {
-            TryDeleteTempFile(tempPath);
-            throw;
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Failed to atomically save report to path: {path}.");
-            TryDeleteTempFile(tempPath);
+            if (!published)
+            {
+                TryDeleteTempFile(tempPath);
+            }
         }
     }
 }

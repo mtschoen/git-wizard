@@ -344,6 +344,7 @@ public partial class GitWizardReport
         // Temp file in the SAME directory as the destination so File.Move stays on one volume
         // (cross-volume moves are a copy+delete and lose atomicity).
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var published = false;
         try
         {
             using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -352,11 +353,14 @@ public partial class GitWizardReport
             }
             // overwrite: true performs an atomic replace on the same volume.
             File.Move(tempPath, path, overwrite: true);
+            published = true;
         }
-        catch (Exception exception)
+        finally
         {
-            GitWizardLog.LogException(exception, $"Failed to atomically save report to path: {path}.");
-            TryDeleteTempFile(tempPath);
+            if (!published)
+            {
+                TryDeleteTempFile(tempPath);
+            }
         }
     }
 

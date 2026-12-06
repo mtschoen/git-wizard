@@ -230,11 +230,14 @@ accepted for project-tracker compatibility.
 | `1` | At least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`). Human display of stale or merged-only reasons does not alter exit status |
 | `2` | Command-line parsing or usage errors |
 | `3` | A report-producing run's discovery cannot publish a full inventory (partial or unusable outcome). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `4` | The report file could not be written: the cached `~/.GitWizard/report.json` or the requested `--save-path` file (or the `--merge` target) failed with an I/O or access error. The error is printed to stderr (unless `--silent`), no report is printed, and the destination keeps its previous contents because writes go through a temp file |
 
 Exit 3 is distinct from exit 1 on purpose: exit 1 still means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
-it clears the repository list and publishes an empty report.
+it clears the repository list and publishes an empty report. Exit 4 means the run itself
+completed but its result could not be persisted, so a caller that needs the file must not
+treat it as the exit 1 "repos need attention" outcome.
 
 ## Repository sweep output (`--sweep`)
 

@@ -73,13 +73,14 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
-    public async Task SaveAtomicAsync_WhenTargetIsDirectory_SwallowsExceptionAndLeavesNoTempFiles()
+    public async Task SaveAtomicAsync_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
     {
         using var directory = new TempDirectory();
         var target = Path.Combine(directory.Path, "directory-target");
         Directory.CreateDirectory(target);
 
-        await new GitWizardReport().SaveAtomicAsync(target);
+        Assert.That(async () => await new GitWizardReport().SaveAtomicAsync(target),
+            Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
 
         using (Assert.EnterMultipleScope())
         {

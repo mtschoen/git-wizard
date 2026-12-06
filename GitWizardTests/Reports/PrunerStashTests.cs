@@ -339,4 +339,32 @@ public class PrunerStashTests
     [TestCase("", null)]
     public void ParseDroppedStashSha_AcceptsOnlyAFullLowercaseObjectId(string output, string? expected) =>
         Assert.That(Pruner.ParseDroppedStashSha(output), Is.EqualTo(expected));
+
+    [Test]
+    public void Apply_MissingMiddleStashReportsItsIdentityAndStopsStashDrops()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        StashLandedEdit(scenario, "landed.txt", "landed");
+        PushStash(scenario.Path, "edit", "damaged");
+        PushStash(scenario.Path, "another edit", "newest");
+        var missingSha = scenario.Sha("stash@{1}");
+        scenario.RemoveLooseObject(missingSha);
+
+        var attempts = new List<string>();
+        var options = new PruneOptions(Branches: false, Apply: true) { BeforeDelete = candidate => attempts.Add(candidate.Name) };
+        var report = Pruner.Run([scenario.Path], options, TextWriter.Null);
+
+        var candidate = Find(report, "stash@{1}");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(attempts, Is.Empty);
+            Assert.That(report.Errors.Select(error => error.Error), Has.One.Contains(missingSha));
+            Assert.That(Find(report, "stash@{0}").SkipReason, Is.EqualTo(PruneSkipReasons.NotMerged));
+            Assert.That(Find(report, "stash@{2}").SkipReason, Is.EqualTo(PruneSkipReasons.StashDropsStopped));
+            Assert.That(candidate.Action, Is.EqualTo(PruneCandidate.Skipped));
+            Assert.That(candidate.SkipReason, Is.EqualTo(PruneSkipReasons.Unreadable));
+            Assert.That(candidate.Sha, Is.EqualTo(missingSha));
+            Assert.That(candidate.Message, Does.Contain("damaged"));
+        }
+    }
 }

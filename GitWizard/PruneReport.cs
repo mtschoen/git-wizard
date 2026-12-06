@@ -84,6 +84,9 @@ public static class PruneSkipReasons
     public const string DeleteFailed = "delete-failed";
     public const string NotConfirmed = "not-confirmed";
 
+    /// <summary>The stash commit is missing from the object database, so nothing about it can be inspected or dropped safely.</summary>
+    public const string Unreadable = "unreadable";
+
     /// <summary>
     /// <c>git stash drop</c> removed a different entry than the inspected one, or its output did
     /// not name the dropped SHA. Every entry it removed that the pruner could identify was stored
@@ -95,8 +98,8 @@ public static class PruneSkipReasons
     public const string StashMissing = "stash-missing";
 
     /// <summary>
-    /// An earlier stash in the same repository could not be archived, listed or restored, so no
-    /// further stash in that repository was dropped (the repository error says why).
+    /// The repository has an unreadable stash, or a stash could not be archived, listed or restored.
+    /// The repository error explains why drops stopped.
     /// </summary>
     public const string StashDropsStopped = "stash-drops-stopped";
 }

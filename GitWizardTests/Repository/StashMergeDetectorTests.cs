@@ -95,4 +95,29 @@ public class StashMergeDetectorTests
         using var repository = new Repository(scenario.Path);
         Assert.That(StashMergeDetector.Inventory(repository, null).Single().IsMerged, Is.False);
     }
+
+    [Test]
+    public void StashWhoseObjectIsMissing_IsReportedUnreadableAndOthersAreStillInventoried()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Write("base.txt", "older edit");
+        scenario.Git("stash", "push", "-q", "-m", "older");
+        scenario.Write("base.txt", "newer edit");
+        scenario.Git("stash", "push", "-q", "-m", "newer");
+        var newerSha = scenario.Sha("stash@{0}");
+        scenario.RemoveLooseObject(newerSha);
+
+        var stashes = Inventory(scenario);
+
+        Assert.That(stashes, Has.Count.EqualTo(2));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(stashes[0].IsUnreadable, Is.True);
+            Assert.That(stashes[0].IsMerged, Is.False);
+            Assert.That(stashes[0].MergedBy, Is.Null);
+            Assert.That(stashes[0].Index, Is.Zero);
+            Assert.That(stashes[1].IsUnreadable, Is.False);
+            Assert.That(stashes[1].Message, Does.Contain("older"));
+        }
+    }
 }

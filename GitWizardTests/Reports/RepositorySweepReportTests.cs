@@ -99,4 +99,28 @@ public class RepositorySweepReportTests
             Assert.That(invalidItem.StashCount, Is.Zero);
         }
     }
+
+    [TestCase(
+        "repository path 'fixture/.git' is not owned by current user",
+        "ownership-blocked: needs safe.directory",
+        TestName = "ScanRepository_OwnershipBlocked_ReportsStableError_Issue781")]
+    [TestCase(
+        "Path 'fixture' doesn't point at a valid Git repository or workdir.",
+        "Path 'fixture' doesn't point at a valid Git repository or workdir.",
+        TestName = "ScanRepository_BrokenCheckout_PreservesDiagnostic")]
+    public void ScanRepository_OpenFailure_ClassifiesOwnershipError(string diagnostic, string expectedError)
+    {
+        var item = RepositorySweepReport.ScanRepository(
+            "fixture",
+            _ => throw new LibGit2SharpException(diagnostic));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Path, Is.EqualTo("fixture"));
+            Assert.That(item.Error, Is.EqualTo(expectedError));
+            Assert.That(item.DirtyTrackedFiles, Is.Empty);
+            Assert.That(item.UnpushedBranches, Is.Empty);
+            Assert.That(item.StashCount, Is.Zero);
+        }
+    }
 }

@@ -199,18 +199,21 @@ public class GitWizardReportPersistenceTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task Save_WhenPathIsADirectory_LogsAndSwallows(bool async)
+    public void Save_WhenPathIsADirectory_ThrowsAndLeavesDirectory(bool async)
     {
         var dir = Path.Combine(_tempRoot!, async ? "gw-save-dir-async" : "gw-save-dir-sync");
         Directory.CreateDirectory(dir);
         var report = new GitWizardReport();
+
         if (async)
         {
-            await report.SaveAsync(dir);
+            Assert.That(async () => await report.SaveAsync(dir),
+                Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
         }
         else
         {
-            SaveSync(report, dir);
+            Assert.That(() => SaveSync(report, dir),
+                Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
         }
 
         Assert.That(Directory.Exists(dir), Is.True);

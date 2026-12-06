@@ -39,6 +39,12 @@ The report file has **no lockfile**. Writes are atomic at the file level - the C
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
 
+`Save`, `SaveAsync`, `SaveAtomic` and `SaveAtomicAsync` build the whole JSON tree before they open a
+file. Each repository is serialized on its own under the same refresh gate its `Refresh` holds, so a
+concurrent refresh cannot tear or fail the read, and no gate is held during file I/O. `Save` and
+`SaveAsync` let serializer and I/O failures reach the caller instead of logging them: a serializer
+failure leaves the previous file untouched.
+
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
 a freshly-cloned repo while a full rescan is also in flight), each one reads the report,

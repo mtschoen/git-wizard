@@ -113,18 +113,18 @@ public partial class GitWizardReport
             Directory.CreateDirectory(directory);
         }
 
-        try
-        {
-            SchemaVersion = CurrentSchemaVersion;
-            var snapshot = CreateSnapshotForSerialization();
-            await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
-                bufferSize: 4096, useAsync: true);
-            await JsonSerializer.SerializeAsync(stream, snapshot, SerializerOptions, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Failed to save report to path: {path}.");
-        }
+        SchemaVersion = CurrentSchemaVersion;
+        var snapshot = CreateSerializationNode();
+        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
+            bufferSize: 4096, useAsync: true);
+        await WriteSerializationNodeAsync(stream, snapshot, cancellationToken).ConfigureAwait(false);
+    }
+
+    static async Task WriteSerializationNodeAsync(Stream stream, JsonObject node, CancellationToken cancellationToken)
+    {
+        await using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = SerializerOptions.WriteIndented });
+        node.WriteTo(writer);
+        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -140,9 +140,9 @@ public partial class GitWizardReport
         }
 
         SchemaVersion = CurrentSchemaVersion;
-        var snapshot = CreateSnapshotForSerialization();
+        var snapshot = CreateSerializationNode();
         return WriteAtomicAsync(path,
-            (stream, token) => JsonSerializer.SerializeAsync(stream, snapshot, SerializerOptions, token),
+            (stream, token) => WriteSerializationNodeAsync(stream, snapshot, token),
             cancellationToken);
     }
 

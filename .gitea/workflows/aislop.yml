@@ -51,7 +51,19 @@ jobs:
           # projects reference the submodule's built assemblies through
           # Directory.Build.targets HintPaths.
           submodules: recursive
+      # A main push whose tree already passed this gate and ci.yml as a pull request or
+      # merge-train run skips the scan (ci/verified_tree.py, docs/ci-and-release.md); any
+      # doubt leaves run_id empty and the gate runs.
+      - name: Reuse the run that verified this exact tree (main pushes)
+        id: verified
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+        run: python ci/verified_tree.py
       - name: Read aislop fork pin
+        if: steps.verified.outputs.run_id == ''
         # Pinned by commit, not a published version - the registry publish
         # route is retired. The pin is bumped by the aislop fork's
         # sync-consumers workflow via PR; a manual bump = edit
@@ -67,10 +79,12 @@ jobs:
       # build floor (^22.18 || >=24.11): pnpm install builds the fork through
       # its "prepare": "tsdown" lifecycle script.
       - name: Setup MSBuild
+        if: steps.verified.outputs.run_id == ''
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
       - name: Select runner-provisioned jb, verify roslynator
+        if: steps.verified.outputs.run_id == ''
         shell: pwsh
         # jb comes through the fleet tool-store resolver (same as ci.yml's
         # InspectCode gate); roslynator ships in the shared dotnet tools
@@ -83,6 +97,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
           if (-not (Get-Command roslynator -ErrorAction SilentlyContinue)) { throw "roslynator is not provisioned; run runner-converge" }
       - name: Build MFTLib (native Release + Debug, managed Release)
+        if: steps.verified.outputs.run_id == ''
         shell: bash
         # On Windows, ci/gates.sh native builds native Release and Debug plus both
         # managed Release assemblies: jb inspectcode's own build pass compiles the
@@ -92,12 +107,14 @@ jobs:
         # back to Release.
         run: bash ci/gates.sh native
       - name: Restore (full solution)
+        if: steps.verified.outputs.run_id == ''
         shell: bash
         # roslynator cannot load .slnx on .NET 10 and analyzes the restored
         # projects instead, so restore evidence (obj/project.assets.json) must
         # exist before the scan.
         run: bash ci/gates.sh restore
       - name: Build C#-capable aislop (pinned fork commit)
+        if: steps.verified.outputs.run_id == ''
         # Cloned outside the workspace so aislop does not scan the fork's own source.
         # From Gitea (canonical, always current), not the github.com mirror (can lag
         # behind by many commits, so a freshly bumped pin can be absent there).
@@ -112,6 +129,7 @@ jobs:
         # instead); a cold clone + install is about a minute with a warm store.
         run: bash ci/aislop-gate.sh prepare
       - name: aislop quality gate
+        if: steps.verified.outputs.run_id == ''
         # Sanity-fail if the C# engine did not actually analyze the .cs tree: require
         # a healthy file count alongside the score gate.
         #

@@ -110,10 +110,29 @@ def ordered_paths(paths):
     return [Path(path) for path in sorted(paths, key=str.casefold)]
 
 
-def platform_lines(name, test_paths, coverage_paths=()):
+def reuse_lines(reused_from):
+    """The provenance line for results reused from a run on a tree-identical commit."""
+    if reused_from is None:
+        return []
+    run_id, commit = reused_from
+    if not re.fullmatch(r"[0-9]+", run_id) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(
+            "Expected a numeric reused run id and a full reused commit SHA"
+        )
+    return [
+        (
+            f"Results reused from workflow run {run_id}, which tested commit {commit}"
+            " with a byte-identical tree."
+        ),
+        "",
+    ]
+
+
+def platform_lines(name, test_paths, coverage_paths=(), reused_from=None):
     lines = [
         f"## {name}",
         "",
+        *reuse_lines(reused_from),
         "| Test project | Total | Passed | Failed | Skipped |",
         "| --- | ---: | ---: | ---: | ---: |",
         *(markdown_row(test_rows(path)) for path in test_paths),
@@ -157,11 +176,17 @@ def generate_report(arguments):
         raise ValueError("Missing inputs for Linux")
     if not arguments.windows_skipped and not arguments.windows_trx:
         raise ValueError("Missing inputs for Windows")
+    if arguments.windows_skipped and arguments.windows_reused_from:
+        raise ValueError("Skipped Windows results cannot be reused results")
 
     windows_lines = (
         ["## Windows", "", "Windows CI did not run.", ""]
         if arguments.windows_skipped
-        else platform_lines("Windows", ordered_paths(arguments.windows_trx))
+        else platform_lines(
+            "Windows",
+            ordered_paths(arguments.windows_trx),
+            reused_from=arguments.windows_reused_from,
+        )
     )
     lines = [
         "# Test report: generated on main by CI; must not be edited in a pull request",
@@ -175,6 +200,7 @@ def generate_report(arguments):
             "Linux",
             ordered_paths(arguments.linux_trx),
             ordered_paths(arguments.linux_cobertura),
+            arguments.linux_reused_from,
         ),
         "Full TRX and coverage reports are retained as CI artifacts.",
         "",
@@ -211,6 +237,10 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--generated-at", required=True)
+    for platform in ("windows", "linux"):
+        parser.add_argument(
+            f"--{platform}-reused-from", nargs=2, metavar=("RUN_ID", "COMMIT")
+        )
     parser.add_argument("--output-path", type=Path, default=Path("TEST-REPORT.md"))
     arguments = parser.parse_args()
     try:

@@ -1,0 +1,334 @@
+"""Verified-tree reuse skips gates only on proven evidence and fails open otherwise."""
+
+import io
+import os
+import subprocess
+import tempfile
+import unittest
+import urllib.error
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import verified_tree
+
+ROOT = Path(__file__).resolve().parents[1]
+TREE = "1" * 40
+OTHER_TREE = "2" * 40
+COMMIT = "c" * 40
+LINUX_JOB, WINDOWS_JOB = verified_tree.CI_JOBS
+
+
+def archive(*members):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as contents:
+        for member in members:
+            contents.writestr(member, "<content/>")
+    return buffer.getvalue()
+
+
+ARCHIVES = {
+    "test-results-linux": archive("test-a/TestResults.trx"),
+    "coverage-cobertura": archive("test-a/guid/coverage.cobertura.xml"),
+    "test-results-windows": archive("test-b/TestResults.trx"),
+    "coverage-cobertura-windows": archive("test-b/guid/coverage.cobertura.xml"),
+}
+
+
+class FakeForge:
+    """Answers the Gitea REST paths the lookup reads; no network."""
+
+    def __init__(self):
+        self.runs = []
+        self.trees = {}
+        self.jobs = {}
+        self.artifacts = {}
+        self.archives = {}
+        self.failing = set()
+
+    def add_commit(self, commit, tree, ci_id, **ci):
+        self.trees[commit] = tree
+        self.add_run(ci_id - 1, "aislop.yml", commit, ["quality-gate"])
+        self.add_run(ci_id, "ci.yml", commit, [LINUX_JOB, WINDOWS_JOB], **ci)
+        listed = []
+        for offset, (name, content) in enumerate(ARCHIVES.items()):
+            artifact_id = ci_id * 10 + offset
+            self.archives[artifact_id] = content
+            listed.append({"id": artifact_id, "name": name, "expired": False})
+        self.artifacts[ci_id] = listed
+
+    def add_run(self, run_id, workflow, commit, jobs, **fields):
+        run = {
+            "id": run_id,
+            "path": f"{workflow}@refs/pull/1/head",
+            "event": "pull_request",
+            "head_branch": None,
+            "head_sha": commit,
+            "status": "completed",
+            "conclusion": "success",
+        } | fields
+        self.runs.append(run)
+        self.jobs[run_id] = [{"name": name, "conclusion": "success"} for name in jobs]
+        return run
+
+    def get(self, path, query=None):
+        if path in self.failing:
+            raise urllib.error.URLError(f"{path} unreachable")
+        query = query or {}
+        if path == "actions/runs":
+            if "head_sha" in query:
+                runs = [
+                    run for run in self.runs if run["head_sha"] == query["head_sha"]
+                ]
+                return {"workflow_runs": runs}
+            start = (query["page"] - 1) * query["limit"]
+            return {"workflow_runs": self.runs[start : start + query["limit"]]}
+        if path.startswith("git/commits/"):
+            return {"commit": {"tree": {"sha": self.trees[path.rsplit("/", 1)[1]]}}}
+        run_id = int(path.split("/")[2])
+        if path.endswith("/jobs"):
+            return {"jobs": self.jobs[run_id]}
+        return {"artifacts": self.artifacts[run_id]}
+
+    def download(self, artifact_id):
+        if "download" in self.failing:
+            raise urllib.error.URLError("download refused")
+        return self.archives[artifact_id]
+
+
+class VerifiedTreeTests(unittest.TestCase):
+    def setUp(self):
+        self.forge = FakeForge()
+        self.forge.add_commit(COMMIT, TREE, 101)
+        self.destination = (
+            Path(self.enterContext(tempfile.TemporaryDirectory())) / "verified"
+        )
+        self.enterContext(patch.object(verified_tree, "head_tree", return_value=TREE))
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def lookup(self, names=("test-results-linux", "coverage-cobertura")):
+        verified, reason = verified_tree.lookup(
+            self.forge, list(names), self.destination
+        )
+        self.assertEqual(verified is None, bool(reason))
+        return verified
+
+    def assert_no_reuse(self):
+        self.assertIsNone(self.lookup())
+        self.assertFalse(self.destination.exists())
+
+    def test_exact_tree_match_reuses_and_extracts_requested_artifacts(self):
+        verified = self.lookup()
+        self.assertEqual((101, COMMIT), (verified.run_id, verified.commit))
+        self.assertTrue(
+            (self.destination / "test-results-linux/test-a/TestResults.trx").is_file()
+        )
+        self.assertTrue(
+            (
+                self.destination
+                / "coverage-cobertura/test-a/guid/coverage.cobertura.xml"
+            ).is_file()
+        )
+        self.assertFalse((self.destination / "test-results-windows").exists())
+
+    def test_report_only_difference_is_a_different_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+
+            def tree_with_report(text):
+                Path(directory, "TEST-REPORT.md").write_text(text, encoding="utf-8")
+                for arguments in (["add", "-A"], ["write-tree"]):
+                    result = subprocess.run(
+                        ["git", "-C", directory, *arguments],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                return result.stdout.strip()
+
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            Path(directory, "README.md").write_text("same\n", encoding="utf-8")
+            tested_tree = tree_with_report("first\n")
+            main_tree = tree_with_report("second\n")
+        self.assertNotEqual(tested_tree, main_tree)
+        self.forge.trees[COMMIT] = tested_tree
+        with patch.object(verified_tree, "head_tree", return_value=main_tree):
+            self.assert_no_reuse()
+
+    def test_failed_or_partial_matched_run_is_not_reused(self):
+        for change in (
+            lambda forge: forge.runs[1].update(conclusion="failure"),
+            lambda forge: forge.jobs[101][1].update(conclusion="skipped"),
+            lambda forge: forge.jobs[101].pop(),
+            lambda forge: forge.runs[0].update(conclusion="failure"),
+            lambda forge: forge.jobs[100][0].update(conclusion="cancelled"),
+            lambda forge: forge.runs.pop(0),
+            lambda forge: forge.add_run(
+                105, "ci.yml", COMMIT, [], conclusion="failure"
+            ),
+        ):
+            with self.subTest(change=change):
+                self.setUp()
+                change(self.forge)
+                self.assert_no_reuse()
+
+    def test_missing_expired_or_empty_artifact_is_not_reused(self):
+        for change in (
+            lambda forge: forge.artifacts[101].pop(),
+            lambda forge: forge.artifacts[101][0].update(expired=True),
+            lambda forge: forge.artifacts[101].append(dict(forge.artifacts[101][0])),
+            lambda forge: forge.archives.update({1011: archive("other.txt")}),
+            lambda forge: forge.archives.update({1010: b"not a zip"}),
+        ):
+            with self.subTest(change=change):
+                self.setUp()
+                change(self.forge)
+                self.assert_no_reuse()
+
+    def test_bad_archive_outside_requested_pair_prevents_reuse(self):
+        for names in (
+            ("test-results-linux", "coverage-cobertura"),
+            (),
+        ):
+            with self.subTest(names=names):
+                self.setUp()
+                self.forge.archives[1012] = b"not a zip"
+                self.assertIsNone(self.lookup(names))
+                self.assertFalse(self.destination.exists())
+
+    def test_api_or_download_error_is_not_reused(self):
+        for failing in (
+            "actions/runs",
+            f"git/commits/{COMMIT}",
+            "actions/runs/101/artifacts",
+            "download",
+        ):
+            with self.subTest(failing=failing):
+                self.setUp()
+                self.forge.failing.add(failing)
+                self.assert_no_reuse()
+        self.setUp()
+        with patch.object(verified_tree, "head_tree", side_effect=ValueError("no git")):
+            self.assert_no_reuse()
+
+    def test_two_candidate_runs_pick_the_newest_whatever_the_listing_order(self):
+        self.forge.add_commit("d" * 40, TREE, 121)
+        self.forge.add_commit("e" * 40, OTHER_TREE, 131)
+        for order in (self.forge.runs[:], self.forge.runs[::-1]):
+            with self.subTest(first=order[0]["id"]):
+                self.forge.runs = order
+                self.assertEqual(121, self.lookup().run_id)
+
+    def test_only_pull_request_and_merge_train_runs_are_evidence(self):
+        self.forge.add_commit("d" * 40, TREE, 121, event="push", head_branch="main")
+        self.assertEqual(101, self.lookup().run_id)
+        self.forge.add_commit(
+            "e" * 40, TREE, 131, event="push", head_branch="pr-crew/merge-train/42"
+        )
+        self.assertEqual(131, self.lookup().run_id)
+
+    def test_main_writes_outputs_and_never_looks_up_off_main(self):
+        cases = (
+            (
+                {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"},
+                f"run_id=101\ncommit={COMMIT}\n",
+            ),
+            (
+                {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/1/head"},
+                "run_id=\ncommit=\n",
+            ),
+            (
+                {
+                    "GITHUB_EVENT_NAME": "push",
+                    "GITHUB_REF": "refs/heads/pr-crew/merge-train/1",
+                },
+                "run_id=\ncommit=\n",
+            ),
+            (
+                {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main"},
+                "run_id=\ncommit=\n",
+            ),
+            (
+                {
+                    "GITHUB_EVENT_NAME": "push",
+                    "GITHUB_REF": "refs/heads/main",
+                    "VERIFIED_TREE_TOKEN": "",
+                },
+                "run_id=\ncommit=\n",
+            ),
+        )
+        for environment, expected in cases:
+            output = self.destination.parent / "output"
+            output.unlink(missing_ok=True)
+            environment = {
+                "VERIFIED_TREE_TOKEN": "token",
+                "GITHUB_SERVER_URL": "https://forge.invalid",
+                "GITHUB_REPOSITORY": "owner/repository",
+                "GITHUB_OUTPUT": str(output),
+            } | environment
+            with (
+                self.subTest(environment=environment),
+                patch.dict(os.environ, environment),
+                patch.object(
+                    verified_tree, "ForgeClient", return_value=self.forge
+                ) as client,
+            ):
+                self.assertEqual(
+                    0, verified_tree.main(["--destination", str(self.destination)])
+                )
+                self.assertEqual(expected, output.read_text(encoding="utf-8"))
+                self.assertEqual(expected.startswith("run_id=1"), client.called)
+
+    def test_workflows_guard_gates_with_the_lookup_on_main_pushes(self):
+        ci = (ROOT / ".gitea/workflows/ci.yml").read_text(encoding="utf-8")
+        aislop = (ROOT / ".gitea/workflows/aislop.yml").read_text(encoding="utf-8")
+        for source, command in (
+            (
+                ci,
+                "python3 ci/verified_tree.py --download test-results-linux coverage-cobertura",
+            ),
+            (
+                ci,
+                "python ci/verified_tree.py --download test-results-windows coverage-cobertura-windows",
+            ),
+            (aislop, "python ci/verified_tree.py\n"),
+        ):
+            self.assertIn(command, source)
+        for source, count in ((ci, 2), (aislop, 1)):
+            lookups = [
+                block
+                for block in source.split("      - name: ")
+                if "        id: verified\n" in block
+            ]
+            self.assertEqual(count, len(lookups))
+            for block in lookups:
+                self.assertIn(
+                    "        if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+                    block,
+                )
+                self.assertIn("        continue-on-error: true\n", block)
+                self.assertIn(
+                    "VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}", block
+                )
+        self.assertEqual(
+            7, aislop.count("        if: steps.verified.outputs.run_id == ''\n")
+        )
+        for step in (
+            "ci/gates.sh test",
+            "ci/gates.sh coverage",
+            "ci/windows-gates.ps1 inspect",
+        ):
+            for block in ci.split("      - name: ")[1:]:
+                if step in block:
+                    self.assertIn("steps.verified.outputs.run_id == ''", block, step)
+        self.assertIn(
+            '--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT"', ci
+        )
+        self.assertIn(
+            '--windows-reused-from "$WINDOWS_VERIFIED_RUN" "$WINDOWS_VERIFIED_COMMIT"',
+            ci,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

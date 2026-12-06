@@ -109,10 +109,40 @@ changes absent from the pull request can conservatively run the contracts. On pu
 `Preflight contract tests` steps skip pin/report-only changes or a diff with
 `run_contracts=false`. A failed fetch or diff, an empty diff or missing outputs
 run the contracts. Push and scheduled events always select the contracts on enabled jobs,
-including pin/report-only pushes; the Windows job switch (`WINDOWS_CI`, `.gitea/workflows/ci.yml`) still disables
+including pin/report-only pushes and main pushes that reuse a verified tree (below); the Windows job switch (`WINDOWS_CI`, `.gitea/workflows/ci.yml`) still disables
 the Windows backstop while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
+
+### Verified-tree reuse on main pushes
+
+A push to `main` does not repeat the gates on a tree that already passed them
+(owner decision of 2026-12-05,
+[issue 655 design option A](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/655#issuecomment-200881)).
+`ci/verified_tree.py` runs right after the pin-only check in `test-linux` and `test-windows`, and first
+in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and takes, among the newest
+200 runs, the newest completed `ci.yml` run whose event is `pull_request` or a push to
+`pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
+completed run of each commit counts. That run is reused only when it concluded `success` with both test
+jobs successful, it has exactly one unexpired `test-results-linux`, `coverage-cobertura`,
+`test-results-windows` and `coverage-cobertura-windows` artifact, and the newest completed `aislop.yml`
+run on the same commit succeeded with its `quality-gate` job. The lookup searches runs by commit, never
+a pull request's `head.sha`, which the pin-bump bot moves when it reuses a branch. A tree that differs
+anywhere, including only `TEST-REPORT.md`, is not a match.
+
+On reuse the test jobs skip build, format, analyzers, InspectCode, tests, the coverage gate,
+the screenshot and the timings, and still succeed; contracts still run, and aislop skips every step
+after the lookup. Every caller validates all four archives before any reuse is allowed. Each test job
+extracts only its platform's two artifacts from the reused run into `TestResults/verified`, so the
+unchanged upload and status steps post `pr-crew/coverage` and `pr-crew/coverage-windows` on the main
+commit from the reused Cobertura reports and upload the same artifact names in the current run for
+`publish-report`. `init-verify`, the Windows clean-tree step and `publish-report` run as on every main push.
+
+Any doubt runs every gate: an API, git, download or archive error, no match, a matched run that failed
+or did not succeed in a required job, a missing, duplicated, expired or content-less artifact, a missing
+or failed aislop run, or an empty token. The step has `continue-on-error: true`, so a crash also leaves
+its `run_id` output empty. Pull requests, merge-train pushes, nightly runs and manual dispatches never
+call it. The step log names the reused run and commit, or says why nothing was reused.
 
 Both test jobs initialize the submodule and use shared native, restore, build and
 test recipes. Release, preview and screenshot builds also use
@@ -146,7 +176,9 @@ The publisher downloads the current run's `test-results-linux` and `coverage-cob
 artifacts with the pinned `ChristopherHX/gitea-download-artifact` action, paired with
 the upload pin. It also downloads `test-results-windows` when Windows succeeded.
 Required artifacts must contain exactly one matching file each. If Windows was skipped,
-the report says Windows CI did not run. The publisher runs `scripts/generate_test_report.py`
+the report says Windows CI did not run. When a test job reused a verified run, the downloaded artifacts
+are that run's copies and the report names the reused run and its commit under the platform heading
+(`--linux-reused-from`, `--windows-reused-from`). The publisher runs `scripts/generate_test_report.py`
 with Python 3.11 or newer. The summary stays below 4096 UTF-8 bytes: per-project TRX Counters totals, passed, failed and
 skipped counts, managed Cobertura line and branch coverage, source commit and workflow
 run id as plain text (no host links), and the run's creation timestamp. Skipped counts
@@ -216,7 +248,8 @@ deleting `WINDOWS_CI`, rerun the full workflow for that tag. Running Windows CI 
 `tools/ci-preflight.sh` / `ci/preflight.py` implement host selection, aggregation,
 stamp publication and skip reporting; `ci/test_preflight.py` tests those paths.
 `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
-clean/status failures. Analyzer settings are in `Directory.Build.props` and
+clean/status failures. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
+verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and
 `.editorconfig`; `.aislop/config.yml`, `.aislop/fork-commit` and
 `ci/aislop-gate.sh` define the scanner gate. Release secrets, mirror order,
 tag validation, PR smoke cleanup and artifact names are in `.gitea/workflows/release.yml`

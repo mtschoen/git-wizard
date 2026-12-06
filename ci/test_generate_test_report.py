@@ -61,6 +61,8 @@ class GenerateTestReportTests(unittest.TestCase):
             "commit": COMMIT,
             "run_id": "60794",
             "generated_at": TIMESTAMP,
+            "windows_reused_from": None,
+            "linux_reused_from": None,
             "output_path": self.output,
         } | overrides
         return argparse.Namespace(**values)
@@ -137,6 +139,35 @@ class GenerateTestReportTests(unittest.TestCase):
         self.assertIn(b"## Windows\n\nWindows CI did not run.\n\n## Linux\n", report)
         self.assertEqual(report.count(b"| GitWizardTests | 12 | 9 | 1 | 2 |"), 1)
         self.assertIn(b"| coverage.cobertura.xml | 89.90% | 85.04% |", report)
+
+    def test_reused_results_name_their_run_and_commit_per_platform(self):
+        reused = "a" * 40
+        report = self.cli_report(**{"linux-reused-from": ["61000", reused]})
+        self.assertIn(
+            b"## Linux\n\nResults reused from workflow run 61000, which tested commit "
+            + reused.encode()
+            + b" with a byte-identical tree.\n\n| Test project |",
+            report,
+        )
+        self.assertIn(b"## Windows\n\n| Test project |", report)
+        both = self.report(
+            windows_reused_from=["61001", reused], linux_reused_from=["61000", reused]
+        )
+        self.assertEqual(2, both.count(b"Results reused from workflow run"))
+        self.assertLess(len(both), 4096)
+        for overrides in (
+            {"linux_reused_from": ["run", reused]},
+            {"linux_reused_from": ["61000", "abc"]},
+            {
+                "windows_trx": None,
+                "windows_skipped": True,
+                "windows_reused_from": ["61000", reused],
+            },
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    self.report(**overrides)
+                self.assertFalse(self.output.exists())
 
     def test_rejects_missing_duplicate_and_conflicting_inputs(self):
         for overrides in (

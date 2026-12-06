@@ -196,7 +196,11 @@ schemas do not gain this field.
 On exit 3, the ordinary report command emits no repository report and leaves published files untouched.
 In text mode, informational output can precede the `Run:` counts line, followed by one line per warning.
 With `--json`, stdout contains only an object with a `run` field; with `--silent`, there is no output.
-On the same discovery failure, inventory verbs also exit 3, but write diagnostics to stderr and leave stdout empty.
+The read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only` do not refuse a
+partial discovery: they scan the repositories that were discovered, mark the output as partial (see
+[Partial discovery](#partial-discovery-of-the-inventory-verbs)) and exit 5. Machine-wide `prune --apply` still refuses
+a partial or unusable discovery with exit 3, and the read-only inventory verbs exit 3 only when discovery is `Unusable`
+(with diagnostics on stderr and empty stdout); `--scan-only` retains exit 1 on unusable discovery.
 
 ## Human report output
 
@@ -234,15 +238,40 @@ accepted for project-tracker compatibility.
 | Code | Meaning |
 |------|---------|
 | `0` | All repos clean, pushed, and not behind their remote |
-| `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable |
+| `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable, and `--scan-only` when discovery is unusable |
 | `2` | Command-line parsing or usage errors |
-| `3` | A full-inventory run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and `prune` also exit 3 then. The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
 | `4` | The report could not be written (to `~/.GitWizard/report.json` or `--save-path`). An error diagnostic is written to stderr and no report is emitted on stdout |
+| `5` | A machine-wide `--sweep`, `tags`, `branches`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
 
 Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
 it clears the repository list and publishes an empty report.
+
+## Partial discovery of the inventory verbs
+
+`--sweep`, `tags`, `branches` and dry-run `prune` without `--paths` scan the repositories that discovery found even
+when a configured search path does not exist or subtrees were access-denied (including readable siblings under a walked
+root whose other subtrees were access-denied). Such a run exits `5` and its JSON gains a top-level `Discovery` object,
+omitted from a complete run. `--scan-only` prints the discovered paths and exits `5` the same way (`1` when discovery
+is unusable). Machine-wide `prune --apply` still refuses a partial discovery with exit `3` before mutating any
+repository; explicit `--paths` runs are unaffected. Stderr names each missing search path and each incompletely
+searched root.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Discovery.Complete` | `bool` | Always `false` when the object is present |
+| `Discovery.MissingSearchPaths` | `string[]` | Configured search paths that do not exist or could not be expanded; nothing under them was searched |
+| `Discovery.FailedRoots` | `object[]` | Roots searched incompletely |
+| `Root` | `string` | The drive or search root |
+| `Error` | `string` | The failure message |
+| `AccessDeniedSubtreeCount` | `int` | Subtrees under the root that were access-denied; the index sources report this count only, so the folder names are unavailable. Zero for other failures |
+
+Repositories under a root that failed as a whole (for example an index that could not be read), or inside an
+access-denied subtree, are absent from the output; the marker is how a script learns of it. Dry-run `prune` reads each
+discovered repository's own branches, stashes and worktree list, never the discovery inventory, so a partial discovery
+only narrows which repositories it lists.
 
 ## Repository sweep output (`--sweep`)
 

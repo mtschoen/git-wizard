@@ -82,9 +82,13 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     }
 
     async Task PersistAsync(
-        IReadOnlyList<string> previous, DiscoveryInventory inventory, CancellationToken cancellationToken)
+        string[] previous, DiscoveryInventory inventory, CancellationToken cancellationToken)
     {
-        if (inventory.Outcome == DiscoveryOutcome.Unusable)
+        // Ordinary reports reuse nonempty lists as complete membership. Partial discovery can
+        // reconcile an existing list with a complete observation, but must not seed a new list.
+        if (inventory.Outcome == DiscoveryOutcome.Unusable ||
+            (inventory.Outcome == DiscoveryOutcome.Partial &&
+                (previous.Length == 0 || !inventory.Observations.Any(item => item.Complete))))
         {
             return;
         }

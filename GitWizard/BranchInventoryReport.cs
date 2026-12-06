@@ -7,7 +7,7 @@ namespace GitWizard;
 /// Machine-readable branch inventory for automation, safety checks, and branch reaping.
 /// </summary>
 [Serializable]
-public sealed class BranchInventoryReport
+public sealed class BranchInventoryReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.1";
 
@@ -17,6 +17,7 @@ public sealed class BranchInventoryReport
     public string SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string? BaseBranch { get; set; }
     public List<RepositoryBranchItem> Repositories { get; set; } = [];
+    public PartialDiscoverySummary? Discovery { get; set; }
 
     /// <summary>
     /// Inspect each repository for local branches and stashes, comparing against the specified

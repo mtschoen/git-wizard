@@ -6,12 +6,13 @@ namespace GitWizard;
 /// Compact repository-safety inventory for automation and fleet sweeps.
 /// </summary>
 [Serializable]
-public sealed class RepositorySweepReport
+public sealed class RepositorySweepReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.0";
 
     public string SchemaVersion { get; set; } = CurrentSchemaVersion;
     public List<RepositorySweepItem> Repositories { get; set; } = [];
+    public PartialDiscoverySummary? Discovery { get; set; }
 
     /// <summary>
     /// Inspect each repository independently, preserving failures as data so one unreadable

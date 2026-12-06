@@ -10,13 +10,14 @@ namespace GitWizard;
 /// Machine-readable tag inventory for automation and fleet-wide tag auditing/reaping.
 /// </summary>
 [Serializable]
-public sealed class TagInventoryReport
+public sealed class TagInventoryReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.0";
 
     public string SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string MatchPattern { get; set; } = "*";
     public List<RepositoryTagItem> Repositories { get; set; } = [];
+    public PartialDiscoverySummary? Discovery { get; set; }
 
     /// <summary>
     /// Scan repositories for tags matching the pattern and report whether they exist on remotes.

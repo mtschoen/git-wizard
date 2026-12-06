@@ -33,11 +33,14 @@ public static partial class Program
 
     /// <summary>
     /// What distinguishes one inventory command: whether its inventory includes linked worktrees and
-    /// submodule checkouts, and how it builds its report from the filtered repository paths.
+    /// submodule checkouts, how it builds its report from the filtered repository paths, and whether
+    /// a machine-wide run may proceed over a partial discovery (read-only commands do; mutating
+    /// <c>prune --apply</c> still refuses).
     /// </summary>
     internal sealed record InventoryCommand<TReport>(
         bool IncludeLinkedClones,
-        Func<IReadOnlyList<string>, CancellationToken, Task<TReport>> ScanAsync);
+        Func<IReadOnlyList<string>, CancellationToken, Task<TReport>> ScanAsync,
+        bool AllowPartialDiscovery = true);
 
     /// <summary>
     /// The discovery coordinator and output writers a command runs against; null members default
@@ -49,9 +52,12 @@ public static partial class Program
         TextWriter? Stderr = null);
 
     /// <summary>
-    /// The skeleton shared by the sweep, tags and branches commands: silence the console log,
+    /// The skeleton shared by the sweep, tags, branches and prune commands: silence the console log,
     /// discover repositories, apply the filter, build the report, then serialize it to the save
-    /// path and stdout.
+    /// path and stdout. When <see cref="InventoryCommand{TReport}.AllowPartialDiscovery"/> is true,
+    /// a partial discovery still scans the repositories it found, marks the report and exits
+    /// <see cref="PartialDiscoveryExitCode"/>, refusing only an unusable discovery (exit 3);
+    /// otherwise (<c>prune --apply</c>) any incomplete full-inventory discovery refuses with exit 3.
     /// </summary>
     static async Task<int> RunInventoryCommandAsync<TReport>(
         RunConfiguration runConfiguration,
@@ -59,6 +65,7 @@ public static partial class Program
         InventoryCommand<TReport> command,
         CommandEnvironment environment,
         CancellationToken cancellationToken)
+        where TReport : IPartialDiscoveryReport
     {
         var stdout = environment.Stdout ?? Console.Out;
         var stderr = environment.Stderr ?? Console.Error;
@@ -72,7 +79,9 @@ public static partial class Program
         await using var result = await DiscoverForCommandAsync(
             runConfiguration, configuration, environment.Coordinator, explicitPaths, command.IncludeLinkedClones, cancellationToken).ConfigureAwait(false);
 
-        var exitCode = GetDiscoveryExitCode(result.Inventory, isFullInventory);
+        var exitCode = command.AllowPartialDiscovery
+            ? GetInventoryRefusalExitCode(result.Inventory, isFullInventory)
+            : GetDiscoveryExitCode(result.Inventory, isFullInventory);
         if (exitCode is { } failureExitCode)
         {
             WriteDiscoveryDiagnostics(result.Inventory, stderr);
@@ -84,6 +93,14 @@ public static partial class Program
             .ToArray();
 
         var report = await command.ScanAsync(repositoryPaths, cancellationToken).ConfigureAwait(false);
+        var partialDiscovery = isFullInventory ? PartialDiscoverySummary.FromInventory(result.Inventory) : null;
+        report.Discovery = partialDiscovery;
+        if (partialDiscovery is not null)
+        {
+            WriteDiscoveryDiagnostics(result.Inventory, stderr);
+            WritePartialDiscoverySummary(result.Inventory, stderr);
+        }
+
         var json = SerializeInventoryReport(runConfiguration, report);
         if (runConfiguration.SavePath != null)
         {
@@ -95,6 +112,6 @@ public static partial class Program
             await stdout.WriteLineAsync(json).ConfigureAwait(false);
         }
 
-        return 0;
+        return partialDiscovery is null ? 0 : PartialDiscoveryExitCode;
     }
 }

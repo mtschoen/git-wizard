@@ -189,7 +189,8 @@ and a real drive mix.
    `changed:` events flowing for a healthy-drive edit. A full report run in the
    same state must exit 3 and leave `~/.GitWizard/report.json` byte-identical;
    a `--save-path` file must not be created. An explicit `--paths` report in the
-   same state is unaffected.
+   same state is unaffected. `git-wizard --sweep`, `branches` and dry-run `prune` in the same
+   state scan the healthy drives, print JSON with a `Discovery` object and exit 5 (`prune --apply` still exits 3).
 2. **Complete-empty discovery publishes empty.** With a redirected
    `GITWIZARD_HOME` whose search path contains no repositories, run the default
    report. Expect exit 0, an empty report, and `repositories.txt` cleared.

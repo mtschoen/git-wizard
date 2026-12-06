@@ -35,7 +35,7 @@ In a shell where nobody can answer an elevation prompt, pass `--no-mft`.
 ## Reading a run
 
 - Capture stdout only; diagnostics go to stderr. Over SSH: `ssh -- "$host" 'git-wizard --sweep --print-minified' > "$host-sweep.json"`.
-- Check the exit code before the JSON. `0` means a complete report and says nothing about findings: a sweep that lists unpushed branches still exits `0`. `3` means discovery could not build a full inventory and stdout is empty. Any other non-zero exit is an error explained on stderr, except that the ordinary report (no subcommand, no `--sweep`) exits `1` when a repository needs attention.
+- Check the exit code before the JSON. `0` means a complete report and says nothing about findings: a sweep that lists unpushed branches still exits `0`. `5` means partial discovery: read-only inventory commands (`--sweep`, `tags`, `branches`, dry-run `prune`) include a top-level `Discovery` summary (`MissingSearchPaths`, `FailedRoots`) in JSON, while `--scan-only` prints a plain path list. In both cases stderr names what could not be searched. `3` means inventory found nothing usable, or an ordinary report or `prune --apply` refused an incomplete discovery. `--scan-only` exits `1` when discovery is unusable; the ordinary report (no subcommand, no `--sweep`) exits `1` when a repository needs attention.
 - Each command has its own shape. Sweep and branches have `Repositories`; prune has `Candidates`, `Errors` and `Applied`.
 - stderr can run to hundreds of kilobytes of stack traces. `grep 'Discovery error'` finds the lines that matter.
 - Validate before summarizing: `jq -e '.SchemaVersion and (.Repositories | type == "array")'` for sweep and branches, `.Candidates` for prune.
@@ -43,9 +43,9 @@ In a shell where nobody can answer an elevation prompt, pass `--no-mft`.
 - A path in `--paths` that does not exist does not fail the run. Compare the repositories in the output with the list you passed.
 - Sweep, branches and prune do not fetch: their comparisons use cached remote-tracking refs from each repository's last fetch. Say so, and never fetch across the fleet without explicit approval. `tags` instead queries configured remotes live with `git ls-remote --tags`; a failed query leaves tag existence unknown, not absent.
 
-## When a machine-wide run exits 3
+## When a machine-wide run exits 5 or 3
 
-1. Build a path list. `git-wizard --scan-only > paths.txt` prints what discovery can see. It always scans all configured search roots, whatever `--filter` says, and with `--no-mft` that can take many minutes. It can exit `1` while still printing usable partial paths.
+1. On exit `5` from `--sweep`, `tags`, `branches` or dry-run `prune`, read `.Discovery` first: it already audited the discovered repositories and names missing search paths and incompletely searched roots. On exit `3` (for example `prune --apply`), `git-wizard --scan-only > paths.txt` prints what discovery can see (`--scan-only` exits `5` on partial discovery and `1` when discovery is unusable). It always scans all configured search roots, whatever `--filter` says, and with `--no-mft` that can take many minutes.
 2. Check coverage: confirm the repositories you expect are in the list. Discovery that cannot enter part of a drive omits everything under it without saying so in stdout. If any are missing, add them yourself from a bounded listing of directories that contain `.git`.
 3. Rerun with `--paths paths.txt`. A `--paths` run never returns `3`, so its exit `0` says nothing about repositories missing from the list.
 4. State in the answer which roots were covered and which were not.

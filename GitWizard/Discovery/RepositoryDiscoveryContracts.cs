@@ -103,6 +103,25 @@ public sealed record DiscoveryInventory
         init => field = Array.AsReadOnly<string>([.. value]);
     } = [];
 
+    /// <summary>
+    /// Configured search paths that do not exist or could not be expanded, so nothing under them was searched.
+    /// </summary>
+    public IReadOnlyList<string> MissingSearchPaths
+    {
+        get;
+        init => field = Array.AsReadOnly<string>([.. value]);
+    } = [];
+
+    /// <summary>
+    /// How many subtrees were access-denied, keyed like <see cref="Errors"/>. The discovery sources report a count
+    /// only, never the folder names.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> AccessDeniedSubtreeCounts
+    {
+        get;
+        init => field = new ReadOnlyDictionary<string, int>(new Dictionary<string, int>(value));
+    } = new ReadOnlyDictionary<string, int>(new Dictionary<string, int>());
+
     [JsonIgnore]
     public bool CanPublishFullInventory => Outcome is
         DiscoveryOutcome.CompleteEmpty or DiscoveryOutcome.CompleteNonempty;
@@ -119,6 +138,11 @@ public sealed record RecursiveDiscovery(
 
     public IReadOnlyDictionary<string, string> Errors { get; } = new ReadOnlyDictionary<string, string>(
         new Dictionary<string, string>(Errors));
+
+    /// <summary>
+    /// How many subtrees the walk could not enter; the walk reports a count only, never the folder names.
+    /// </summary>
+    public int AccessDeniedSubtreeCount { get; init; }
 
     /// <summary>
     /// The final path the walked root resolved to, when the walk completed; the discovered paths are under it.

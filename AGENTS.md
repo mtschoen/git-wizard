@@ -176,8 +176,9 @@ root; hidden paths default included. Temp fixtures opt in explicitly.
 
 Only complete discovery publishes globally; complete-empty clears. Unusable
 preserves list/report, without automatic crawl/second elevation. Partial retains
-failed/unobserved scope, never treats zero as globally empty. Preserve report
-exit 3 (explicit paths unaffected). Ordinary Refresh uses cached membership;
+failed/unobserved scope, never treats zero as globally empty. Preserve report and
+`prune --apply` exit 3 (`--paths` unaffected); read-only inventory/`--scan-only`
+exit 5 on partial. Ordinary Refresh uses cached membership;
 Rebuild/Shift+Refresh and non-explicit sweeps scan without clearing caches first.
 
 Never unlink active index locks. Use `MftIndexCacheMaintenance`/library clearing.

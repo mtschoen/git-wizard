@@ -7,7 +7,7 @@ namespace GitWizard;
 /// done with it.
 /// </summary>
 [Serializable]
-public sealed class PruneReport
+public sealed class PruneReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.1";
 
@@ -20,6 +20,8 @@ public sealed class PruneReport
 
     /// <summary>Repositories that could not be inspected, with the reason.</summary>
     public List<PruneRepositoryError> Errors { get; set; } = new();
+
+    public PartialDiscoverySummary? Discovery { get; set; }
 }
 
 /// <summary>

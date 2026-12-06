@@ -78,7 +78,8 @@ static class EnumerationDiscovery
                         $"The index block for {expandedRoot} ran out of capacity before the walk finished.");
                 case { AccessDeniedSubtreeCount: > 0 } block:
                     return Failed(paths, failedSubtrees, errors, expandedRoot,
-                        $"{block.AccessDeniedSubtreeCount} subtree(s) under {expandedRoot} could not be entered.");
+                        $"{block.AccessDeniedSubtreeCount} subtree(s) under {expandedRoot} were access-denied.",
+                        DiscoveryAccumulator.ToSubtreeCount(block.AccessDeniedSubtreeCount));
             }
 
             return new RecursiveDiscovery(paths, failedSubtrees, errors) { ResolvedRoot = index.RootEntry(cancellationToken).Path };
@@ -137,10 +138,11 @@ static class EnumerationDiscovery
         $"^{Regex.Escape(GitWizardApi.GitEntryName)}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static RecursiveDiscovery Failed(
-        List<string> paths, List<string> failedSubtrees, Dictionary<string, string> errors, string root, string message)
+        List<string> paths, List<string> failedSubtrees, Dictionary<string, string> errors, string root, string message,
+        int accessDeniedSubtreeCount = 0)
     {
         errors[root] = message;
         failedSubtrees.Add(root);
-        return new RecursiveDiscovery(paths, failedSubtrees, errors);
+        return new RecursiveDiscovery(paths, failedSubtrees, errors) { AccessDeniedSubtreeCount = accessDeniedSubtreeCount };
     }
 }

@@ -188,9 +188,11 @@ previous list and published report, exits the CLI nonzero, and surfaces a UI err
 automatic crawl or second elevation attempt. Partial reports the failed drives, keeps
 watching healthy ones, and retains cached entries for failed or unobserved scope when
 reconciling the list; a partial zero-result is never globally empty. A full-inventory CLI
-run (report, `--sweep`, `tags`, `branches`, `prune`) whose discovery cannot publish a full inventory exits `3` (see
-[the report schema](docs/report-schema.md#exit-codes)); explicit `--paths` runs are
-unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
+report or `prune --apply` run whose discovery cannot publish a full inventory exits `3`;
+read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only`
+scan a partial discovery and exit `5` instead, exiting `3` (`1` for `--scan-only`) only when
+discovery is unusable (see [the report schema](docs/report-schema.md#exit-codes)); explicit
+`--paths` runs are unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
 discovery pass per start, then consume queued events; that per-start crawl adds
 filesystem-scan latency and uses no MFT cache.
 

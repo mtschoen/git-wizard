@@ -76,7 +76,8 @@ public static partial class Program
             configuration,
             new InventoryCommand<PruneReport>(
                 IncludeLinkedClones: true,
-                (paths, _) => Task.FromResult(Pruner.Run(paths, options, restoreHints))),
+                (paths, _) => Task.FromResult(Pruner.Run(paths, options, restoreHints)),
+                AllowPartialDiscovery: !options.Apply),
             new CommandEnvironment(coordinator, stdout, stderr),
             cancellationToken);
     }
@@ -103,12 +104,18 @@ public static partial class Program
             runConfiguration, configuration, coordinator, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         WriteDiscoveryDiagnostics(result.Inventory, stderr);
+        WritePartialDiscoverySummary(result.Inventory, stderr);
 
         foreach (var path in result.Inventory.Paths.Where(path => MatchesFilter(path, runConfiguration.FilterPattern)))
         {
             await stdout.WriteLineAsync(path).ConfigureAwait(false);
         }
 
-        return result.Inventory.CanPublishFullInventory ? 0 : 1;
+        return result.Inventory.Outcome switch
+        {
+            DiscoveryOutcome.Partial => PartialDiscoveryExitCode,
+            DiscoveryOutcome.Unusable => 1,
+            _ => 0
+        };
     }
 }

@@ -1,12 +1,12 @@
 # Test report: generated on main by CI; must not be edited in a pull request
 
-Source commit: 35f48762ba533229e3f4c9b83b406223833b6b73
-Workflow run: 66747
-Generated at: 2026-12-06T15:21:17Z (workflow run creation time).
+Source commit: ed2d5c534a4a45e54e943e2eeec7ffe8e8ae50b9
+Workflow run: 66838
+Generated at: 2026-12-06T17:24:33Z (workflow run creation time).
 
 ## Windows
 
-Results reused from workflow run 66720, which tested commit 5e50d0ed417d3554a4aa6741fd9dc286542599cc with a byte-identical tree.
+Results reused from workflow run 66828, which tested commit 1444f57cad19158c5d84fd541e5b97eda882f131 with a byte-identical tree.
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
@@ -14,7 +14,7 @@ Results reused from workflow run 66720, which tested commit 5e50d0ed417d3554a4aa
 
 ## Linux
 
-Results reused from workflow run 66720, which tested commit 5e50d0ed417d3554a4aa6741fd9dc286542599cc with a byte-identical tree.
+Results reused from workflow run 66828, which tested commit 1444f57cad19158c5d84fd541e5b97eda882f131 with a byte-identical tree.
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |

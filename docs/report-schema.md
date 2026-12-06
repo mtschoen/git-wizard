@@ -414,7 +414,7 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | `Branches` | `BranchInventoryInfo[]` | Local branches in this repository |
 | `Name` | `string` | Local branch name |
 | `IsMerged` | `bool` | Whether `MergedBy` is set |
-| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (every path the branch changed is identical on the base); null when unmerged. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
+| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (merging the branch into the base in memory changes nothing and has no conflicts, so the base already carries the branch's work even if it later changed other lines of the same files); null when unmerged. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
 | `AheadOfBase` | `int` | Commits on this branch not reachable from the base branch |
 | `BehindBase` | `int` | Commits in the base branch not reachable from this branch |
 | `HasUpstream` | `bool` | Whether this branch tracks an upstream remote branch |

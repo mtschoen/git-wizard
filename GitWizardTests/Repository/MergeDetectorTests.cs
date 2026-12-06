@@ -104,6 +104,132 @@ public class MergeDetectorTests
         Assert.That(Detect(scenario, "feature"), Is.EqualTo(MergedBy.Content));
     }
 
+    [Test]
+    public void SquashMergedBranch_WhenBaseEditedNearbyBeforeSquash_IsMerged()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        var lines = Enumerable.Range(1, 40).Select(number => $"line {number}").ToArray();
+        scenario.Commit("shared.txt", string.Join("\n", lines) + "\n", "shared file");
+        scenario.NewBranch("feature");
+        lines[19] = "line 20 changed by feature";
+        scenario.Commit("shared.txt", string.Join("\n", lines) + "\n", "feature edit");
+        scenario.Checkout("main");
+        var mainLines = Enumerable.Range(1, 40).Select(number => $"line {number}").ToArray();
+        mainLines[21] = "line 22 changed on main";
+        scenario.Commit("shared.txt", string.Join("\n", mainLines) + "\n", "main edit two lines from the feature edit");
+        scenario.SquashMerge("feature");
+        mainLines[19] = "line 20 changed by feature";
+        mainLines[29] = "line 30 changed later";
+        scenario.Commit("shared.txt", string.Join("\n", mainLines) + "\n", "later edit");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Detect(scenario, "feature"), Is.EqualTo(MergedBy.Content));
+            Assert.That(DetectCheap(scenario, "feature"), Is.EqualTo(MergedBy.Content));
+        }
+    }
+
+    [Test]
+    public void SquashCommitEditedDuringMerge_IsContentInBothDetectors()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.NewBranch("feature");
+        scenario.Commit("a.txt", "a", "a");
+        scenario.Checkout("main");
+        scenario.Git("merge", "-q", "--squash", "feature");
+        scenario.Write("extra.txt", "reviewer fixup folded into the merge");
+        scenario.Git("add", "extra.txt");
+        scenario.Git("commit", "-q", "-m", "squash feature with fixup");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Detect(scenario, "feature"), Is.EqualTo(MergedBy.Content));
+            Assert.That(DetectCheap(scenario, "feature"), Is.EqualTo(MergedBy.Content));
+        }
+    }
+
+    [Test]
+    public void SquashMergedBranchWhoseFileWasLaterRewrittenOnBase_IsSquash()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.NewBranch("feature");
+        scenario.Commit("a.txt", "a", "a");
+        scenario.Commit("b.txt", "b", "b");
+        scenario.Checkout("main");
+        scenario.SquashMerge("feature");
+        scenario.Commit("a.txt", "a rewritten after landing", "rewrite a");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Detect(scenario, "feature"), Is.EqualTo(MergedBy.Squash));
+            Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+        }
+    }
+
+    [Test]
+    public void RebaseMergedBranchWhoseFileWasLaterRewrittenOnBase_IsPatchId()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.NewBranch("feature");
+        scenario.Commit("a.txt", "a", "a");
+        scenario.Checkout("main");
+        scenario.Commit("unrelated.txt", "unrelated", "unrelated");
+        scenario.Git("cherry-pick", "main..feature");
+        scenario.Commit("a.txt", "a rewritten after landing", "rewrite a");
+
+        Assert.That(Detect(scenario, "feature"), Is.EqualTo(MergedBy.PatchId));
+    }
+
+    [Test]
+    public void ConflictingUnmergedBranch_IsNullInBothDetectors()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("shared.txt", "one\ntwo\nthree\n", "shared");
+        scenario.NewBranch("feature");
+        scenario.Commit("shared.txt", "one\nfeature\nthree\n", "feature edit");
+        scenario.Checkout("main");
+        scenario.Commit("shared.txt", "one\nmain\nthree\n", "main edit of the same line");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Detect(scenario, "feature"), Is.Null);
+            Assert.That(DetectCheap(scenario, "feature"), Is.Null);
+        }
+    }
+
+    [Test]
+    public void MergeCheck_LeavesWorkingTreeIndexAndRefsUntouched()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("shared.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\n", "shared");
+        scenario.NewBranch("feature");
+        scenario.Commit("shared.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n", "feature edit");
+        scenario.Commit("extra.txt", "extra", "feature second commit");
+        scenario.Checkout("main");
+        scenario.SquashMerge("feature");
+        scenario.Commit("shared.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n", "later edit");
+        scenario.Write("uncommitted.txt", "dirty");
+        var indexPath = Path.Combine(scenario.Path, ".git", "index");
+        var indexBefore = File.ReadAllBytes(indexPath);
+        var refsBefore = scenario.RefTargets("refs/");
+        var headBefore = File.ReadAllText(Path.Combine(scenario.Path, ".git", "HEAD"));
+        var workingFileBefore = File.ReadAllText(Path.Combine(scenario.Path, "shared.txt"));
+
+        var cheap = DetectCheap(scenario, "feature");
+        var full = Detect(scenario, "feature");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(cheap, Is.EqualTo(MergedBy.Content));
+            Assert.That(full, Is.EqualTo(MergedBy.Squash));
+            Assert.That(File.ReadAllBytes(indexPath), Is.EqualTo(indexBefore));
+            Assert.That(scenario.RefTargets("refs/"), Is.EqualTo(refsBefore));
+            Assert.That(File.ReadAllText(Path.Combine(scenario.Path, ".git", "HEAD")), Is.EqualTo(headBefore));
+            Assert.That(File.ReadAllText(Path.Combine(scenario.Path, "shared.txt")), Is.EqualTo(workingFileBefore));
+            Assert.That(File.Exists(Path.Combine(scenario.Path, "uncommitted.txt")), Is.True);
+        }
+    }
+
     [TestCase("new-file")]
     [TestCase("pr439-executable-bit-only")]
     [TestCase("pr439-symlink-mode-only")]

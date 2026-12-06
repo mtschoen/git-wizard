@@ -17,7 +17,10 @@ public static class MergedBy
     /// <summary>The branch's combined diff matches one base commit's patch (squash merge).</summary>
     public const string Squash = "squash";
 
-    /// <summary>Every path the branch or stash changes is byte-identical on the base.</summary>
+    /// <summary>
+    /// For a branch, merging it into the base changes nothing and has no conflicts; for a stash,
+    /// every path it changes is byte-identical on the base.
+    /// </summary>
     public const string Content = "content";
 }
 
@@ -66,7 +69,7 @@ public static class MergeDetector
 
     /// <summary>
     /// The in-process tiers only: <see cref="MergedBy.Ancestor"/>, then (for a branch ahead of
-    /// the base) <see cref="MergedBy.Content"/>. Skips the git cherry tiers, which can take tens of
+    /// the base) the in-memory merge check reported as <see cref="MergedBy.Content"/>. Skips the git cherry tiers, which can take tens of
     /// seconds per branch on a large repository, so a rebase or squash merge whose paths later
     /// changed on the base reports null here while <see cref="Detect"/> finds it.
     /// </summary>
@@ -90,10 +93,43 @@ public static class MergeDetector
         return IsContentMerged(repository, branchTip, baseTip, mergeBase) ? MergedBy.Content : null;
     }
 
+    // Rename detection is quadratic in the diff size and a rename on either side only turns a
+    // clean merge into a conflict, which reports "not merged" (the safe answer).
+    static readonly MergeTreeOptions MergeCheckOptions = new() { FailOnConflict = true, FindRenames = false, SkipReuc = true };
+
+    // Merging the branch into the base changes nothing exactly when the base already carries the
+    // branch's work, including when the base later changed other lines of the same files. Paths
+    // the base left alone or already holds identically settle the answer from the trees; only
+    // paths both sides changed need the in-memory merge (libgit2 merge_commits), which writes
+    // merged blobs and trees into the object database and never touches the working tree, index
+    // or refs. A merge that writes objects costs about 20 times a tree comparison, hence the
+    // short-circuits.
     static bool IsContentMerged(Repository repository, Commit branchTip, Commit baseTip, Commit mergeBase)
     {
-        var changedPaths = ChangedPaths(repository, mergeBase.Tree, branchTip.Tree);
-        return PathsMatch(changedPaths, branchTip.Tree, baseTip.Tree);
+        var bothChanged = false;
+        foreach (var path in ChangedPaths(repository, mergeBase.Tree, branchTip.Tree))
+        {
+            if (EntriesMatch(branchTip.Tree[path], baseTip.Tree[path]))
+            {
+                continue;
+            }
+
+            if (EntriesMatch(mergeBase.Tree[path], baseTip.Tree[path]))
+            {
+                return false;
+            }
+
+            bothChanged = true;
+        }
+
+        if (!bothChanged)
+        {
+            return true;
+        }
+
+        var merge = repository.ObjectDatabase.MergeCommits(baseTip, branchTip, MergeCheckOptions);
+        return merge.Status == MergeTreeStatus.Succeeded
+            && string.Equals(merge.Tree.Sha, baseTip.Tree.Sha, StringComparison.Ordinal);
     }
 
     /// <summary>

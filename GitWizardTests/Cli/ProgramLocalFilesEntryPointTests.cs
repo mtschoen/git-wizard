@@ -18,6 +18,7 @@ public class ProgramLocalFilesEntryPointTests
         var home = homeOwner.Path;
         var repositoryListPath = Path.Combine(home, "repositories.txt");
         await File.WriteAllTextAsync(repositoryListPath, repository.Path + Environment.NewLine);
+        await File.WriteAllTextAsync(Path.Combine(home, "report.json"), "{}");
         var restore = MakeUndeletable(repositoryListPath, home);
         try
         {

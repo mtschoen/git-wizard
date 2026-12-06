@@ -88,23 +88,45 @@ public class GitWizardReportAsyncPersistenceTests
         }
     }
 
-    [Test]
-    public async Task SaveAtomicAsync_WhenAlreadyCancelled_ThrowsAndKeepsExistingFile()
+    [TestCase(false, TestName = "SaveAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
+    [TestCase(true, TestName = "SaveAtomicAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
+    public async Task AsyncSave_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile(bool atomic)
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
         await File.WriteAllTextAsync(path, OldContent);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
+        var repository = new GitWizardRepository(Path.Combine(directory.Path, "cyclic"));
+        typeof(GitWizardRepository).GetProperty(nameof(GitWizardRepository.Submodules))!
+            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?> { ["self"] = repository },
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, null, null);
+        var report = new GitWizardReport
+        {
+            SchemaVersion = "0.0",
+            Repositories = { [repository.WorkingDirectory!] = repository }
+        };
 
-        Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await new GitWizardReport().SaveAtomicAsync(path, cancellation.Token));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            if (atomic)
+            {
+                await report.SaveAtomicAsync(path, cancellation.Token);
+            }
+            else
+            {
+                await report.SaveAsync(path, cancellation.Token);
+            }
+        });
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(report.SchemaVersion, Is.EqualTo("0.0"));
             Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
+
+        await report.DisposeAsync();
     }
 
     [Test]

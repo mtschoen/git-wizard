@@ -235,35 +235,29 @@ public partial class GitWizardReport
             Directory.CreateDirectory(directory);
         }
 
-        try
-        {
-            SchemaVersion = CurrentSchemaVersion;
-            var snapshot = CreateSnapshotForSerialization();
-            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-            JsonSerializer.Serialize(stream, snapshot, SerializerOptions);
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Failed to save report to path: {path}.");
-        }
+        SchemaVersion = CurrentSchemaVersion;
+        var snapshot = CreateSerializationNode();
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        WriteSerializationNode(stream, snapshot);
     }
 
     /// <summary>
-    /// Builds a throwaway <see cref="GitWizardReport"/> that shares this report's scalar and
-    /// set-valued state but carries a <see cref="SortedDictionary{TKey,TValue}"/> copy of
-    /// <see cref="Repositories"/> taken under <c>lock (Repositories)</c>. Used by
-    /// <see cref="Save"/>, <see cref="SaveAsync"/>, and <see cref="SaveAtomic"/> so that
-    /// serialization walks a private, immutable copy of the dictionary instead of the live
-    /// one, which an in-flight orphan refresh from a concurrent Refresh call could otherwise
-    /// still be mutating (see <see cref="RefreshSingleRepository"/>,
-    /// <see cref="PruneDeletedRepositories"/>, <see cref="PruneNonRepositoryPaths"/>).
+    /// Builds the JSON tree that <see cref="Save"/>, <see cref="SaveAsync"/>, <see cref="SaveAtomic"/>
+    /// and <see cref="SaveAtomicAsync"/> write. Report-level state is assembled into a <see cref="JsonObject"/>
+    /// from dictionary copies taken under <c>lock (Repositories)</c> and <c>lock (NonRepositoryProbes)</c>;
+    /// each top-level repository is serialized on its own, one at a time, under that repository's refresh
+    /// gate, so an in-flight <c>Refresh</c> on that repository (including submodule and worktree refreshes
+    /// driven through it) can neither make the serializer throw nor leave a half-written repository in the
+    /// tree. A <c>Refresh</c> called directly on a child <c>Submodules</c> or <c>Worktrees</c> instance
+    /// takes only the child's gate and is not covered. No gate is held while the caller writes the tree to
+    /// disk, and at most one gate is held at a time, so no lock order arises.
     /// </summary>
-    GitWizardReport CreateSnapshotForSerialization()
+    internal JsonObject CreateSerializationNode()
     {
-        SortedDictionary<string, GitWizardRepository> repositoriesSnapshot;
+        KeyValuePair<string, GitWizardRepository>[] repositoryEntries;
         lock (Repositories)
         {
-            repositoriesSnapshot = new SortedDictionary<string, GitWizardRepository>(Repositories);
+            repositoryEntries = [.. Repositories];
         }
 
         SortedDictionary<string, NonRepositoryProbeEntry> probesSnapshot;
@@ -273,20 +267,39 @@ public partial class GitWizardReport
                 NonRepositoryProbes, GitWizardApi.PathComparer);
         }
 
-        return new GitWizardReport
+        var repositories = new JsonObject();
+        foreach (var (path, repository) in repositoryEntries)
         {
-            SchemaVersion = SchemaVersion,
-            BranchScope = BranchScope,
-            SearchPaths = SearchPaths,
-            IgnoredPaths = IgnoredPaths,
-            SkipHiddenDirectories = SkipHiddenDirectories,
-            IncludeTempDirectories = IncludeTempDirectories,
-            Repositories = repositoriesSnapshot,
-            DeletedPaths = DeletedPaths,
-            NonRepositoryPaths = NonRepositoryPaths,
-            NonRepositoryProbes = probesSnapshot,
-            Run = Run,
-        };
+            repositories[path] = repository.SerializeConsistently(SerializerOptions);
+        }
+
+        var root = new JsonObject();
+        AddNonDefaultProperty(root, nameof(SchemaVersion), SchemaVersion);
+        AddNonDefaultProperty(root, nameof(BranchScope), BranchScope);
+        AddNonDefaultProperty(root, nameof(SearchPaths), SearchPaths);
+        AddNonDefaultProperty(root, nameof(IgnoredPaths), IgnoredPaths);
+        AddNonDefaultProperty(root, nameof(SkipHiddenDirectories), SkipHiddenDirectories);
+        AddNonDefaultProperty(root, nameof(IncludeTempDirectories), IncludeTempDirectories);
+        root[nameof(Repositories)] = repositories;
+        AddNonDefaultProperty(root, nameof(DeletedPaths), DeletedPaths);
+        AddNonDefaultProperty(root, nameof(NonRepositoryPaths), NonRepositoryPaths);
+        root[nameof(NonRepositoryProbes)] = JsonSerializer.SerializeToNode(probesSnapshot, SerializerOptions);
+        AddNonDefaultProperty(root, "run", Run);
+        return root;
+    }
+
+    static void AddNonDefaultProperty<T>(JsonObject root, string name, T value)
+    {
+        if (!EqualityComparer<T>.Default.Equals(value, default))
+        {
+            root[name] = JsonSerializer.SerializeToNode(value, SerializerOptions);
+        }
+    }
+
+    static void WriteSerializationNode(Stream stream, JsonObject node)
+    {
+        using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = SerializerOptions.WriteIndented });
+        node.WriteTo(writer);
     }
 
     /// <summary>
@@ -303,8 +316,8 @@ public partial class GitWizardReport
         }
 
         SchemaVersion = CurrentSchemaVersion;
-        var snapshot = CreateSnapshotForSerialization();
-        WriteAtomic(path, stream => JsonSerializer.Serialize(stream, snapshot, SerializerOptions));
+        var snapshot = CreateSerializationNode();
+        WriteAtomic(path, stream => WriteSerializationNode(stream, snapshot));
     }
 
     /// <summary>

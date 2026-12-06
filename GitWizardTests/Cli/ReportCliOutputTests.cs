@@ -430,6 +430,35 @@ public class ReportCliOutputTests
             Assert.That(run.GetProperty("warnings")[0].GetString(), Is.EqualTo("ordering warning"));
         }
     }
+
+    [TestCase(false, TestName = "JsonReport_WhenCacheTargetIsDirectory_WritesDiagnosticToStderrAndExits4_Issue772")]
+    [TestCase(true, TestName = "JsonReport_WhenExplicitSavePathIsDirectory_WritesDiagnosticToStderrAndExits4_Issue772")]
+    public async Task JsonReport_WhenSaveTargetIsDirectory_WritesDiagnosticToStderrLeavesStdoutEmptyAndExits4(
+        bool explicitSavePath)
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        GitWizardApi.EnsureLocalFolderExists();
+        var failingTarget = explicitSavePath
+            ? Path.Combine(_temporaryHome, "existing-directory")
+            : GitWizardReport.GetCachedReportPath();
+        Directory.CreateDirectory(failingTarget);
+        string[] arguments = explicitSavePath
+            ? ["--no-mft", "--paths", repository.Path, "--no-local-commit-count", "--json", "--save-path", failingTarget]
+            : ["--no-mft", "--paths", repository.Path, "--no-local-commit-count", "--json"];
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunCommandCoreAsync(
+            CliParser.Parse(arguments), new GitWizardConfiguration(), stdout: stdout, stderr: stderr);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(4));
+            Assert.That(stdout.ToString(), Is.Empty);
+            Assert.That(stderr.ToString(), Does.Contain(failingTarget));
+            Assert.That(Directory.Exists(failingTarget), Is.True);
+        }
+    }
     [TestCase(false)]
     [TestCase(true)]
     public async Task CachedJson_PreservesGenerationMetadataWithoutRewriting(bool hasRun)

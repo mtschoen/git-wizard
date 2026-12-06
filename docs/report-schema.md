@@ -39,6 +39,14 @@ The report file has **no lockfile**. Writes are atomic at the file level - the C
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
 
+`Save`, `SaveAsync`, `SaveAtomic` and `SaveAtomicAsync` build the whole JSON tree before they open a
+file. Each top-level repository is serialized on its own under the same refresh gate its `Refresh`
+holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
+through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
+directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
+serialized against a parent report save. `Save` and `SaveAsync` let serializer and I/O failures reach
+the caller instead of logging them: a serializer failure leaves the previous file untouched.
+
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
 a freshly-cloned repo while a full rescan is also in flight), each one reads the report,
@@ -229,6 +237,7 @@ accepted for project-tracker compatibility.
 | `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable |
 | `2` | Command-line parsing or usage errors |
 | `3` | A full-inventory run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and `prune` also exit 3 then. The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `4` | The report could not be written (to `~/.GitWizard/report.json` or `--save-path`). An error diagnostic is written to stderr and no report is emitted on stdout |
 
 Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory

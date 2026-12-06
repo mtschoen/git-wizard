@@ -101,7 +101,7 @@ public class DiscoveryIndexLifetimeTests
             }
         };
         var coordinator = new RepositoryDiscoveryCoordinator(dependencies);
-        var searchRoot = fixture.Owner.Indices.Single().Root().Path;
+        var searchRoot = fixture.Owner.Indices.Single().RootEntry().Path;
         var configuration = new GitWizardConfiguration { SearchPaths = { searchRoot } };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
         var discoveryTask = Task.Run(() => coordinator.DiscoverAsync(request, null, CancellationToken.None));

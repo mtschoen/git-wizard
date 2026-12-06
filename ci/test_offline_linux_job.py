@@ -88,7 +88,7 @@ class OfflineLinuxJobTests(unittest.TestCase):
         job = linux_job_text()
         self.assertIn(
             "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
-            " && steps.changed-files.outputs.pin_only != 'true'"
+            " && steps.changed-files.outputs.skip_gates != 'true'"
             " && steps.verified.outputs.run_id == ''\n"
             "        continue-on-error: true",
             job,

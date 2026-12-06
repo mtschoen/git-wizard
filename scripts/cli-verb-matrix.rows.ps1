@@ -78,6 +78,7 @@ function Get-MatrixRows {
         @{ Name = 'report-save-path'; Arguments = @('--no-mft', '--filter', 'clean', '--save-path', '{out}\report.json'); Verify = (New-MatrixFileCheck '{out}\report.json') }
         @{ Name = 'report-save-path-consumer-alias'; Arguments = @('--no-mft', '--filter', 'clean', '-save-path', '{out}\report-alias.json'); Verify = (New-MatrixFileCheck '{out}\report-alias.json') }
         @{ Name = 'report-save-path-missing-directory'; Arguments = @('--no-mft', '--save-path', '{out}\no-such-directory\report.json'); ExitCode = 2; Contains = @('--save-path does not exist'); Probe = $true }
+        @{ Name = 'report-save-path-is-directory'; Arguments = @('--no-mft', '--paths', '{clean}', '--json', '--save-path', '{out}'); ExitCode = 4; Contains = @('Failed to save report'); Probe = $true }
         @{ Name = 'report-config-path'; Arguments = @('--no-mft', '--config-path', '{home}\config.json', '--filter', 'clean'); Contains = @('Repositories: 1') }
         @{ Name = 'report-config-path-missing'; Arguments = @('--no-mft', '--config-path', '{out}\no-such-config.json'); ExitCode = 2; Contains = @('configuration file does not exist'); Probe = $true }
         @{ Name = 'report-rebuild-report'; Arguments = @('--no-mft', '--rebuild-report', '--filter', 'clean'); Contains = @('Repositories: 1') }

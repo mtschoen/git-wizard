@@ -17,6 +17,16 @@ public sealed class StashInventoryInfo
     /// <summary>SHA of the stash commit (the working-tree commit <c>refs/stash</c> points at).</summary>
     public string Sha { get; set; } = string.Empty;
 
+    /// <summary>
+    /// True when the stash commit named by the stash reference, its index parent commit, or its
+    /// recorded untracked parent commit is missing from the object database. When the stash commit
+    /// itself is missing, the reference still supplies its SHA and the message is empty unless the
+    /// reflog entry at this index has the same target; when only a parent commit is missing, the
+    /// readable stash commit supplies its SHA and message. An unreadable stash is never reported
+    /// as merged.
+    /// </summary>
+    public bool IsUnreadable { get; set; }
+
     /// <summary>True when <see cref="MergedBy"/> is set.</summary>
     public bool IsMerged { get; set; }
 
@@ -30,6 +40,8 @@ public sealed class StashInventoryInfo
 /// </summary>
 public static class StashMergeDetector
 {
+    const string StashReferenceName = "refs/stash";
+
     /// <summary>
     /// List every stash in the repository, newest first, marking those whose changes are all on
     /// <paramref name="baseTip"/>. With no base every stash is reported unmerged.
@@ -39,9 +51,36 @@ public static class StashMergeDetector
         ArgumentNullException.ThrowIfNull(repository);
 
         var stashes = new List<StashInventoryInfo>();
+        var reflog = repository.Refs.Log(StashReferenceName).ToList();
         var index = 0;
         foreach (var stash in repository.Stashes)
         {
+            if (stash.WorkTree == null)
+            {
+                var sha = stash.Reference.TargetIdentifier;
+                var message = index < reflog.Count && reflog[index].To.Sha == sha ? reflog[index].Message : string.Empty;
+                stashes.Add(new StashInventoryInfo
+                {
+                    Index = index++,
+                    Message = message,
+                    Sha = sha,
+                    IsUnreadable = true
+                });
+                continue;
+            }
+
+            if (!HasReadableParents(repository, stash))
+            {
+                stashes.Add(new StashInventoryInfo
+                {
+                    Index = index++,
+                    Message = stash.Message,
+                    Sha = stash.WorkTree.Sha,
+                    IsUnreadable = true
+                });
+                continue;
+            }
+
             var mergedBy = baseTip == null ? null : Detect(repository, stash, baseTip);
             stashes.Add(new StashInventoryInfo
             {
@@ -92,6 +131,16 @@ public static class StashMergeDetector
         }
 
         return MergedBy.Content;
+    }
+
+    static bool HasReadableParents(Repository repository, Stash stash)
+    {
+        if (stash.Index is not { } indexParent || repository.Lookup<Commit>(indexParent.Id) == null)
+        {
+            return false;
+        }
+
+        return stash.Untracked is not { } untrackedParent || repository.Lookup<Commit>(untrackedParent.Id) != null;
     }
 
     static IEnumerable<string> BlobPaths(Tree tree)

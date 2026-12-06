@@ -305,7 +305,7 @@ git-wizard --sweep --print-minified
 git-wizard --sweep --paths /work/repo-a,/work/repo-b
 ```
 
-It emits stable JSON containing each repository path, dirty tracked files, local branches with commits absent from all local remote-tracking refs, and stash count. Without `--paths`, every sweep performs fresh discovery under the configured search paths and replaces `repositories.txt` on complete discovery; it does not reuse the cached repository list or a stale index snapshot. With `--paths`, only the supplied repositories are inspected. The sweep does not modify repositories or fetch, so remote-tracking freshness depends on the machine's last fetch. Ordinary reports retain their repository-list and snapshot cache behavior; sweep discovery remains fresh. See [the sweep schema](docs/report-schema.md#repository-sweep-output---sweep) and the local/SSH agent workflow in [skills-dev/sweeping-git-work](skills-dev/sweeping-git-work/SKILL.md).
+It emits stable JSON containing each repository path, dirty tracked files, local branches with commits absent from all local remote-tracking refs, and stash count. Without `--paths`, every sweep performs fresh discovery under the configured search paths and replaces `repositories.txt` on complete discovery; it does not reuse the cached repository list or a stale index snapshot. With `--paths`, only the supplied repositories are inspected. The sweep does not modify repositories or fetch, so remote-tracking freshness depends on the machine's last fetch. Ordinary reports retain their repository-list and snapshot cache behavior; sweep discovery remains fresh. See [the sweep schema](docs/report-schema.md#repository-sweep-output---sweep) and the agent workflow in [skills/using-git-wizard](skills/using-git-wizard/SKILL.md).
 
 ### Fleet-wide tag and branch inventory
 
@@ -360,7 +360,7 @@ See the [tag and branch inventory schemas](docs/report-schema.md#tag-inventory-o
 | **GitWizard/** | Core class library (cross-platform) |
 | **git-wizard/** | CLI tool |
 | **GitWizardUI/** | Avalonia desktop app (Windows, macOS, Linux); view models under `ViewModels/` |
-| **skills-dev/** | Agent skills developed alongside the CLI |
+| **skills/** | Agent skills published in this source repository, one directory per skill |
 
 ## License
 

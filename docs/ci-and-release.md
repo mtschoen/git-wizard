@@ -96,9 +96,9 @@ Run evidence is not tracked in the repository: coverage verdicts live in the inf
 
 Workflows live in `.gitea/workflows/`; YAML is the source of truth for jobs and
 steps. Preserve job names and required checks. `ci/checkout.py pin-only` is the
-single early-exit implementation for Linux and Windows. Only a successful diff
-containing exactly `.aislop/fork-commit` or `TEST-REPORT.md` skips expensive steps. Probe failures
-run the job in full. The same command writes `run_contracts`, which is `false` only
+single early-exit implementation for Linux and Windows. It sets `pin_only` only for a successful diff
+containing exactly `.aislop/fork-commit` or exactly `TEST-REPORT.md`. Either singleton or a
+docs-only pull request (below) sets `skip_gates`. The same command writes `run_contracts`, which is `false` only
 when the diff succeeded, is nonempty and touches none of the contract tests' inputs
 (`CONTRACT_INPUT_*` in `ci/checkout.py`: `ci/`, `scripts/`, `tools/`, `.gitea/workflows/`,
 `.preview/`, `.aislop/`, `docs/`, `AGENTS.md`, `.gitignore`, `TEST-REPORT.md`,
@@ -113,6 +113,33 @@ including pin/report-only pushes and main pushes that reuse a verified tree (bel
 the Windows backstop while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
+
+### Docs-only pull requests
+
+Owner decision of 2026-12-05
+([issue 1205 on MFTLib](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1205#issuecomment-203395)):
+on a pull request whose whole diff qualifies as docs-only, the test jobs skip their heavy steps.
+Measured cost: 13% of pull request runs were docs-only. `ci/checkout.py pin-only` writes `skip_gates`,
+which is `true` for a pin/report-only diff (the `pin_only` rule above) or a docs-only diff, and every
+heavy step in `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
+pass. `pin_only` stays a separate output because `publish-report` and `init-verify` read it.
+
+A diff is docs-only when the event is `pull_request`, the diff computed successfully and is nonempty, and
+every path (case-folded) matches `DOCS_ONLY_*` in `ci/checkout.py` without matching a contract input:
+
+| Candidate path | Why the skipped test-job steps do not need it |
+| --- | --- |
+| `README.md`, `PLAN.md`, `CLAUDE.md` (repository root) | No project, script or test opens the repository's own copy; `README.md` in test sources names fixture files inside temporary repositories |
+| `LICENSE.txt` (repository root) | No project packs it |
+| `.gitea/pull_request_template.md` | Template for the forge's PR form |
+| Markdown under `.agents/rules/` or `skills-dev/` | Agent rule and skill text; contract inputs such as `skills-dev/sample.csproj/README.md` are excluded |
+
+`AGENTS.md` and `docs/**` are test inputs. `TEST-REPORT.md`, `Screenshots/` and non-markdown
+paths under the prefixes above also do not qualify. Failed or empty diffs never qualify.
+The prose shortcut applies only to pull requests. It leaves pin/report-only exits and verified-tree
+reuse on main unchanged. A `TEST-REPORT.md`-only PR takes the singleton exit, but the report guard
+rejects it. The `aislop / quality-gate` job still runs on docs-only PRs: the aislop
+non-ASCII punctuation rule scans `.md` and `.txt` files, so a prose-only diff can still fail it.
 
 ### Verified-tree reuse on main pushes
 

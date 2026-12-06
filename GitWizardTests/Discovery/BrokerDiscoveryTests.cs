@@ -20,7 +20,7 @@ public class BrokerDiscoveryTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Success, Is.True);
-            Assert.That(paths, Is.EqualTo([Path.Combine(fixture.Owner.Indices.Single().Root().Path, "repo")]));
+            Assert.That(paths, Is.EqualTo([Path.Combine(fixture.Owner.Indices.Single().RootEntry().Path, "repo")]));
             Assert.That(result.Index, Is.SameAs(fixture.Owner.IndexSet));
         }
     }
@@ -244,7 +244,7 @@ public class BrokerDiscoveryTests
 
     static Task<MftDiscoveryResult> DiscoverAsync(IndexOwnerFixture fixture, ICollection<string> paths,
         Func<string, bool>? candidateExists = null) => GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-        new GitWizardConfiguration { IncludeTempDirectories = true }, paths, [fixture.Owner.Indices.Single().Root().Path], [], new IndexDiscoveryComposition(
+        new GitWizardConfiguration { IncludeTempDirectories = true }, paths, [fixture.Owner.Indices.Single().RootEntry().Path], [], new IndexDiscoveryComposition(
             _ => Task.FromResult(fixture.Owner), candidateExists ?? (_ => true)));
 
 }

@@ -209,7 +209,7 @@ public class MftIndexSessionTests
             Throws.TypeOf<IOException>());
 
         Assert.That(opened, Is.Not.Null);
-        Assert.Throws<ObjectDisposedException>(() => opened!.Root(),
+        Assert.Throws<ObjectDisposedException>(() => opened!.RootEntry(),
             "The root that opened before the failure must be disposed.");
     }
 
@@ -306,7 +306,7 @@ public class MftIndexSessionTests
             Assert.That(session.IndexSet.Search(new SearchQuery("HEAD", NameMatchMode.Exact)).Single().IsDirectory, Is.False);
             Assert.That(session.IndexSet.Search(new SearchQuery("ordinary.txt", NameMatchMode.Exact)), Has.Count.EqualTo(1));
             Assert.That(session.IndexSet.Search(new SearchQuery("repo", NameMatchMode.Exact)).Single().IsDirectory, Is.True);
-            Assert.That(session.Indices.Single().Root().RecordKey.ProducerKind, Is.EqualTo(ProducerKind.Mft));
+            Assert.That(session.Indices.Single().RootEntry().RecordKey.ProducerKind, Is.EqualTo(ProducerKind.Mft));
         }
     }
 

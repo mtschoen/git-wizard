@@ -69,7 +69,10 @@ public static partial class Program
                 }
 
                 report.Run = updateHandler.CaptureRun();
-                await SaveReportAsync(runConfiguration, report).ConfigureAwait(false);
+                if (!await TrySaveReportAsync(runConfiguration, report, stderr, cancellationToken).ConfigureAwait(false))
+                {
+                    return 4;
+                }
                 report.Run = updateHandler.CaptureRun();
 
                 return OutputReport(report, runConfiguration, stdout);
@@ -195,25 +198,45 @@ public static partial class Program
             mergeOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    static async Task SaveReportAsync(RunConfiguration runConfiguration, GitWizardReport report)
+    static async Task<bool> TrySaveReportAsync(
+        RunConfiguration runConfiguration,
+        GitWizardReport report,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
     {
-        if (report.DiscoveryInventory is { CanPublishFullInventory: false })
-        {
-            throw new InvalidOperationException("Incomplete discovery report cannot be saved.");
-        }
-
         // Always save a cache
-        await report.SaveAsync(GitWizardReport.GetCachedReportPath()).ConfigureAwait(false);
+        if (!await TrySaveReportFileAsync(report, GitWizardReport.GetCachedReportPath(), stderr, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return false;
+        }
 
         var savePath = runConfiguration.SavePath;
         if (savePath == null)
         {
-            return;
+            return true;
         }
 
         GitWizardLog.Log($"Saving report to {savePath}");
+        return await TrySaveReportFileAsync(report, savePath, stderr, cancellationToken).ConfigureAwait(false);
+    }
 
-        await report.SaveAsync(savePath).ConfigureAwait(false);
+    static async Task<bool> TrySaveReportFileAsync(
+        GitWizardReport report,
+        string path,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await report.SaveAsync(path, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            await stderr.WriteLineAsync($"Failed to save report to {path}: {exception.Message}").ConfigureAwait(false);
+            return false;
+        }
     }
 
     internal static string SerializeReport(RunConfiguration runConfiguration, GitWizardReport report)

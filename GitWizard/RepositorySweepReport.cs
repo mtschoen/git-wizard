@@ -24,25 +24,27 @@ public sealed class RepositorySweepReport
         var report = new RepositorySweepReport();
         foreach (var path in new SortedSet<string>(repositoryPaths, StringComparer.Ordinal))
         {
-            report.Repositories.Add(ScanRepository(path));
+            report.Repositories.Add(ScanRepository(path, static repositoryPath => new Repository(repositoryPath)));
         }
 
         return report;
     }
 
-    static RepositorySweepItem ScanRepository(string path)
+    internal static RepositorySweepItem ScanRepository(string path, Func<string, Repository> openRepository)
     {
         var item = new RepositorySweepItem { Path = path };
         try
         {
-            using var repository = new Repository(path);
+            using var repository = openRepository(path);
             item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository);
             item.UnpushedBranches = CollectUnpushedBranches(repository);
             item.StashCount = repository.Stashes.Count();
         }
         catch (Exception exception)
         {
-            item.Error = exception.Message;
+            item.Error = GitWizardRepository.IsOwnershipBlocked(exception)
+                ? GitWizardRepository.OwnershipBlockedError
+                : exception.Message;
         }
 
         return item;

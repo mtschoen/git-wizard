@@ -81,7 +81,7 @@ static class EnumerationDiscovery
                         $"{block.AccessDeniedSubtreeCount} subtree(s) under {expandedRoot} could not be entered.");
             }
 
-            return new RecursiveDiscovery(paths, failedSubtrees, errors) { ResolvedRoot = index.Root(cancellationToken).Path };
+            return new RecursiveDiscovery(paths, failedSubtrees, errors) { ResolvedRoot = index.RootEntry(cancellationToken).Path };
         }
     }
 

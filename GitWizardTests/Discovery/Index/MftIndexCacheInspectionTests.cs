@@ -125,7 +125,7 @@ public class MftIndexCacheInspectionTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(refused.Status.Failure?.Kind, Is.EqualTo(RootFailureKind.InUse));
-                Assert.That(owner.Root().IsDirectory, Is.True);
+                Assert.That(owner.RootEntry().IsDirectory, Is.True);
             }
         }
         Assert.That(await File.ReadAllBytesAsync(file.Path), Is.EqualTo(before));
@@ -189,8 +189,8 @@ public class MftIndexCacheInspectionTests
         {
             Assert.That(refused.Status.State, Is.EqualTo(RootState.Failed));
             Assert.That(refused.Status.Failure?.Kind, Is.EqualTo(RootFailureKind.InUse));
-            Assert.That(cli.Root().IsDirectory, Is.True);
-            Assert.That(index.Root().IsDirectory, Is.True);
+            Assert.That(cli.RootEntry().IsDirectory, Is.True);
+            Assert.That(index.RootEntry().IsDirectory, Is.True);
         }
         await ui.DisposeAsync();
         Assert.That(cli.Status.Block?.CacheLocation, Is.EqualTo(CacheLocation.PrivateFallback));

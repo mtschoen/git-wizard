@@ -95,4 +95,70 @@ public class StashMergeDetectorTests
         using var repository = new Repository(scenario.Path);
         Assert.That(StashMergeDetector.Inventory(repository, null).Single().IsMerged, Is.False);
     }
+
+    [Test]
+    public void StashWhoseObjectIsMissing_IsReportedUnreadableAndOthersAreStillInventoried()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Write("base.txt", "older edit");
+        scenario.Git("stash", "push", "-q", "-m", "older");
+        scenario.Write("base.txt", "newer edit");
+        scenario.Git("stash", "push", "-q", "-m", "newer");
+        var newerSha = scenario.Sha("stash@{0}");
+        scenario.RemoveLooseObject(newerSha);
+
+        var stashes = Inventory(scenario);
+
+        Assert.That(stashes, Has.Count.EqualTo(2));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(stashes[0].IsUnreadable, Is.True);
+            Assert.That(stashes[0].IsMerged, Is.False);
+            Assert.That(stashes[0].MergedBy, Is.Null);
+            Assert.That(stashes[0].Index, Is.Zero);
+            Assert.That(stashes[1].IsUnreadable, Is.False);
+            Assert.That(stashes[1].Message, Does.Contain("older"));
+        }
+    }
+
+    [TestCase("stash@{0}^2")]
+    [TestCase("stash@{0}^3")]
+    public void StashWhoseParentCommitIsMissing_IsReportedUnreadableAndHealthySiblingRemainsMerged(string missingParentRevision)
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.Commit("older.txt", "before", "seed older");
+        scenario.Write("older.txt", "after");
+        scenario.Git("stash", "push", "-q", "-m", "older");
+        scenario.Commit("older.txt", "after", "land older");
+
+        scenario.Commit("newer-tracked.txt", "before", "seed newer");
+        scenario.Write("newer-tracked.txt", "after");
+        scenario.Write("newer-untracked.txt", "untracked");
+        scenario.Git("stash", "push", "-q", "-u", "-m", "newer");
+        scenario.Commit("newer-tracked.txt", "after", "land newer tracked");
+        scenario.Commit("newer-untracked.txt", "untracked", "land newer untracked");
+
+        var newerSha = scenario.Sha("stash@{0}");
+        var olderSha = scenario.Sha("stash@{1}");
+        scenario.RemoveLooseObject(scenario.Sha(missingParentRevision));
+
+        var stashes = Inventory(scenario);
+
+        Assert.That(stashes, Has.Count.EqualTo(2));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(stashes[0].Index, Is.Zero);
+            Assert.That(stashes[0].Sha, Is.EqualTo(newerSha));
+            Assert.That(stashes[0].Message, Does.Contain("newer"));
+            Assert.That(stashes[0].IsUnreadable, Is.True);
+            Assert.That(stashes[0].IsMerged, Is.False);
+            Assert.That(stashes[0].MergedBy, Is.Null);
+            Assert.That(stashes[1].Index, Is.EqualTo(1));
+            Assert.That(stashes[1].Sha, Is.EqualTo(olderSha));
+            Assert.That(stashes[1].Message, Does.Contain("older"));
+            Assert.That(stashes[1].IsUnreadable, Is.False);
+            Assert.That(stashes[1].IsMerged, Is.True);
+            Assert.That(stashes[1].MergedBy, Is.EqualTo(MergedBy.Content));
+        }
+    }
 }

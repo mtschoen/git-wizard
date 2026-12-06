@@ -9,7 +9,7 @@ namespace GitWizardTests.Discovery;
 [TestFixture]
 public class RepositorySizeRootsTests
 {
-    static RootStatus Status(RootState state, ProducerKind? producer, bool capacityExhausted = false, int deniedSubtrees = 0)
+    static RootStatus Status(RootState state, ProducerKind? producer, bool capacityExhausted = false, uint deniedSubtrees = 0)
     {
         var block = SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 1, capacityExhausted, DateTime.UtcNow) with
         {

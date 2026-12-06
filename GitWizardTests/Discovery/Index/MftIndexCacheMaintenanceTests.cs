@@ -49,7 +49,7 @@ public class MftIndexCacheMaintenanceTests
             {
                 Assert.That(result.Inventory.Single().Availability, Is.EqualTo(CachedBlockAvailability.InUse));
                 Assert.That(owner.Status.State, Is.EqualTo(RootState.Ready));
-                Assert.That(owner.Root().IsDirectory, Is.True);
+                Assert.That(owner.RootEntry().IsDirectory, Is.True);
             }
         }
         var retry = MftIndexCacheMaintenance.Clear(files.Home);

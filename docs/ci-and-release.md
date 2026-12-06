@@ -114,6 +114,33 @@ the Windows backstop while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
 
+### Docs-only pull requests
+
+Owner decision of 2026-12-05
+([issue 1205 on MFTLib](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1205#issuecomment-203395)):
+on a pull request whose whole diff is prose, the heavy jobs report success without running their steps.
+Measured cost: 13% of pull request runs were docs-only. `ci/checkout.py pin-only` writes `skip_gates`,
+which is `true` for a pin/report-only diff (the `pin_only` rule above) or a docs-only diff, and every
+heavy step in `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
+pass. `pin_only` stays a separate output because `publish-report` and `init-verify` read it.
+
+A diff is docs-only when the event is `pull_request`, the diff computed successfully and is nonempty, and
+every path (case-folded) is on the fixed list `DOCS_ONLY_*` in `ci/checkout.py`:
+
+| Path | Why no build, test, lint or packaging step reads it |
+| --- | --- |
+| `README.md`, `PLAN.md`, `CLAUDE.md` (repository root) | No project, script or test opens the repository's own copy; `README.md` in test sources names fixture files inside temporary repositories |
+| `LICENSE.txt` (repository root) | No project packs it |
+| `.gitea/pull_request_template.md` | Forge template, read by no job |
+| `.agents/rules/*.md`, `skills-dev/**/*.md` | Agent rule and skill text, read by no job |
+
+Not on the list, so the full jobs run: `AGENTS.md` and `docs/**` (`AgentInstructionsTests` reads
+`AGENTS.md`, every docs page it links, and `docs/cli-options.md`; the contract tests read `docs/`),
+`TEST-REPORT.md`, `Screenshots/`, and every non-markdown path under the prefixes above. Pushes to
+`main`, merge-train pushes, scheduled and manual runs always run everything, as does any failed or
+empty changed-file computation. The `aislop / quality-gate` job is not skipped: the aislop
+non-ASCII punctuation rule scans `.md` and `.txt` files, so a prose-only diff can still fail it.
+
 ### Verified-tree reuse on main pushes
 
 A push to `main` does not repeat the gates on a tree that already passed them

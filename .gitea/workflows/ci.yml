@@ -39,7 +39,10 @@ jobs:
       # workflow-level paths/paths-ignore for this: on Gitea that leaves the
       # required check permanently pending for any PR that doesn't touch the
       # matched paths (gitea issue 36895).
-      - name: Determine changed files (pin-only PR early exit)
+      #
+      # A pull request whose whole diff is on ci/checkout.py's DOCS_ONLY list takes the
+      # same exit (docs/ci-and-release.md, Docs-only pull requests); pushes never do.
+      - name: Determine changed files (pin-only and docs-only PR early exit)
         id: changed-files
         shell: bash
         env:
@@ -54,7 +57,7 @@ jobs:
       # run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)
         id: verified
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
         continue-on-error: true
         env:
           VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
@@ -62,7 +65,7 @@ jobs:
 
       - name: Fetch pinned timing reporter
         id: timing_fetch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         continue-on-error: true
         shell: bash
         env:
@@ -91,38 +94,38 @@ jobs:
       # Native via CMake (POSIX path is real: platform_posix.cpp), managed via dotnet;
       # Directory.Build.targets consumes both from fixed paths.
       - name: Build MFTLib (native + managed)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh native
 
       - name: Restore (cross-platform projects)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh restore
 
       - name: Format check (dotnet format --verify-no-changes)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # Same tool as the on-save hook, in check mode: fails on any whitespace/
         # style drift from .editorconfig. MFTLib (outside this repo) fails to load
         # on Linux and is skipped; the git-wizard projects are still verified.
         run: bash ci/gates.sh format
 
       - name: Build (cross-platform projects)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) makes this the analyzer
         # gate: any CA*/IDE*/RCS* warning on a git-wizard project fails the build.
         run: bash ci/gates.sh build
 
       - name: Test
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh test
 
       - name: Preflight contract tests
-        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
+        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.skip_gates != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         run: bash ci/gates.sh contracts
         env:
           CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
 
       - name: Upload test results
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         # Gitea-native action: actions/upload-artifact@v3 uploads are not listed by the
         # artifacts REST API that reviews read.
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
@@ -132,13 +135,13 @@ jobs:
           if-no-files-found: warn
 
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml"
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         # Supplementary artifact only - the coverage GATE runs in "Post coverage status" /
         # "Coverage gate" above (which read the cobertura file directly).
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
@@ -152,7 +155,7 @@ jobs:
       # (2026-05-26) - the app's untestable Avalonia glue (Views/App/Program) now
       # sits in coverage scope. Ratchet up as ViewModel coverage grows (issue #36).
       - name: Coverage gate
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh coverage
 
       - name: Write test timings even if tests failed
@@ -200,7 +203,10 @@ jobs:
       # workflow-level paths/paths-ignore for this: on Gitea that leaves the
       # required check permanently pending for any PR that doesn't touch the
       # matched paths (gitea issue 36895).
-      - name: Determine changed files (pin-only PR early exit)
+      #
+      # A pull request whose whole diff is on ci/checkout.py's DOCS_ONLY list takes the
+      # same exit (docs/ci-and-release.md, Docs-only pull requests); pushes never do.
+      - name: Determine changed files (pin-only and docs-only PR early exit)
         id: changed-files
         shell: pwsh
         env:
@@ -215,7 +221,7 @@ jobs:
       # run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)
         id: verified
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
         continue-on-error: true
         shell: pwsh
         env:
@@ -229,36 +235,36 @@ jobs:
       # VS MSBuild is the only toolchain that can compile MFTLib's native C++ vcxproj
       # (file-wizard CI precedent on this runner).
       - name: Setup MSBuild
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
 
       - name: Preflight contract tests
-        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
+        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.skip_gates != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         shell: bash
         run: bash ci/gates.sh contracts
         env:
           CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
 
       - name: Build MFTLib (native + managed)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh native
 
       - name: Restore (full solution)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh restore
 
       - name: Build (full solution)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) gates analyzer warnings here.
         shell: bash
         run: bash ci/gates.sh build
 
       - name: Select runner-provisioned jb
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         # Selects the jb the runner provisions (fleet default, no repository
         # pin); installs nothing. GITHUB_PATH applies to later steps, so the
@@ -270,7 +276,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
 
       - name: JetBrains InspectCode (deep lint gate)
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         # Deep ReSharper inspection; the gate's bar is zero findings
         # (ci/windows-gates.ps1 inspect exits non-zero otherwise; ci/parse-jb-report.py
@@ -284,12 +290,12 @@ jobs:
         run: pwsh -NoProfile -File ci/windows-gates.ps1 inspect
 
       - name: Test
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh test
 
       - name: Upload test results
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: test-results-windows
@@ -297,14 +303,14 @@ jobs:
           if-no-files-found: warn
 
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" --context pr-crew/coverage-windows
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: coverage-cobertura-windows
@@ -312,7 +318,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Coverage gate
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh coverage
 
@@ -320,13 +326,13 @@ jobs:
       # from rotting unseen. It renders the real window through headless Avalonia and writes to
       # an untracked path so the tracked docs image (and the clean-tree check below) stay intact.
       - name: Generate headless screenshot
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         timeout-minutes: 10
         run: pwsh -NoProfile -NonInteractive -File scripts/update-screenshots.ps1 -OutputPath artifacts/GitWizardUI-ci.png -TimeoutSeconds 180
 
       - name: Upload screenshot
-        if: steps.changed-files.outputs.pin_only != 'true' && steps.verified.outputs.run_id == ''
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: GitWizardUI-screenshot
@@ -339,7 +345,7 @@ jobs:
       # a tracked fixture causes git status --porcelain to fail. Main pushes only;
       # full post-clean init restore/build verification runs in the init-verify job below.
       - name: Verify git clean -ffxd leaves a clean tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
         shell: pwsh
         run: python ci/checkout.py clean
 

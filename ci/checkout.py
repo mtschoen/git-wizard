@@ -1,4 +1,4 @@
-"""Shared pin/report-only detection and destructive CI checkout verification."""
+"""Shared pin/report-only and docs-only detection and destructive CI checkout verification."""
 
 import argparse
 import os
@@ -33,6 +33,14 @@ CONTRACT_INPUT_FILES = frozenset(
     }
 )
 CONTRACT_INPUT_NAMES = frozenset({"packages.lock.json", ".gitattributes"})
+# A pull request whose whole diff is prose that no build, test, lint or packaging step reads skips
+# the heavy steps (docs/ci-and-release.md, Docs-only pull requests). A fixed list, compared
+# against the case-folded path: root prose files, one template, and markdown under the prefixes
+# below. Docs pages, AGENTS.md and TEST-REPORT.md are read by AgentInstructionsTests and the
+# contract tests, so they are deliberately absent (test_checkout pins the two lists disjoint).
+DOCS_ONLY_FILES = frozenset({"readme.md", "plan.md", "claude.md", "license.txt"})
+DOCS_ONLY_EXACT = frozenset({".gitea/pull_request_template.md"})
+DOCS_ONLY_MARKDOWN_PREFIXES = (".agents/rules/", "skills-dev/")
 
 
 def git(*arguments):
@@ -60,6 +68,25 @@ def contracts_input(path):
         or path in CONTRACT_INPUT_FILES
         or name in CONTRACT_INPUT_NAMES
         or project_entry(path)
+    )
+
+
+def docs_only_path(path):
+    path = path.casefold()
+    return (
+        path in DOCS_ONLY_FILES
+        or path in DOCS_ONLY_EXACT
+        or (path.startswith(DOCS_ONLY_MARKDOWN_PREFIXES) and path.endswith(".md"))
+    )
+
+
+def docs_only(paths):
+    """True only for a pull request with a successfully computed, nonempty, all-prose diff."""
+    return (
+        os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        and paths is not None
+        and bool(paths)
+        and all(docs_only_path(path) for path in paths)
     )
 
 
@@ -126,7 +153,9 @@ def main():
         return clean_tree()
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         paths = changed_paths()
-        output.write(f"pin_only={str(only_early_exit(paths)).lower()}\n")
+        early_exit = only_early_exit(paths)
+        output.write(f"pin_only={str(early_exit).lower()}\n")
+        output.write(f"skip_gates={str(early_exit or docs_only(paths)).lower()}\n")
         output.write(f"run_contracts={str(run_contracts(paths)).lower()}\n")
     return 0
 

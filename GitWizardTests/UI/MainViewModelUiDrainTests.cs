@@ -123,6 +123,89 @@ public class MainViewModelUiDrainTests
     }
 
     [Test]
+    public async Task ProgressUpdates_OutOfOrderBeforeDrain_CompleteAndHide_Issue775()
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var vm = CreateViewModel(dispatcher, clock);
+        vm.Refresh.StartProgress("Scanning", 4);
+        dispatcher.RunAll();
+        vm.Refresh.UpdateProgress(4);
+        vm.Refresh.UpdateProgress(3);
+        Assert.That(clock.CreatedTimerCount, Is.EqualTo(1));
+        clock.Timer!.Fire();
+        dispatcher.RunAll();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(vm.Refresh.ProgressText, Is.EqualTo("Scanning 4 / 4"));
+            Assert.That(vm.Refresh.ProgressValue, Is.EqualTo(1));
+            Assert.That(vm.Refresh.IsProgressVisible, Is.False);
+        }
+    }
+
+    [Test]
+    public async Task ProgressUpdates_StaleCountAfterCompletedDrain_StaysHiddenUntilNextStart_Issue775()
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var vm = CreateViewModel(dispatcher, clock);
+        vm.Refresh.StartProgress("Scanning", 4);
+        dispatcher.RunAll();
+        vm.Refresh.UpdateProgress(4);
+        clock.Timer!.Fire();
+        dispatcher.RunAll();
+        var visibilityNotifications = 0;
+        vm.Refresh.PropertyChanged += (_, args) =>
+            visibilityNotifications += args.PropertyName == nameof(RefreshCoordinator.IsProgressVisible) ? 1 : 0;
+        vm.Refresh.UpdateProgress(3);
+        vm.Refresh.OnRepositoryCreated(Repo("C:/repos/alpha"));
+        clock.Timer.Fire();
+        dispatcher.RunAll();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(vm.Refresh.ProgressText, Is.EqualTo("Scanning 4 / 4"));
+            Assert.That(vm.Refresh.ProgressValue, Is.EqualTo(1));
+            Assert.That(vm.Refresh.IsProgressVisible, Is.False);
+            Assert.That(visibilityNotifications, Is.Zero);
+        }
+        vm.Refresh.StartProgress("Scanning", 4);
+        dispatcher.RunAll();
+        vm.Refresh.UpdateProgress(1);
+        clock.Timer.Fire();
+        dispatcher.RunAll();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(vm.Refresh.ProgressText, Is.EqualTo("Scanning 1 / 4"));
+            Assert.That(vm.Refresh.ProgressValue, Is.EqualTo(0.25));
+            Assert.That(vm.Refresh.IsProgressVisible, Is.True);
+        }
+    }
+
+    [Test]
+    public async Task StartProgress_WhileDiscoveryDrainIsQueued_PreservesCompletedRefresh_Issue775()
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var vm = CreateViewModel(dispatcher, clock);
+        vm.Refresh.StartProgress("Getting GitWizardRepository Paths", 1);
+        dispatcher.RunAll();
+        vm.Refresh.UpdateProgress(1);
+        clock.Timer!.Fire();
+        vm.Refresh.StartProgress("Scanning repositories", 4);
+        vm.Refresh.UpdateProgress(2);
+        vm.Refresh.UpdateProgress(4);
+        vm.Refresh.UpdateProgress(3);
+        dispatcher.RunAll();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(clock.CreatedTimerCount, Is.EqualTo(1));
+            Assert.That(vm.Refresh.ProgressText, Is.EqualTo("Scanning repositories 4 / 4"));
+            Assert.That(vm.Refresh.ProgressValue, Is.EqualTo(1));
+            Assert.That(vm.Refresh.IsProgressVisible, Is.False);
+        }
+    }
+
+    [Test]
     public async Task Dispose_StopsThePendingWindow_AndALateDrainDoesNothing()
     {
         var dispatcher = new RecordingUiDispatcher();

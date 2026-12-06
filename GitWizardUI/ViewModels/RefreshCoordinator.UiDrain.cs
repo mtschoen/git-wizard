@@ -26,8 +26,8 @@ public sealed partial class RefreshCoordinator
     // Plain int fields instead of int? so the UI drain (RefreshCoordinator.UiDrain.cs) can never
     // observe a torn read across the HasValue/Value pair of a two-field Nullable<int> struct
     // written from a worker thread while read from the UI thread. _progressActive replaces the
-    // former HasValue sentinel; volatile gives both the field write in StartProgress/UpdateProgress
-    // and the field read on the UI drain the memory-visibility guarantee a plain field lacks.
+    // former HasValue sentinel; Volatile/Interlocked operations give StartProgress, UpdateProgress
+    // and ApplyProgress explicit cross-thread visibility and monotonic ordering per session.
     volatile bool _progressActive;
     int _progressTotal;
     int _progressCount;
@@ -72,23 +72,34 @@ public sealed partial class RefreshCoordinator
 
     public void StartProgress(string description, int total)
     {
-        _progressCount = 0;
+        _progressActive = false;
+        Interlocked.Exchange(ref _progressCount, 0);
         _progressDescription = description;
-        _progressTotal = total;
+        Volatile.Write(ref _progressTotal, total);
         _progressActive = true;
         _ui.Post(() =>
         {
             IsScanning = false;
-            IsProgressVisible = true;
-            ProgressValue = 0;
-            ProgressText = $"{description} 0 / {total}";
+            ApplyProgress();
         });
     }
 
     public void UpdateProgress(int count)
     {
-        _progressCount = count;
-        ScheduleUIDrain();
+        while (true)
+        {
+            var current = Volatile.Read(ref _progressCount);
+            if (count <= current)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _progressCount, count, current) == current)
+            {
+                ScheduleUIDrain();
+                return;
+            }
+        }
     }
 
     public void OnSubmoduleCreated(GitWizardRepository parent, GitWizardRepository submodule)
@@ -340,19 +351,22 @@ public sealed partial class RefreshCoordinator
 
     void ApplyProgress()
     {
-        if (!_progressActive || _progressTotal <= 0)
+        if (!_progressActive)
         {
             return;
         }
 
-        ProgressValue = (double)_progressCount / _progressTotal;
-        ProgressText = $"{_progressDescription} {_progressCount} / {_progressTotal}";
-        IsProgressVisible = true;
-
-        if (_progressTotal == _progressCount)
+        var total = Volatile.Read(ref _progressTotal);
+        if (total <= 0)
         {
             IsProgressVisible = false;
+            return;
         }
+
+        var count = Volatile.Read(ref _progressCount);
+        ProgressValue = (double)count / total;
+        ProgressText = $"{_progressDescription} {count} / {total}";
+        IsProgressVisible = count < total;
     }
 
     enum RepositoryUICommandType

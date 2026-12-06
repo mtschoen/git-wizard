@@ -8,6 +8,7 @@ sealed class UpdateHandler : IUpdateHandler
     readonly HashSet<string> _createdPaths = new(StringComparer.Ordinal);
     readonly List<string> _warnings = [];
     int _progressTotal;
+    int? _lastProgressCount;
     string? _progressDescription;
     int _created;
     int _refreshed;
@@ -92,6 +93,7 @@ sealed class UpdateHandler : IUpdateHandler
         {
             _progressDescription = description;
             _progressTotal = total;
+            _lastProgressCount = null;
             PrintProgress(0, total);
         }
     }
@@ -100,6 +102,12 @@ sealed class UpdateHandler : IUpdateHandler
     {
         lock (_progressLock)
         {
+            if (_lastProgressCount is { } lastCount && count <= lastCount)
+            {
+                return;
+            }
+
+            _lastProgressCount = count;
             PrintProgress(count, _progressTotal);
         }
     }

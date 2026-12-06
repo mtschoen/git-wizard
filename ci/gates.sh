@@ -71,6 +71,7 @@ case "${1:?gate required}" in
             --gate-line 90 --summary --skip-post
         ;;
     aislop) bash ci/aislop-gate.sh ;;
-    contracts) "$python_command" -m unittest discover -s ci -p 'test_*.py' -v ;;
+    # CONTRACT_SCOPE=platform runs this platform's pull-request share (ci/contract_platforms.py); local preflight forces all and unset runs every test.
+    contracts) "$python_command" ci/run_contracts.py --scope "${CONTRACT_SCOPE:-all}" ;;
     *) echo "Unknown gate: $1" >&2; exit 2 ;;
 esac

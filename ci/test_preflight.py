@@ -195,13 +195,15 @@ class PreflightTests(unittest.TestCase):
 
                 executed = []
 
-                def execute(command, stamp=stamp, executed=executed, **_arguments):
+                def execute(command, stamp=stamp, executed=executed, **arguments):
                     self.assertFalse(stamp.exists())
                     self.assertEqual(BASH, command[0])
+                    self.assertEqual("all", arguments["env"]["CONTRACT_SCOPE"])
                     executed.append(command[-1])
                     return subprocess.CompletedProcess(command, 0)
 
                 with (
+                    patch.dict(os.environ, {"CONTRACT_SCOPE": "platform"}),
                     patch.object(preflight.platform, "system", return_value=host),
                     patch.object(preflight, "git", side_effect=inspect_git),
                     patch.object(preflight.subprocess, "run", side_effect=execute),
@@ -210,7 +212,7 @@ class PreflightTests(unittest.TestCase):
                     self.assertIn("coverage", executed)
                     self.assertEqual(set(preflight.GATES) - skipped, set(executed))
                     self.assertIn(head, stamp.read_text())
-                    self.assertEqual(0, preflight.run(["--only", "format"]))
+                    self.assertEqual(0, preflight.run(["--only", "contracts"]))
                     self.assertFalse(stamp.exists())
 
     def test_results_directory_is_reused_across_targeted_runs(self):

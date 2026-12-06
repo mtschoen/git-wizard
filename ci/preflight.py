@@ -100,7 +100,9 @@ def run(arguments):
         state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         state = state / "git-wizard/test-results"
     results = Path(os.environ.get("CI_RESULTS_DIRECTORY") or state / uuid.uuid4().hex)
-    environment = dict(os.environ, CI_RESULTS_DIRECTORY=str(results))
+    environment = dict(
+        os.environ, CI_RESULTS_DIRECTORY=str(results), CONTRACT_SCOPE="all"
+    )
     print(f"Protocol 1; platform {host}; results: {results}", flush=True)
     print(
         "SKIP remote effects: status posting, artifact upload, provisioning, release/preview/screenshot jobs.",

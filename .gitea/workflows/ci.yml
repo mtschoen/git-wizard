@@ -104,6 +104,8 @@ jobs:
       - name: Preflight contract tests
         if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         run: bash ci/gates.sh contracts
+        env:
+          CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
 
       - name: Upload test results
         if: always() && steps.changed-files.outputs.pin_only != 'true'
@@ -207,6 +209,8 @@ jobs:
         if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         shell: bash
         run: bash ci/gates.sh contracts
+        env:
+          CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
 
       - name: Build MFTLib (native + managed)
         if: steps.changed-files.outputs.pin_only != 'true'

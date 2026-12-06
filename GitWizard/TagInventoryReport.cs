@@ -52,12 +52,14 @@ public sealed class TagInventoryReport
         };
 
         var remoteCache = new ConcurrentDictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
-        var effectiveFetcher = remoteTagFetcher ?? (url => FetchRemoteTagsAsync(url, cancellationToken));
+        var effectiveFetcher = remoteTagFetcher ?? (url => FetchRemoteTagsAsync(url, cancellationToken: cancellationToken));
 
         var sortedPaths = new SortedSet<string>(repositoryPaths, StringComparer.Ordinal);
         foreach (var path in sortedPaths)
         {
-            var item = await ScanRepositoryAsync(path, matchPattern, effectiveFetcher, remoteCache).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = await ScanRepositoryAsync(path, matchPattern, effectiveFetcher, remoteCache, cancellationToken)
+                .ConfigureAwait(false);
             if (item != null)
             {
                 report.Repositories.Add(item);
@@ -71,10 +73,10 @@ public sealed class TagInventoryReport
         string path,
         string matchPattern,
         Func<string, Task<IReadOnlySet<string>>> remoteTagFetcher,
-        ConcurrentDictionary<string, IReadOnlySet<string>> remoteCache)
+        ConcurrentDictionary<string, IReadOnlySet<string>> remoteCache,
+        CancellationToken cancellationToken)
     {
         var item = new RepositoryTagItem { Path = path };
-        string? pendingRemoteUrl = null;
 
         try
         {
@@ -84,68 +86,88 @@ public sealed class TagInventoryReport
             }
 
             using var repository = new Repository(path);
-
             var matchingTags = repository.Tags.Where(tag => IsTagMatch(tag.FriendlyName, matchPattern)).ToList();
-
             if (matchingTags.Count == 0)
             {
                 return null;
             }
 
-            var remotes = repository.Network.Remotes.ToList();
-            var remoteTagMap = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+            var remoteTagMap = await CollectRemoteTagsAsync(
+                repository.Network.Remotes, remoteTagFetcher, remoteCache, item, cancellationToken).ConfigureAwait(false);
+            item.Tags = BuildTagItems(matchingTags, remoteTagMap);
+            return item;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            item.Error = exception.Message;
+            return item;
+        }
+    }
 
-            foreach (var remote in remotes)
+    static async Task<Dictionary<string, IReadOnlySet<string>>> CollectRemoteTagsAsync(
+        RemoteCollection remotes,
+        Func<string, Task<IReadOnlySet<string>>> remoteTagFetcher,
+        ConcurrentDictionary<string, IReadOnlySet<string>> remoteCache,
+        RepositoryTagItem item,
+        CancellationToken cancellationToken)
+    {
+        var remoteTagMap = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        foreach (var remote in remotes)
+        {
+            if (string.IsNullOrEmpty(remote.Url))
             {
-                if (string.IsNullOrEmpty(remote.Url))
+                continue;
+            }
+
+            if (!remoteCache.TryGetValue(remote.Url, out var remoteTags))
+            {
+                try
                 {
+                    remoteTags = await remoteTagFetcher(remote.Url).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    item.Error ??= RemoteUrlDisplay.InMessage(
+                        exception.Message, remote.Url, RemoteUrlDisplay.WithoutUserInfo(remote.Url));
                     continue;
                 }
 
-                if (!remoteCache.TryGetValue(remote.Url, out var remoteTags))
-                {
-                    pendingRemoteUrl = remote.Url;
-                    remoteTags = await remoteTagFetcher(pendingRemoteUrl).ConfigureAwait(false);
-                    pendingRemoteUrl = null;
-                    remoteCache[remote.Url] = remoteTags;
-                }
-
-                remoteTagMap[remote.Name] = remoteTags;
+                remoteCache[remote.Url] = remoteTags;
             }
 
-            foreach (var tag in matchingTags)
-            {
-                var commitSha = tag.PeeledTarget?.Sha ?? tag.Target.Sha;
-                var remotesWithTag = new List<string>();
-
-                foreach (var (remoteName, remoteTags) in remoteTagMap)
-                {
-                    if (remoteTags.Contains(tag.FriendlyName))
-                    {
-                        remotesWithTag.Add(remoteName);
-                    }
-                }
-
-                item.Tags.Add(new TagInfo
-                {
-                    Name = tag.FriendlyName,
-                    CommitSha = commitSha,
-                    ExistsOnRemote = remotesWithTag.Count > 0,
-                    Remotes = remotesWithTag
-                });
-            }
-
-            item.Tags = [.. item.Tags.OrderBy(t => t.Name, StringComparer.Ordinal)];
-            return item;
+            remoteTagMap[remote.Name] = remoteTags;
         }
-        catch (Exception exception)
+
+        return remoteTagMap;
+    }
+
+    static List<TagInfo> BuildTagItems(
+        List<Tag> matchingTags,
+        Dictionary<string, IReadOnlySet<string>> remoteTagMap)
+    {
+        var tags = new List<TagInfo>(matchingTags.Count);
+        foreach (var tag in matchingTags)
         {
-            item.Error = pendingRemoteUrl is null
-                ? exception.Message
-                : RemoteUrlDisplay.InMessage(exception.Message, pendingRemoteUrl,
-                    RemoteUrlDisplay.WithoutUserInfo(pendingRemoteUrl));
-            return item;
+            var commitSha = tag.PeeledTarget?.Sha ?? tag.Target.Sha;
+            var remotesWithTag = new List<string>();
+            foreach (var (remoteName, remoteTags) in remoteTagMap)
+            {
+                if (remoteTags.Contains(tag.FriendlyName))
+                {
+                    remotesWithTag.Add(remoteName);
+                }
+            }
+
+            tags.Add(new TagInfo
+            {
+                Name = tag.FriendlyName,
+                CommitSha = commitSha,
+                ExistsOnRemote = remotesWithTag.Count > 0,
+                Remotes = remotesWithTag
+            });
         }
+
+        return [.. tags.OrderBy(tag => tag.Name, StringComparer.Ordinal)];
     }
 
     internal static bool IsTagMatch(string tagName, string pattern)
@@ -166,66 +188,92 @@ public sealed class TagInventoryReport
 
     static readonly char[] LineSeparators = ['\r', '\n'];
 
-    internal static async Task<IReadOnlySet<string>> FetchRemoteTagsAsync(string remoteUrl, CancellationToken cancellationToken = default)
+    internal static async Task<IReadOnlySet<string>> FetchRemoteTagsAsync(
+        string remoteUrl,
+        Func<ProcessStartInfo, CancellationToken, Task<(string Output, int ExitCode)>>? runGit = null,
+        Func<CancellationToken, Task>? waitForTimeout = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        var displayUrl = RemoteUrlDisplay.WithoutUserInfo(remoteUrl);
+        string output;
+        int exitCode;
+
         try
         {
-            var processStartInfo = new ProcessStartInfo
-            {
-                FileName = "git",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            GitCli.ClearRepositoryEnvironment(processStartInfo);
-            processStartInfo.ArgumentList.Add("ls-remote");
-            processStartInfo.ArgumentList.Add("--tags");
-            processStartInfo.ArgumentList.Add(remoteUrl);
-
-            using var process = Process.Start(processStartInfo);
-            if (process == null)
-            {
-                return new HashSet<string>(StringComparer.Ordinal);
-            }
-
-            await using var registration = cancellationToken.Register(static state =>
-            {
-                if (state is Process proc)
-                {
-                    TryKillProcess(proc, "cancellation");
-                }
-            }, process);
-
-            var readOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var readErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            var waitForExitTask = process.WaitForExitAsync(cancellationToken);
-
-            var timeoutTask = Task.Delay(10000, cancellationToken);
-            var completedTask = await Task.WhenAny(waitForExitTask, timeoutTask).ConfigureAwait(false);
+            using var lookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var completionTask = (runGit ?? RunLsRemoteAsync)(CreateLsRemoteStartInfo(remoteUrl), lookupCancellation.Token);
+            var timeoutTask = waitForTimeout?.Invoke(delayCancellation.Token)
+                ?? Task.Delay(TimeSpan.FromSeconds(10), delayCancellation.Token);
+            var completedTask = await Task.WhenAny(completionTask, timeoutTask).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (completedTask == timeoutTask)
             {
-                TryKillProcess(process, "timeout");
-                GitWizardLog.Log($"git ls-remote timed out for {RemoteUrlDisplay.WithoutUserInfo(remoteUrl)}",
-                    GitWizardLog.LogType.Warning);
-                return new HashSet<string>(StringComparer.Ordinal);
+                await lookupCancellation.CancelAsync().ConfigureAwait(false);
+                var timeoutMessage = $"git ls-remote timed out for {displayUrl}";
+                GitWizardLog.Log(timeoutMessage, GitWizardLog.LogType.Warning);
+                throw new TimeoutException(timeoutMessage);
             }
 
-            var output = await readOutputTask.ConfigureAwait(false);
-            await readErrorTask.ConfigureAwait(false);
-            return process.ExitCode != 0 ? new HashSet<string>(StringComparer.Ordinal) : ParseLsRemoteOutput(output);
+            await delayCancellation.CancelAsync().ConfigureAwait(false);
+            (output, exitCode) = await completionTask.ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not TimeoutException
+            && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
-            var displayUrl = RemoteUrlDisplay.WithoutUserInfo(remoteUrl);
             var message = RemoteUrlDisplay.InMessage(exception.Message, remoteUrl, displayUrl);
-            GitWizardLog.Log($"Failed to fetch remote tags for {displayUrl}: {message}", GitWizardLog.LogType.Error);
-            return new HashSet<string>(StringComparer.Ordinal);
+            var errorMessage = $"Failed to fetch remote tags for {displayUrl}: {message}";
+            GitWizardLog.Log(errorMessage, GitWizardLog.LogType.Error);
+            throw new InvalidOperationException(errorMessage, exception);
         }
+
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"git ls-remote failed with exit code {exitCode} for {displayUrl}");
+        }
+
+        return ParseLsRemoteOutput(output);
     }
 
-    static void TryKillProcess(Process process, string reason)
+    static async Task<(string Output, int ExitCode)> RunLsRemoteAsync(
+        ProcessStartInfo startInfo, CancellationToken cancellationToken)
+    {
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("git process did not start.");
+        await using var registration = cancellationToken.Register(static state =>
+        {
+            if (state is Process runningProcess)
+            {
+                TryKillProcess(runningProcess);
+            }
+        }, process);
+
+        var readOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var readErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await Task.WhenAll(process.WaitForExitAsync(cancellationToken), readOutputTask, readErrorTask).ConfigureAwait(false);
+        return (await readOutputTask.ConfigureAwait(false), process.ExitCode);
+    }
+
+    static ProcessStartInfo CreateLsRemoteStartInfo(string remoteUrl)
+    {
+        var processStartInfo = new ProcessStartInfo
+        {
+            FileName = "git",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        GitCli.ClearRepositoryEnvironment(processStartInfo);
+        processStartInfo.ArgumentList.Add("ls-remote");
+        processStartInfo.ArgumentList.Add("--tags");
+        processStartInfo.ArgumentList.Add(remoteUrl);
+        return processStartInfo;
+    }
+
+    static void TryKillProcess(Process process)
     {
         try
         {
@@ -236,11 +284,11 @@ public sealed class TagInventoryReport
         }
         catch (InvalidOperationException ex)
         {
-            GitWizardLog.Log($"Process already exited on {reason}: {ex.Message}", GitWizardLog.LogType.Verbose);
+            GitWizardLog.Log($"git ls-remote already exited during cleanup: {ex.Message}", GitWizardLog.LogType.Verbose);
         }
         catch (Exception ex)
         {
-            GitWizardLog.Log($"Failed to kill process on {reason}: {ex.Message}", GitWizardLog.LogType.Verbose);
+            GitWizardLog.Log($"Failed to kill git ls-remote during cleanup: {ex.Message}", GitWizardLog.LogType.Verbose);
         }
     }
 

@@ -311,9 +311,9 @@ The automation-focused sweep is a separate contract from the cached report above
 | `Tags` | `TagInfo[]` | Matching tags in this repository |
 | `Name` | `string` | Tag name |
 | `CommitSha` | `string` | Target commit SHA |
-| `ExistsOnRemote` | `bool` | Whether the tag exists on any configured remote |
-| `Remotes` | `string[]` | Remote names that still hold this tag |
-| `Error` | `string` | Optional repository error if repository could not be inspected |
+| `ExistsOnRemote` | `bool` | `true` when at least one successfully queried remote holds this tag. When `Error` is absent, `false` confirms absence only at configured, nonempty fetch URLs. Push-only remotes are not queried. When `Error` is set, `false` means no confirmed hit rather than proof of absence |
+| `Remotes` | `string[]` | Successfully queried remote names that still hold this tag |
+| `Error` | `string` | Optional sanitized error if the repository could not be inspected or a remote tag lookup failed (records the first failure; omitted when null) |
 
 ## Prune output (`prune`)
 

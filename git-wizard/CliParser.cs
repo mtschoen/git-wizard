@@ -176,7 +176,7 @@ static partial class CliParser
         var noRefreshOption = app.Option("--no-refresh", "Do not refresh the report based on the latest state; just print out the cached report", CommandOptionType.NoValue);
         var rebuildRepoListOption = app.Option("--rebuild-repo-list", "Rebuild the list of repositories (instead of using cache)", CommandOptionType.NoValue);
         var rebuildAllOption = app.Option("--rebuild-all", "Rebuild the report and list of repositories (instead of using cache)", CommandOptionType.NoValue);
-        var setupDefenderOption = app.Option("--setup-defender", "Add Windows Defender exclusions for git/dotnet processes and search paths (triggers UAC prompt)", CommandOptionType.NoValue);
+        var setupDefenderOption = app.Option("--setup-defender", "Add Windows Defender process exclusions for dotnet, git, git-lfs, git-wizard and GitWizardUI (triggers UAC prompt)", CommandOptionType.NoValue);
         var scanOnlyOption = app.Option("--scan-only", "Print discovered repository paths (one per line) and exit without refreshing", CommandOptionType.NoValue);
         var noMftOption = app.Option("--no-mft", "Use uncached directory-walk indexes (WalkOnly), without MFT scanning, elevation, or NTFS journal watch", CommandOptionType.NoValue);
         var noLocalCommitCountOption = app.Option("--no-local-commit-count", "Skip the expensive per-branch local-commit-count iteration in each repository refresh", CommandOptionType.NoValue);

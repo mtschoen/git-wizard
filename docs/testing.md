@@ -109,7 +109,7 @@ exception's `ToString()` (stack included), the polled expression text, the poll 
 elapsed duration - do not read a passing stress run as proof that any specific historical failure
 reproduced; it only demonstrates that this revised scenario is not itself racy.
 
-Tests supply owned temporary cache directories. `GitWizardTests/JournalIsolationInitializer.cs`
+Tests supply owned temporary cache directories. `GitWizardTests/TestSupport/JournalIsolationInitializer.cs`
 activates journal isolation; `GlobalTestSetup` independently redirects `GITWIZARD_HOME`.
 For cache and journal contracts, read MFTLib's [test isolation](../external/MFTLib/docs/test-isolation.md).
 
@@ -171,7 +171,7 @@ Expected: no output and successful exit.
 Central test scaffolding lives in `GitWizardTests/TestSupport/` (`TempDirectory`, `LocalFilesSandbox`,
 `RecordingUpdateHandler`, `QueuedUiDispatcher`, `ThreadedUiDispatcher`, `TestViewModels`,
 `ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`);
-detailed doubles and fixtures are inventoried in [testing reference](testing.md).
+the main doubles and fixtures are inventoried below.
 
 - `TempDirectory`: Owned temporary directory fixture providing disposable isolated filesystem trees and directory cleanup (`Path.GetTempPath()` is restricted to this fixture).
 - `LocalFilesSandbox`: Disposable test sandbox for `GITWIZARD_HOME` redirects, restoring prior environment state and clearing static caches on disposal.
@@ -282,7 +282,7 @@ The workflow runs on `windows-latest`, captures the screenshot via the same fixt
 
 The build recipe is `ci/gates.sh` and `ci/windows-gates.ps1`; the reference paths and
 pre-build guards are in `Directory.Build.targets`. NUnit setup is in
-`GitWizardTests/GlobalTestSetup.cs` and `GitWizardTests/coverlet.runsettings`.
+`GitWizardTests/TestSupport/GlobalTestSetup.cs` and `GitWizardTests/coverlet.runsettings`.
 Stress workers and iterations are in `GitWizardTests/UI/LiveWatchControllerTests.cs`.
 Screenshot isolation and capture are in `scripts/update-screenshots.ps1` and
 `GitWizardUI.Screenshot/Program.cs`. CI upload names and conditions are in

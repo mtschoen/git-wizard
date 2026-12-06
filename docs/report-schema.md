@@ -59,6 +59,7 @@ merge of disjoint updates must serialize their writes externally.
 | `SearchPaths` | `string[]` | Configured search paths |
 | `IgnoredPaths` | `string[]` | Configured ignored paths |
 | `IncludeTempDirectories` | `bool` | Whether this report's scan included temp directories. Absent when unset (the default: excluded). |
+| `SkipHiddenDirectories` | `bool` | Whether discovery is configured to skip directories starting with `.`. Absent when unset (the default: included). Explicit `--paths` bypass discovery. |
 | `Repositories` | `object` | Map of repo path to repository object |
 | `DeletedPaths` | `string[]` | Repo paths removed from the cache during the last refresh (no longer on disk). Usually empty/absent. |
 | `NonRepositoryPaths` | `string[]` | Existing candidates confirmed not to be Git repositories and pruned from `Repositories` during the last refresh. |
@@ -182,8 +183,12 @@ Counts describe the full generation before display filtering. Cached reports ret
 their generation metadata; older files can lack `run`. An ordinary CLI display of an
 older cached file supplies zero counts and an empty warning array without rewriting
 the file. Targeted merge preserves prior generation metadata. Automation inventory
-schemas do not gain this field. A failed discovery prints diagnostic-only JSON with
-`run` and no `Repositories`, exits 3, and leaves published files untouched.
+schemas do not gain this field.
+
+On exit 3, the ordinary report command emits no repository report and leaves published files untouched.
+In text mode, informational output can precede the `Run:` counts line, followed by one line per warning.
+With `--json`, stdout contains only an object with a `run` field; with `--silent`, there is no output.
+On the same discovery failure, inventory verbs also exit 3, but write diagnostics to stderr and leave stdout empty.
 
 ## Human report output
 
@@ -221,11 +226,11 @@ accepted for project-tracker compatibility.
 | Code | Meaning |
 |------|---------|
 | `0` | All repos clean, pushed, and not behind their remote |
-| `1` | At least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`). Human display of stale or merged-only reasons does not alter exit status |
+| `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable |
 | `2` | Command-line parsing or usage errors |
-| `3` | A report-producing run's discovery cannot publish a full inventory (partial or unusable outcome). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `3` | A full-inventory run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and `prune` also exit 3 then. The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
 
-Exit 3 is distinct from exit 1 on purpose: exit 1 still means "a valid, complete report was
+Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
 it clears the repository list and publishes an empty report.
@@ -353,6 +358,8 @@ Each confirmed drop prints `Dropped stash@{n} (<sha>); restore with: git -C '<re
 
 ## Branch inventory output (`branches`)
 
+The inventory commands (`--sweep`, `tags`, `branches`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
+
 `git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>` / `--not <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
 
 Upstream tracking is resolved only when the branch's configured remote exactly
@@ -375,7 +382,6 @@ tracking branch reference is absent locally, upstream divergence counts are zero
         {
           "Name": "feature/unpushed",
           "IsMerged": false,
-          "MergedBy": null,
           "AheadOfBase": 2,
           "BehindBase": 0,
           "HasUpstream": false,
@@ -390,8 +396,7 @@ tracking branch reference is absent locally, upstream divergence counts are zero
           "Index": 0,
           "Message": "On main: wip",
           "Sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-          "IsMerged": false,
-          "MergedBy": null
+          "IsMerged": false
         }
       ]
     }
@@ -402,7 +407,7 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | Field | Type | Description |
 |-------|------|-------------|
 | `SchemaVersion` | `string` | Contract version, currently `"1.1"` |
-| `BaseBranch` | `string` | Base branch specified on CLI (null if using default branch per repository) |
+| `BaseBranch` | `string` | Base branch specified on CLI (absent if using default branch per repository) |
 | `Repositories` | `RepositoryBranchItem[]` | Repositories holding local branches |
 | `Path` | `string` | Absolute path to repository |
 | `DefaultBranch` | `string` | The repository's default branch name |

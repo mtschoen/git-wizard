@@ -42,10 +42,11 @@ public static class GitWizardLog
     public static bool VerboseMode { get; set; }
 
     /// <summary>
-    /// Suppress console and file output of ordinary log messages and console dispatch of
-    /// exception context. A typed sink still receives warning and error messages and exception
-    /// context so report collection survives silence. Exception body callbacks and exception
-    /// file records remain enabled.
+    /// Suppress console and file output of ordinary log messages and plain-sink exception
+    /// context, stack traces, and inner-exception chains. The plain sink still receives the
+    /// top-level exception message, a typed sink still receives warning and error messages and
+    /// full exception callbacks so report collection survives silence, and exception file
+    /// records remain enabled.
     /// </summary>
     public static bool SilentMode { get; set; }
 
@@ -148,8 +149,9 @@ public static class GitWizardLog
     /// Console callbacks retain separate message, stack, and inner-exception label outputs.
     /// </summary>
     /// <remarks>
-    /// Silent mode suppresses console dispatch of the context callback for this method; a
-    /// typed sink still receives it.
+    /// Silent mode limits the plain console sink to the top-level exception message (omitting
+    /// context, stack trace, and inner-exception callbacks); a typed sink still receives the
+    /// full sequence.
     /// The bounded best-effort file queue may drop whole records; this method does not flush it.
     /// </remarks>
     /// <param name="exception">The exception to log.</param>
@@ -184,6 +186,12 @@ public static class GitWizardLog
 
     static void LogExceptionToConsole(Exception exception)
     {
+        if (SilentMode && TypedLogMethod == null)
+        {
+            LogMethod(exception.Message);
+            return;
+        }
+
         while (true)
         {
             DispatchConsole(exception.Message, LogType.Error);

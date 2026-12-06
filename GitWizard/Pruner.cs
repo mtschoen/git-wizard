@@ -54,9 +54,17 @@ public static partial class Pruner
         }
     }
 
-    static PruneRepositoryError PruneError(string path, Exception exception)
+    internal static PruneRepositoryError PruneError(string path, Exception exception)
     {
-        GitWizardLog.LogException(exception, $"Exception pruning {path}");
+        if (GitWizardRepository.IsOwnershipBlocked(exception))
+        {
+            GitWizardLog.Log($"{GitWizardRepository.OwnershipBlockedError}: {path}", GitWizardLog.LogType.Warning);
+        }
+        else
+        {
+            GitWizardLog.LogException(exception, $"Exception pruning {path}");
+        }
+
         return new PruneRepositoryError { Repository = path, Error = exception.Message };
     }
 

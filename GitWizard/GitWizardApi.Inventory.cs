@@ -128,68 +128,87 @@ public static partial class GitWizardApi
             allClones.Add(clonePath);
 
             using var repository = new Repository(repositoryPath);
-
-            // 1. Enumerate worktrees
-            try
+            CollectWorktrees(repository, repositoryPath, allClones);
+            if (!repository.Info.IsBare)
             {
-                foreach (var worktree in repository.Worktrees)
-                {
-                    try
-                    {
-                        if (worktree == null)
-                        {
-                            continue;
-                        }
-
-                        using var worktreeRepository = worktree.WorktreeRepository;
-                        var worktreePath = worktreeRepository?.Info?.WorkingDirectory;
-
-                        if (!string.IsNullOrEmpty(worktreePath))
-                        {
-                            CollectCloneAndDescendants(worktreePath, allClones);
-                        }
-                    }
-                    catch (Exception exception)
-                    {
-                        GitWizardLog.LogException(exception, $"Exception reading worktree for {repositoryPath}");
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                GitWizardLog.LogException(exception, $"Exception enumerating worktrees for {repositoryPath}");
-            }
-
-            // 2. Enumerate submodules
-            try
-            {
-                var workingDirectory = repository.Info.WorkingDirectory ?? repositoryPath;
-                foreach (var submodule in repository.Submodules)
-                {
-                    try
-                    {
-                        if (submodule == null || submodule.WorkDirCommitId == null)
-                        {
-                            continue;
-                        }
-
-                        var submodulePath = Path.Combine(workingDirectory, submodule.Path);
-                        CollectCloneAndDescendants(submodulePath, allClones);
-                    }
-                    catch (Exception exception)
-                    {
-                        GitWizardLog.LogException(exception, $"Exception reading submodule for {repositoryPath}");
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                GitWizardLog.LogException(exception, $"Exception enumerating submodules for {repositoryPath}");
+                CollectSubmodules(repository, repositoryPath, allClones);
             }
         }
         catch (Exception exception)
         {
-            GitWizardLog.LogException(exception, $"Exception opening repository at {repositoryPath}");
+            LogRepositoryOpenException(repositoryPath, exception);
         }
+    }
+
+    static void CollectWorktrees(Repository repository, string repositoryPath, HashSet<string> allClones)
+    {
+        try
+        {
+            foreach (var worktree in repository.Worktrees)
+            {
+                try
+                {
+                    if (worktree == null)
+                    {
+                        continue;
+                    }
+
+                    using var worktreeRepository = worktree.WorktreeRepository;
+                    var worktreePath = worktreeRepository?.Info?.WorkingDirectory;
+                    if (!string.IsNullOrEmpty(worktreePath))
+                    {
+                        CollectCloneAndDescendants(worktreePath, allClones);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    GitWizardLog.LogException(exception, $"Exception reading worktree for {repositoryPath}");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            GitWizardLog.LogException(exception, $"Exception enumerating worktrees for {repositoryPath}");
+        }
+    }
+
+    static void CollectSubmodules(Repository repository, string repositoryPath, HashSet<string> allClones)
+    {
+        try
+        {
+            var workingDirectory = repository.Info.WorkingDirectory ?? repositoryPath;
+            foreach (var submodule in repository.Submodules)
+            {
+                try
+                {
+                    if (submodule == null || submodule.WorkDirCommitId == null)
+                    {
+                        continue;
+                    }
+
+                    var submodulePath = Path.Combine(workingDirectory, submodule.Path);
+                    CollectCloneAndDescendants(submodulePath, allClones);
+                }
+                catch (Exception exception)
+                {
+                    GitWizardLog.LogException(exception, $"Exception reading submodule for {repositoryPath}");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            GitWizardLog.LogException(exception, $"Exception enumerating submodules for {repositoryPath}");
+        }
+    }
+
+    internal static void LogRepositoryOpenException(string repositoryPath, Exception exception)
+    {
+        if (GitWizardRepository.IsOwnershipBlocked(exception))
+        {
+            GitWizardLog.Log($"{GitWizardRepository.OwnershipBlockedError}: {repositoryPath}", GitWizardLog.LogType.Warning);
+            return;
+        }
+
+        GitWizardLog.LogException(exception, $"Exception opening repository at {repositoryPath}");
     }
 }

@@ -10,10 +10,16 @@ public class InventoryWalkTests
 {
     TempDirectory? _tempDirectory;
     string? _tempRoot;
+    bool _originalSilentMode;
+    Action<string?> _originalLogMethod = Console.WriteLine;
+    Action<string?, GitWizardLog.LogType>? _originalTypedLogMethod;
 
     [SetUp]
     public void SetUp()
     {
+        _originalSilentMode = GitWizardLog.SilentMode;
+        _originalLogMethod = GitWizardLog.LogMethod;
+        _originalTypedLogMethod = GitWizardLog.TypedLogMethod;
         _tempDirectory = new TempDirectory("gw-inventory-");
         _tempRoot = _tempDirectory.Path;
         TestUtilities.ResetStaticCaches();
@@ -22,6 +28,9 @@ public class InventoryWalkTests
     [TearDown]
     public void TearDown()
     {
+        GitWizardLog.SilentMode = _originalSilentMode;
+        GitWizardLog.LogMethod = _originalLogMethod;
+        GitWizardLog.TypedLogMethod = _originalTypedLogMethod;
         _tempDirectory?.Dispose();
     }
 
@@ -101,13 +110,27 @@ public class InventoryWalkTests
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         var plainDir = Path.Combine(_tempRoot!, "plain-folder");
         Directory.CreateDirectory(plainDir);
+        var unsupportedRepoPath = Path.Combine(_tempRoot!, "reftable-repo");
+        Directory.CreateDirectory(unsupportedRepoPath);
+        Repository.Init(unsupportedRepoPath);
+        File.AppendAllText(
+            Path.Combine(unsupportedRepoPath, ".git", "config"),
+            "\n[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefstorage = reftable\n");
         var nonexistent = Path.Combine(_tempRoot!, "does-not-exist");
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([plainDir, repo.Path, nonexistent]);
+        var outputs = new List<string?>();
+        GitWizardLog.SilentMode = false;
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.LogMethod = outputs.Add;
+
+        var expanded = GitWizardApi.ExpandAllClonePaths([plainDir, unsupportedRepoPath, repo.Path, nonexistent]);
 
         var normalizedRepo = GitWizardApi.ResolveOnDiskPath(repo.Path);
-        Assert.That(expanded, Has.Count.EqualTo(1));
-        Assert.That(expanded[0], Is.EqualTo(normalizedRepo));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(expanded, Is.EqualTo([normalizedRepo]));
+            Assert.That(outputs, Has.Some.Contains($"Exception opening repository at {unsupportedRepoPath}"));
+        }
     }
 
     [Test]
@@ -198,5 +221,60 @@ public class InventoryWalkTests
         var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path]);
 
         Assert.That(expanded, Is.EqualTo([GitWizardApi.ResolveOnDiskPath(repo.Path)]));
+    }
+
+    [Test]
+    public void ExpandAllClonePaths_BareRepositoryWithLinkedWorktree_KeepsBothWithoutSubmoduleException()
+    {
+        using var source = TempRepoFixture.CreateWithInitialCommit();
+        TempRepoFixture.RunGit(source.Path, "branch", "linked-branch");
+        var bareRepoPath = Path.Combine(_tempRoot!, "bare-parent.git");
+        var worktreePath = Path.Combine(_tempRoot!, "bare-linked-worktree");
+        TempRepoFixture.RunGit(_tempRoot!, "clone", "--bare", source.Path, bareRepoPath);
+        TempRepoFixture.RunGit(bareRepoPath, "worktree", "add", worktreePath, "linked-branch");
+
+        var outputs = new List<string?>();
+        GitWizardLog.SilentMode = false;
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.LogMethod = outputs.Add;
+
+        var expanded = GitWizardApi.ExpandAllClonePaths([bareRepoPath]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(expanded, Does.Contain(GitWizardApi.ResolveOnDiskPath(bareRepoPath)));
+            Assert.That(expanded, Does.Contain(GitWizardApi.ResolveOnDiskPath(worktreePath)));
+            Assert.That(outputs, Is.Empty);
+        }
+    }
+
+    [Test]
+    public void LogRepositoryOpenException_OwnershipBlocked_LogsSingleLineWarningWithoutStackTrace()
+    {
+        var repositoryPath = Path.Combine(_tempRoot!, "unowned-repo");
+        Exception thrown;
+        try
+        {
+            throw new LibGit2SharpException($"repository path '{repositoryPath}' is not owned by current user");
+        }
+        catch (LibGit2SharpException exception)
+        {
+            thrown = exception;
+        }
+
+        var outputs = new List<string?>();
+        GitWizardLog.SilentMode = false;
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.LogMethod = outputs.Add;
+
+        GitWizardApi.LogRepositoryOpenException(repositoryPath, thrown);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outputs, Has.Count.EqualTo(1));
+            Assert.That(outputs[0], Does.Contain($"Warning: {GitWizardRepository.OwnershipBlockedError}: {repositoryPath}"));
+            Assert.That(outputs[0], Does.Not.Contain("Exception follows:"));
+            Assert.That(outputs[0], Does.Not.Contain(nameof(LogRepositoryOpenException_OwnershipBlocked_LogsSingleLineWarningWithoutStackTrace)));
+        }
     }
 }

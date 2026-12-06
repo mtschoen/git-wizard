@@ -400,20 +400,28 @@ public class GitWizardLogTests
         GitWizardLog.LogException(exception, context);
 
         var expected = new List<string?>();
-        if (context != null && !silent)
+        if (silent)
         {
-            Assert.That(outputs[0], Does.Contain($"Error: {context} Exception follows:"));
-            expected.Add(outputs[0]);
+            expected.Add(exception.Message);
         }
-        for (var current = exception; current != null; current = current.InnerException)
+        else
         {
-            if (current != exception)
+            if (context != null)
             {
-                expected.Add("Inner exception:");
+                Assert.That(outputs[0], Does.Contain($"Error: {context} Exception follows:"));
+                expected.Add(outputs[0]);
             }
 
-            expected.Add(current.Message);
-            expected.Add(current.StackTrace);
+            for (var current = exception; current != null; current = current.InnerException)
+            {
+                if (current != exception)
+                {
+                    expected.Add("Inner exception:");
+                }
+
+                expected.Add(current.Message);
+                expected.Add(current.StackTrace);
+            }
         }
         Assert.That(outputs, Is.EqualTo(expected));
         GitWizardLog.LogMethod = _ => { };

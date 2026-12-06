@@ -1,5 +1,6 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
+using LibGit2Sharp;
 
 namespace GitWizardTests;
 
@@ -8,8 +9,29 @@ namespace GitWizardTests;
 /// throwaway repositories. Stash dropping through archive refs is in <see cref="PrunerStashTests"/>.
 /// </summary>
 [TestFixture]
+[NonParallelizable]
 public class PrunerTests
 {
+    bool _originalSilentMode;
+    Action<string?> _originalLogMethod = Console.WriteLine;
+    Action<string?, GitWizardLog.LogType>? _originalTypedLogMethod;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _originalSilentMode = GitWizardLog.SilentMode;
+        _originalLogMethod = GitWizardLog.LogMethod;
+        _originalTypedLogMethod = GitWizardLog.TypedLogMethod;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        GitWizardLog.SilentMode = _originalSilentMode;
+        GitWizardLog.LogMethod = _originalLogMethod;
+        GitWizardLog.TypedLogMethod = _originalTypedLogMethod;
+    }
+
     static GitScenarioRepo CreateWithSquashMergedBranch(string branch)
     {
         var scenario = GitScenarioRepo.Create();
@@ -210,6 +232,65 @@ public class PrunerTests
             Assert.That(report.Candidates, Is.Empty);
             Assert.That(report.Errors.Single().Error, Is.EqualTo("Base branch 'does-not-exist' was not found."));
             Assert.That(scenario.HasBranch("feature"), Is.True);
+        }
+    }
+
+    [Test]
+    public void PruneError_OwnershipBlocked_LogsSingleWarningWithoutStackTraceAndPreservesError()
+    {
+        using var directory = new TempDirectory("gw-prune-unowned-");
+        var repositoryPath = directory.Path;
+        Exception thrown;
+        try
+        {
+            throw new LibGit2SharpException($"repository path '{repositoryPath}' is not owned by current user");
+        }
+        catch (LibGit2SharpException exception)
+        {
+            thrown = exception;
+        }
+
+        var outputs = new List<string?>();
+        GitWizardLog.SilentMode = false;
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.LogMethod = outputs.Add;
+
+        var error = Pruner.PruneError(repositoryPath, thrown);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(error.Repository, Is.EqualTo(repositoryPath));
+            Assert.That(error.Error, Is.EqualTo(thrown.Message));
+            Assert.That(outputs, Has.Count.EqualTo(1));
+            Assert.That(outputs[0], Does.Contain($"Warning: {GitWizardRepository.OwnershipBlockedError}: {repositoryPath}"));
+            Assert.That(outputs[0], Does.Not.Contain("Exception follows:"));
+            Assert.That(outputs[0], Does.Not.Contain(nameof(PruneError_OwnershipBlocked_LogsSingleWarningWithoutStackTraceAndPreservesError)));
+        }
+    }
+
+    [Test]
+    public void Run_UnopenableNonOwnershipRepository_PreservesErrorAndLogsFailure()
+    {
+        using var directory = new TempDirectory("gw-prune-unopenable-");
+        Repository.Init(directory.Path);
+        File.AppendAllText(
+            Path.Combine(directory.Path, ".git", "config"),
+            "\n[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefstorage = reftable\n");
+
+        var outputs = new List<string?>();
+        GitWizardLog.SilentMode = true;
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.LogMethod = outputs.Add;
+
+        var report = Pruner.Run([directory.Path], new PruneOptions(), TextWriter.Null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(report.Candidates, Is.Empty);
+            Assert.That(report.Errors, Has.Count.EqualTo(1));
+            Assert.That(report.Errors[0].Repository, Is.EqualTo(directory.Path));
+            Assert.That(report.Errors[0].Error, Does.Contain("extensions.refstorage"));
+            Assert.That(outputs, Is.Not.Empty);
         }
     }
 }

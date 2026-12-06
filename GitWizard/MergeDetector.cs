@@ -94,9 +94,10 @@ public static class MergeDetector
     }
 
     // Exact entries settle the answer from the trees. For a divergent path, the hunk fallback
-    // requires regular files with matching modes and no applicable merge attribute sources.
+    // requires linear history to the merge base and regular files with default text merging.
     static bool IsContentMerged(Repository repository, Commit branchTip, Commit baseTip, Commit mergeBase)
     {
+        var usedHunkMatch = false;
         foreach (var path in ChangedPaths(repository, mergeBase.Tree, branchTip.Tree))
         {
             var branchEntry = branchTip.Tree[path];
@@ -119,10 +120,20 @@ public static class MergeDetector
             {
                 return false;
             }
+
+            usedHunkMatch = true;
         }
 
-        return true;
+        return !usedHunkMatch || !HasMergeSince(repository, branchTip, mergeBase);
     }
+
+    // A single-parent chain to the common ancestor cannot have another best merge base.
+    static bool HasMergeSince(Repository repository, Commit tip, Commit mergeBase) =>
+        repository.Commits.QueryBy(new CommitFilter
+        {
+            IncludeReachableFrom = tip,
+            ExcludeReachableFrom = mergeBase
+        }).Any(commit => commit.Parents.Skip(1).Any());
 
     /// <summary>
     /// True when every path in <paramref name="paths"/> has the same mode and object SHA (or is

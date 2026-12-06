@@ -437,7 +437,8 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 
 The branch `content` tier accepts exact entries regardless of mode or attributes. For
 different entries it checks hunks in-process only for regular files of the same
-mode, and only when it can rule out non-default merge behavior. It conservatively
-skips the hunk check when a scoped `.gitattributes` or repository `info/attributes`
-exists, an external attribute source may select a merge driver, or the sources
-cannot be checked. This can leave some text merges to the patch-id or squash tiers.
+mode, with no merge commits in the branch history after the chosen merge base.
+It skips the hunk check when configuration contains conditional includes, when a
+scoped `.gitattributes` or repository `info/attributes` exists, or when external
+attribute sources may select a merge driver or cannot be checked. This can leave
+some text merges to the patch-id or squash tiers.

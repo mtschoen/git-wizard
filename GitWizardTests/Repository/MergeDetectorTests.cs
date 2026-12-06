@@ -351,8 +351,10 @@ public class MergeDetectorTests
     [TestCase(Mode.NonExecutableFile, "base", false, null, TestName = "BaseTreeWithUnsetMergeAttribute_IsNotContentMerged")]
     [TestCase(Mode.NonExecutableFile, "index", false, null, TestName = "IndexWithUnsetMergeAttribute_IsNotContentMerged")]
     [TestCase(Mode.NonExecutableFile, "info", false, null, TestName = "InfoWithUnsetMergeAttribute_IsNotContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "includeIf", false, null, TestName = "ConditionalConfigWithUnsetMergeAttribute_IsNotContentMerged")]
     [TestCase(Mode.SymbolicLink, null, true, MergedBy.Content, TestName = "IdenticalSymlinkTargets_AreContentMerged")]
     [TestCase(Mode.NonExecutableFile, "base", true, MergedBy.Content, TestName = "IdenticalFilesWithUnsetMergeAttribute_AreContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "includeIf", true, MergedBy.Content, TestName = "IdenticalFilesWithConditionalConfig_AreContentMerged")]
     public void ContentCheck_RespectsNonTextEntries(Mode mode, string? attributeSource, bool exact, string? expected)
     {
         using var directory = new TempDirectory("gw-merge-mode-");
@@ -373,6 +375,15 @@ public class MergeDetectorTests
             Directory.CreateDirectory(infoPath);
             File.WriteAllText(Path.Combine(infoPath, "attributes"), unsetMerge);
         }
+        else if (attributeSource == "includeIf")
+        {
+            var attributesPath = Path.Combine(repository.Info.Path, "custom-attributes");
+            File.WriteAllText(attributesPath, unsetMerge);
+            File.WriteAllText(Path.Combine(repository.Info.Path, "included-config"),
+                $"[core]\n\tattributesFile = \"{attributesPath.Replace('\\', '/')}\"\n");
+            repository.Config.Set("remote.origin.url", "file:///scratch-git-wizard/fixture");
+            repository.Config.Set("includeIf.hasconfig:remote.*.url:file:///scratch-git-wizard/**.path", "included-config");
+        }
 
         var common = CreateMergeFixtureCommit(repository, mode, "one\ntwo\nthree\nfour\nfive\n", "common");
         var featureContent = "ONE\ntwo\nthree\nfour\nfive\n";
@@ -384,8 +395,30 @@ public class MergeDetectorTests
         Assert.That(MergeDetector.DetectCheap(repository, feature, main), Is.EqualTo(expected));
     }
 
+    [TestCase(false, null, TestName = "CrossingMergesWithDivergentEntries_AreNotContentMerged")]
+    [TestCase(true, MergedBy.Content, TestName = "CrossingMergesWithIdenticalEntries_AreContentMerged")]
+    public void ContentCheck_CrossingMerges(bool exact, string? expected)
+    {
+        using var directory = new TempDirectory("gw-merge-crossing-");
+        Repository.Init(directory.Path);
+        using var repository = new Repository(directory.Path);
+        const string original = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+        const string distant = "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n";
+        const string sharedEdit = "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+        const string bothEdits = "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n";
+        const Mode mode = Mode.NonExecutableFile;
+        var common = CreateMergeFixtureCommit(repository, mode, original, "common");
+        var left = CreateMergeFixtureCommit(repository, mode, original, "left", common);
+        var right = CreateMergeFixtureCommit(repository, mode, distant, "right", common);
+        var feature = CreateMergeFixtureCommit(repository, mode, sharedEdit, "feature", left, otherParent: right);
+        var main = CreateMergeFixtureCommit(repository, mode, exact ? sharedEdit : bothEdits, "main",
+            right, otherParent: left);
+
+        Assert.That(MergeDetector.DetectCheap(repository, feature, main), Is.EqualTo(expected));
+    }
+
     static Commit CreateMergeFixtureCommit(Repository repository, Mode mode, string content, string message,
-        Commit? parent = null, string? attributes = null)
+        Commit? parent = null, string? attributes = null, Commit? otherParent = null)
     {
         var tree = new TreeDefinition().Add("shared.txt", CreateBlob(content), mode);
         if (attributes != null)
@@ -394,8 +427,14 @@ public class MergeDetectorTests
         }
 
         var signature = new Signature("Test", "test@example.com", DateTimeOffset.UnixEpoch);
+        Commit[] parents = parent == null ? [] : [parent];
+        if (otherParent != null)
+        {
+            parents = [.. parents, otherParent];
+        }
+
         return repository.ObjectDatabase.CreateCommit(signature, signature, message,
-            repository.ObjectDatabase.CreateTree(tree), parent is null ? [] : [parent], prettifyMessage: false);
+            repository.ObjectDatabase.CreateTree(tree), parents, prettifyMessage: false);
 
         Blob CreateBlob(string text)
         {

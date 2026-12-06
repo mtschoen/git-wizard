@@ -82,8 +82,11 @@ static class BlobMergeCheck
 
     static bool HasExternalAttributeSources(Repository repository)
     {
+        // Parsed includeIf keys are visible even when libgit2 cannot evaluate their conditions.
         if (repository.Config.Get<string>("core.attributesfile") != null
             || repository.Config.Get<string>("merge.default") != null
+            || repository.Config.Any(entry => entry.Key.StartsWith("includeif.", StringComparison.Ordinal)
+                && entry.Key.EndsWith(".path", StringComparison.Ordinal))
             || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GIT_ATTR_SOURCE"))
             || OverridesConfiguration("GIT_CONFIG_GLOBAL") || OverridesConfiguration("GIT_CONFIG_SYSTEM"))
         {

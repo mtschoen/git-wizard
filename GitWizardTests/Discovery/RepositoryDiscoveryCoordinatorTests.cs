@@ -8,9 +8,9 @@ namespace GitWizardTests.Discovery;
 [TestFixture]
 public class RepositoryDiscoveryCoordinatorTests
 {
-    [TestCase(true, 0)]
-    [TestCase(false, 1)]
-    public void IncompleteWalkStatusCannotPublishEmptyInventory(bool exhausted, int deniedSubtrees)
+    [TestCase(true, 0u)]
+    [TestCase(false, 1u)]
+    public void IncompleteWalkStatusCannotPublishEmptyInventory(bool exhausted, uint deniedSubtrees)
     {
         using var files = new PackedIndexFixture();
         var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Ordinary, false, false, []);

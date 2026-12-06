@@ -4,13 +4,9 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 /// <summary>
-/// Regression coverage for hazard 8 in docs/refresh-concurrency-review.md: the discovery loop in
-/// <see cref="GitWizardReport.GetRepositoryPathsAsync(System.Collections.Generic.ICollection{System.String},GitWizard.IUpdateHandler,bool,bool,GitWizard.GitWizardReportOptions,System.Threading.CancellationToken)"/>
-/// incremented a shared counter with a plain
-/// <c>++count</c> inside <see cref="Parallel.ForEach{TSource}(System.Collections.Generic.IEnumerable{TSource},System.Action{TSource})"/>,
-/// so concurrent workers could lose updates and the progress bar could undercount and never reach
-/// the search-path total. <see cref="RepeatAttribute"/> rather than a timing assertion makes the
-/// race observable without relying on wall-clock behavior.
+/// Discovery progress must reach the search-path total: every recursive root crawled reports its
+/// completed count, so the progress bar ends at 100 percent and hides. <see cref="RepeatAttribute"/>
+/// rather than a timing assertion keeps the check free of wall-clock behavior.
 /// </summary>
 [NonParallelizable]
 public class GitWizardReportDiscoveryProgressTests
@@ -49,7 +45,7 @@ public class GitWizardReportDiscoveryProgressTests
         var discoveredPaths = new SortedSet<string>();
 
         // noMft: true skips MFT discovery (which would pop UAC on Windows), so this always runs
-        // the parallel per-search-path fallback loop that hazard 8 lives in.
+        // the recursive-root crawl that reports discovery progress.
         await report.GetRepositoryPathsAsync(discoveredPaths, handler, noMft: true);
 
         Assert.That(handler.ProgressCounts.Max(), Is.EqualTo(_searchPaths.Count));

@@ -5,7 +5,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 /// <summary>
-/// Covers docs/refresh-concurrency-review.md hazard 3 (Phase 1: per-repository refresh gate):
+/// Covers the per-repository refresh gate (docs/architecture.md "Refresh concurrency"):
 /// two overlapping <see cref="GitWizardRepository.Refresh"/> calls on the SAME repository object
 /// (e.g. a Live-watch refresh racing a batch refresh) must serialize rather than interleave their
 /// field writes.

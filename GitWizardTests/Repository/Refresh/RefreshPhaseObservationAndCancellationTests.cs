@@ -6,9 +6,9 @@ using LibGit2Sharp;
 namespace GitWizardTests;
 
 /// <summary>
-/// Covers docs/refresh-concurrency-review.md hazard 7 (running Refresh inline on the
-/// Parallel.ForEach worker without blocking Task.Run + Wait to eliminate thread-pool starvation)
-/// and phase 2 cooperative cancellation between refresh phases.
+/// Covers inline refresh on the Parallel.ForEach worker (no blocking Task.Run + Wait, so no thread-pool
+/// starvation) and cooperative cancellation between refresh phases (docs/architecture.md
+/// "Refresh concurrency").
 /// </summary>
 [NonParallelizable]
 public class RefreshPhaseObservationAndCancellationTests

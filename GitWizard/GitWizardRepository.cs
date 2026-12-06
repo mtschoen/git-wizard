@@ -130,19 +130,18 @@ public partial class GitWizardRepository
 
     /// <summary>
     /// Test-only seam invoked at each phase boundary inside <see cref="Refresh"/> with the
-    /// zero-based index of the phase about to run, in execution order. Later phases of
-    /// docs/refresh-concurrency-review.md (cancellation between phases, interleaving assertions)
-    /// reuse this hook, so it stays minimal: one integer, no payload.
+    /// zero-based index of the phase about to run, in execution order. The cancellation and
+    /// interleaving tests reuse this hook, so it stays minimal: one integer, no payload.
     /// </summary>
     internal Action<int>? PhaseObserverForTesting { get; set; }
 
     /// <summary>
     /// Serializes overlapping <see cref="Refresh"/> calls on THIS repository object so no two
-    /// threads write its fields at once (docs/refresh-concurrency-review.md hazard 3 - e.g. a
+    /// threads write its fields at once (docs/architecture.md "Refresh concurrency" - e.g. a
     /// Live-watch refresh racing a batch refresh on the same object). A field rather than a
     /// property, so <c>System.Text.Json</c> never sees it as part of the serialization surface.
-    /// Deliberately a plain lock object rather than the <c>SemaphoreSlim</c> sketched in the
-    /// review doc: <c>SemaphoreSlim</c> is <see cref="IDisposable"/>, and <see
+    /// Deliberately a plain lock object rather than a <c>SemaphoreSlim</c>:
+    /// <c>SemaphoreSlim</c> is <see cref="IDisposable"/>, and <see
     /// cref="GitWizardRepository"/> is constructed at every discovery and refresh call site
     /// without ever being disposed, so making the type disposable would turn every one of those
     /// call sites into an undisposed-object analyzer finding for no behavioral gain. A dedicated
@@ -182,7 +181,7 @@ public partial class GitWizardRepository
         lock (_refreshGate)
         {
             // The owning thread is the only writer of RefreshTimeSeconds: callers read it back
-            // instead of timing the call themselves (docs/refresh-concurrency-review.md phase 3).
+            // instead of timing the call themselves (docs/architecture.md "Refresh concurrency").
             var startTimestamp = RefreshClock.GetTimestamp();
             try
             {

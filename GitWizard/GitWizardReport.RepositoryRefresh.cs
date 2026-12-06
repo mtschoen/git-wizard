@@ -57,7 +57,7 @@ public partial class GitWizardReport
     // Gets or creates the GitWizardRepository for path, runs its Refresh inline under a
     // CancellationTokenSource with RefreshTimeout, and records the elapsed time. One iteration
     // of the Refresh Parallel.ForEach body. Runs inline without Task.Run to prevent thread-pool
-    // starvation under large reports (docs/refresh-concurrency-review.md hazard 7).
+    // starvation under large reports (docs/architecture.md "Refresh concurrency").
     void RefreshSingleRepository(string path, RepositoryRefreshContext context)
     {
         if (context.ProbeCache.ShouldSkip(path, out var lastWriteTimeUtc))

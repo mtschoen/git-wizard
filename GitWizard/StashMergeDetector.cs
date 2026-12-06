@@ -18,9 +18,12 @@ public sealed class StashInventoryInfo
     public string Sha { get; set; } = string.Empty;
 
     /// <summary>
-    /// True when the stash commit named by the stash reference is missing from the object
-    /// database. The reference still supplies its SHA; the message is empty unless the reflog
-    /// entry at this index has the same target. An unreadable stash is never reported as merged.
+    /// True when the stash commit named by the stash reference, its index parent commit, or its
+    /// recorded untracked parent commit is missing from the object database. When the stash commit
+    /// itself is missing, the reference still supplies its SHA and the message is empty unless the
+    /// reflog entry at this index has the same target; when only a parent commit is missing, the
+    /// readable stash commit supplies its SHA and message. An unreadable stash is never reported
+    /// as merged.
     /// </summary>
     public bool IsUnreadable { get; set; }
 
@@ -61,6 +64,18 @@ public static class StashMergeDetector
                     Index = index++,
                     Message = message,
                     Sha = sha,
+                    IsUnreadable = true
+                });
+                continue;
+            }
+
+            if (!HasReadableParents(repository, stash))
+            {
+                stashes.Add(new StashInventoryInfo
+                {
+                    Index = index++,
+                    Message = stash.Message,
+                    Sha = stash.WorkTree.Sha,
                     IsUnreadable = true
                 });
                 continue;
@@ -116,6 +131,16 @@ public static class StashMergeDetector
         }
 
         return MergedBy.Content;
+    }
+
+    static bool HasReadableParents(Repository repository, Stash stash)
+    {
+        if (stash.Index is not { } indexParent || repository.Lookup<Commit>(indexParent.Id) == null)
+        {
+            return false;
+        }
+
+        return stash.Untracked is not { } untrackedParent || repository.Lookup<Commit>(untrackedParent.Id) != null;
     }
 
     static IEnumerable<string> BlobPaths(Tree tree)

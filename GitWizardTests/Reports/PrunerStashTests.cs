@@ -340,30 +340,49 @@ public class PrunerStashTests
     public void ParseDroppedStashSha_AcceptsOnlyAFullLowercaseObjectId(string output, string? expected) =>
         Assert.That(Pruner.ParseDroppedStashSha(output), Is.EqualTo(expected));
 
-    [Test]
-    public void Apply_MissingMiddleStashReportsItsIdentityAndStopsStashDrops()
+    [TestCase("stash@{1}", false)]
+    [TestCase("stash@{1}", true)]
+    [TestCase("stash@{1}^2", false)]
+    [TestCase("stash@{1}^2", true)]
+    [TestCase("stash@{1}^3", false)]
+    [TestCase("stash@{1}^3", true)]
+    public void MissingMiddleStash_ReportsItsIdentityAndStopsStashDrops(string missingRevision, bool apply)
     {
         using var scenario = GitScenarioRepo.Create();
         StashLandedEdit(scenario, "landed.txt", "landed");
-        PushStash(scenario.Path, "edit", "damaged");
+        scenario.Commit("damaged-tracked.txt", "before", "seed damaged");
+        scenario.Write("damaged-tracked.txt", "after");
+        scenario.Write("damaged-untracked.txt", "untracked");
+        scenario.Git("stash", "push", "-q", "-u", "-m", "damaged");
+        scenario.Commit("damaged-untracked.txt", "untracked", "land damaged untracked");
         PushStash(scenario.Path, "another edit", "newest");
-        var missingSha = scenario.Sha("stash@{1}");
-        scenario.RemoveLooseObject(missingSha);
+        var healthySha = scenario.Sha("stash@{2}");
+        var damagedSha = scenario.Sha("stash@{1}");
+        var newestSha = scenario.Sha("stash@{0}");
+        scenario.RemoveLooseObject(scenario.Sha(missingRevision));
+        var reflogPath = Path.Combine(scenario.Path, ".git", "logs", "refs", "stash");
+        var reflogBefore = File.ReadAllText(reflogPath);
 
         var attempts = new List<string>();
-        var options = new PruneOptions(Branches: false, Apply: true) { BeforeDelete = candidate => attempts.Add(candidate.Name) };
+        var options = new PruneOptions(Branches: false, Apply: apply) { BeforeDelete = candidate => attempts.Add(candidate.Name) };
         var report = Pruner.Run([scenario.Path], options, TextWriter.Null);
 
         var candidate = Find(report, "stash@{1}");
+        var healthy = Find(report, "stash@{2}");
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(report.Applied, Is.EqualTo(apply));
             Assert.That(attempts, Is.Empty);
-            Assert.That(report.Errors.Select(error => error.Error), Has.One.Contains(missingSha));
+            Assert.That(File.ReadAllText(reflogPath), Is.EqualTo(reflogBefore));
+            Assert.That(report.Errors.Select(error => error.Error), Has.One.Contains(damagedSha));
+            Assert.That(Find(report, "stash@{0}").Sha, Is.EqualTo(newestSha));
             Assert.That(Find(report, "stash@{0}").SkipReason, Is.EqualTo(PruneSkipReasons.NotMerged));
-            Assert.That(Find(report, "stash@{2}").SkipReason, Is.EqualTo(PruneSkipReasons.StashDropsStopped));
+            Assert.That(healthy.Sha, Is.EqualTo(healthySha));
+            Assert.That(healthy.Action, Is.EqualTo(PruneCandidate.Skipped));
+            Assert.That(healthy.SkipReason, Is.EqualTo(PruneSkipReasons.StashDropsStopped));
             Assert.That(candidate.Action, Is.EqualTo(PruneCandidate.Skipped));
             Assert.That(candidate.SkipReason, Is.EqualTo(PruneSkipReasons.Unreadable));
-            Assert.That(candidate.Sha, Is.EqualTo(missingSha));
+            Assert.That(candidate.Sha, Is.EqualTo(damagedSha));
             Assert.That(candidate.Message, Does.Contain("damaged"));
         }
     }

@@ -20,7 +20,7 @@ public class ReportSaveSnapshotTests
 
         _ = report.CreateSerializationNode(repository => heldWhileSerializing.Add(repository.IsRefreshGateHeldByCurrentThread));
 
-        Assert.That(heldWhileSerializing, Is.EqualTo(new[] { true, true }),
+        Assert.That(heldWhileSerializing, Is.EqualTo([true, true]),
             "Each repository must be serialized while the serializing thread holds that repository's refresh gate.");
     }
 
@@ -65,10 +65,12 @@ public class ReportSaveSnapshotTests
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
-        await using var report = NewReportWithRepositories("a");
-        MakeSelfReferencing(report.Repositories.Values.Single());
-
-        Assert.That(async () => await report.SaveAsync(path), Throws.InstanceOf<System.Text.Json.JsonException>());
+        Assert.That(async () =>
+        {
+            await using var report = NewReportWithRepositories("a");
+            MakeSelfReferencing(report.Repositories.Values.Single());
+            await report.SaveAsync(path);
+        }, Throws.InstanceOf<System.Text.Json.JsonException>());
 
         Assert.That(File.Exists(path), Is.False);
     }
@@ -92,7 +94,7 @@ public class ReportSaveSnapshotTests
         var report = new GitWizardReport();
         foreach (var name in names)
         {
-            var workingDirectory = Path.Combine(Path.GetTempPath(), "gw-snapshot-" + name);
+            var workingDirectory = Path.Combine(TempDirectory.SystemTempPath, "gw-snapshot-" + name);
             report.Repositories[workingDirectory] = new GitWizardRepository(workingDirectory);
         }
 

@@ -178,7 +178,7 @@ public class DiscoveryReconciliationTests
     }
 
     [Test]
-    public void ExactRetainedRootOutsideSearchScope_RetainedWhenIncomplete()
+    public void ExactRetainedRoots_ReconcileByPathIdentityAndObservationPrecedence()
     {
         var inventory = new DiscoveryInventory
         {
@@ -186,15 +186,27 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.Indexed,
             Paths = [],
             RequestedNtfsDrives = ["C"],
-            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, DateTime.UtcNow, null),
-             new RootObservation(@"E:\retained", true, false, DiscoverySource.Scan, null, "offline")],
+            Observations =
+            [
+                new(@"C:\repos", false, true, DiscoverySource.Scan, null, null),
+                new(@"E:\retained", false, false, DiscoverySource.Scan, null, "offline"),
+                new(@"e:\retained\gone\", true, true, DiscoverySource.Scan, null, null),
+                new(@"E:\retained\tie", true, true, DiscoverySource.Scan, null, null),
+                new(@"E:\retained\tie", true, false, DiscoverySource.Scan, null, "offline"),
+                new("e:/retained/TIE", true, true, DiscoverySource.Scan, null, null),
+                new(@"E:\retained\snapshot", true, true, DiscoverySource.Snapshot, null, null),
+                new(@"E:\retained", true, true, DiscoverySource.Scan, null, null),
+                new("/other/Repo", true, true, DiscoverySource.Recursive, null, null)
+            ],
             RootStatuses = [],
             Errors = new Dictionary<string, string> { ["E"] = "offline" },
             WatchExcludedRoots = []
         };
         var reconciled = RepositoryDiscoveryCoordinator.ReconcilePaths(
-            [@"C:\repos\gone", @"E:\retained"], inventory);
-        Assert.That(reconciled, Is.EquivalentTo([@"E:\retained"]));
+            [@"C:\repos\gone", "E:/retained/GONE", "E:/retained/tie", "E:/retained/snapshot",
+             "E:/retained", "E:/retained/gone/nested", "/other/repo", "/other/Repo"], inventory);
+        Assert.That(reconciled, Is.EqualTo(
+            ["E:/retained/tie", "E:/retained/snapshot", "E:/retained", "E:/retained/gone/nested", "/other/repo"]));
     }
 
     [Test]

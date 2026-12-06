@@ -389,4 +389,165 @@ public class MainViewModelLiveStartupTests
                 Is.EqualTo(["/keep-me"]), "An unusable startup must not touch prior rows.");
         }
     }
+
+    // Parks the UI thread until released, so work posted meanwhile is observably not yet run (issue 794).
+    static (Task Parked, ManualResetEventSlim Release) ParkUiThread(ThreadedUiDispatcher dispatcher)
+    {
+        var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dispatcher.Post(() =>
+        {
+            entered.SetResult();
+            release.Wait();
+        });
+        return (entered.Task, release);
+    }
+
+    static DiscoveryInventory CreatePartialObservedInventory(string claimedPath) =>
+        new()
+        {
+            Outcome = DiscoveryOutcome.Partial,
+            Route = DiscoveryRoute.Indexed,
+            Paths = [claimedPath],
+            RequestedNtfsDrives = ["C", "D"],
+            Observations =
+            [
+                new RootObservation("C:/observed", false, true, DiscoverySource.Scan, DateTime.UtcNow, null),
+                new RootObservation("D:/failed", false, false, DiscoverySource.Scan, null, "offline")
+            ],
+            RootStatuses = [],
+            Errors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["D"] = "offline" },
+            WatchExcludedRoots = []
+        };
+
+    [Test]
+    public async Task ToggleLiveAsync_StartupInventory_SnapshotsUiMembershipOnDispatcher()
+    {
+        using var dispatcher = new ThreadedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var source = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
+        var prepareEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePrepare = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inventoryHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inventoryRanOffUi = false;
+        var inventory = CreatePartialObservedInventory("C:/observed/kept");
+        await dispatcher.InvokeAsync(() =>
+        {
+            viewModel.RepositoryList.AddRepository(Repo("C:/observed/kept"), streaming: false);
+            viewModel.RepositoryList.AddRepository(Repo("C:/observed/stale"), streaming: false);
+        });
+        viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        viewModel.LiveWatch.IsElevated = () => false;
+        viewModel.LiveWatch.PrepareWatchAsync = async (request, _, _, cancellationToken) =>
+        {
+            prepareEntered.TrySetResult();
+            await releasePrepare.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await FakeLiveStartup.FromInventoryArmedAsync(source, request, inventory, cancellationToken)
+                .ConfigureAwait(false);
+        };
+
+        ManualResetEventSlim? releaseUi = null;
+        Task? startTask = null;
+        try
+        {
+            startTask = viewModel.LiveWatch.ToggleLiveAsync();
+            await prepareEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            var uiThreadId = dispatcher.UiThreadId;
+            WatchSubscriptionProbe.Controller(viewModel).InventoryReady += _ =>
+            {
+                inventoryRanOffUi = Environment.CurrentManagedThreadId != uiThreadId;
+                inventoryHandled.TrySetResult();
+            };
+
+            var (parked, gate) = ParkUiThread(dispatcher);
+            releaseUi = gate;
+            await parked.WaitAsync(TestTimeouts.ShortHangGuard);
+
+            dispatcher.Post(() => viewModel.RepositoryList.AddRepository(Repo("E:/outside/queued"), streaming: true));
+            releasePrepare.TrySetResult();
+
+            await inventoryHandled.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            releaseUi.Set();
+
+            string[] visiblePaths = [];
+            string[] allPaths = [];
+            await dispatcher.InvokeAsync(() =>
+            {
+                visiblePaths = [.. viewModel.RepositoryList.Repositories.Select(row => row.WorkingDirectory)];
+                allPaths = [.. viewModel.RepositoryList.AllRepositories.Select(row => row.WorkingDirectory)];
+            });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(inventoryRanOffUi, Is.True);
+                Assert.That(allPaths, Is.EqualTo(["C:/observed/kept", "E:/outside/queued"]));
+                Assert.That(visiblePaths, Is.EqualTo(["C:/observed/kept", "E:/outside/queued"]));
+            }
+        }
+        finally
+        {
+            releasePrepare.TrySetResult();
+            releaseUi?.Set();
+            try
+            {
+                await viewModel.DisposeAsync();
+            }
+            finally
+            {
+                if (startTask is not null)
+                {
+                    await startTask;
+                }
+                releaseUi?.Dispose();
+            }
+        }
+    }
+
+    [Test]
+    public async Task ToggleLiveAsync_EnteredOffUiThread_SnapshotsRetainedRootsOnDispatcher()
+    {
+        using var dispatcher = new ThreadedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var source = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
+        var capturedRetainedRoots = new TaskCompletionSource<IReadOnlyList<string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        viewModel.LiveWatch.IsElevated = () => false;
+        viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
+        {
+            capturedRetainedRoots.TrySetResult([.. request.RetainedRoots]);
+            return FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
+        };
+
+        var (parked, releaseUi) = ParkUiThread(dispatcher);
+        Task? startTask = null;
+        try
+        {
+            await parked.WaitAsync(TestTimeouts.ShortHangGuard);
+            dispatcher.Post(() => viewModel.RepositoryList.AddRepository(Repo("C:/repos/queued"), streaming: false));
+
+            var workerEntered = Task.Run(() => { startTask = viewModel.LiveWatch.ToggleLiveAsync(); });
+            await workerEntered.WaitAsync(TestTimeouts.ShortHangGuard);
+
+            releaseUi.Set();
+            var retainedRoots = await capturedRetainedRoots.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            Assert.That(retainedRoots, Is.EqualTo(["C:/repos/queued"]));
+        }
+        finally
+        {
+            releaseUi.Set();
+            try
+            {
+                await viewModel.DisposeAsync();
+            }
+            finally
+            {
+                if (startTask is not null)
+                {
+                    await startTask;
+                }
+                releaseUi.Dispose();
+            }
+        }
+    }
 }

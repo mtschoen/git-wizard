@@ -11,11 +11,23 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     {
     }
 
-    static bool Contains(RootObservation observation, string path)
+    static bool ShouldRetain(string path, Dictionary<string, bool> exactRoots,
+        List<(WatchPath Root, bool Complete)> recursiveRoots)
     {
         var target = WatchPath.Parse(path);
-        var root = WatchPath.Parse(observation.Root);
-        return observation.ExactRoot ? target.IsEqualTo(root) : target.IsUnderOrEqual(root);
+        var specificity = exactRoots.TryGetValue(path, out var complete) ? target.Comparison.Length : -1;
+        foreach (var (root, rootComplete) in recursiveRoots)
+        {
+            var rootSpecificity = root.Comparison.Length;
+            if ((rootSpecificity > specificity || (rootSpecificity == specificity && !rootComplete)) &&
+                target.IsUnderOrEqual(root))
+            {
+                specificity = rootSpecificity;
+                complete = rootComplete;
+            }
+        }
+
+        return !complete;
     }
 
     /// <summary>
@@ -37,21 +49,35 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
             return (string[])[.. inventory.Paths];
         }
 
-        var retained = previous.Where(path =>
+        // Retained roots can contribute one exact observation per row during Live startup.
+        var exactRoots = new Dictionary<string, bool>(WatchPath.StringComparer);
+        var recursiveRoots = new List<(WatchPath Root, bool Complete)>();
+        foreach (var observation in inventory.Observations)
         {
-            var incompleteSpecificity = inventory.Observations
-                .Where(item => !item.Complete && Contains(item, path))
-                .Select(item => WatchPath.Parse(item.Root).Comparison.Length)
-                .DefaultIfEmpty(-1).Max();
-            var completeSpecificity = inventory.Observations
-                .Where(item => item.Complete && item.Source != DiscoverySource.Snapshot && Contains(item, path))
-                .Select(item => WatchPath.Parse(item.Root).Comparison.Length)
-                .DefaultIfEmpty(-1).Max();
-            return incompleteSpecificity >= 0
-                ? incompleteSpecificity >= completeSpecificity
-                : completeSpecificity < 0;
-        });
+            if (observation.Complete && observation.Source == DiscoverySource.Snapshot)
+            {
+                continue;
+            }
 
+            if (observation.ExactRoot)
+            {
+                // All equal roots have the same specificity; an incomplete observation wins the tie.
+                if (!observation.Complete)
+                {
+                    exactRoots[observation.Root] = false;
+                }
+                else
+                {
+                    exactRoots.TryAdd(observation.Root, true);
+                }
+            }
+            else
+            {
+                recursiveRoots.Add((WatchPath.Parse(observation.Root), observation.Complete));
+            }
+        }
+
+        var retained = previous.Where(path => ShouldRetain(path, exactRoots, recursiveRoots));
         return (string[])[.. retained.Concat(inventory.Paths).Distinct(WatchPath.StringComparer)];
     }
 

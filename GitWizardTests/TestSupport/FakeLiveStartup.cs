@@ -14,7 +14,7 @@ namespace GitWizardTests.TestSupport;
 /// </summary>
 static class FakeLiveStartup
 {
-    public static async Task<WatchStartupResult> FromSourceArmedAsync(
+    public static Task<WatchStartupResult> FromSourceArmedAsync(
         IVolumeChangeSource source,
         DiscoveryRequest request,
         CancellationToken cancellationToken,
@@ -26,12 +26,55 @@ static class FakeLiveStartup
         ArgumentNullException.ThrowIfNull(request);
 
         var paths = inventoryPaths ?? request.RetainedRoots;
-        var searchRoots = request.Configuration.SearchPaths.ToArray();
-        var volumes = watchVolumes ?? (string[])[.. paths.Concat(searchRoots)
-            .Select(root => WatchPath.Parse(root).Volume)
-            .OfType<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)];
+        var volumes = ResolveVolumes(paths, request, watchVolumes);
+        var inventory = new DiscoveryInventory
+        {
+            Outcome = paths.Count > 0 ? DiscoveryOutcome.CompleteNonempty : DiscoveryOutcome.CompleteEmpty,
+            Route = DiscoveryRoute.Indexed,
+            Paths = paths,
+            RequestedNtfsDrives = volumes,
+            Observations = [],
+            RootStatuses = [],
+            Errors = new Dictionary<string, string>(),
+            WatchExcludedRoots = []
+        };
 
+        return ArmResultAsync(source, request, inventory, volumes, startupBatches, cancellationToken);
+    }
+
+    public static Task<WatchStartupResult> FromInventoryArmedAsync(
+        IVolumeChangeSource source,
+        DiscoveryRequest request,
+        DiscoveryInventory inventory,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(inventory);
+
+        var volumes = ResolveVolumes(inventory.Paths, request, watchVolumes: null);
+        return ArmResultAsync(source, request, inventory, volumes, startupBatches: null, cancellationToken);
+    }
+
+    static string[] ResolveVolumes(
+        IReadOnlyList<string> paths,
+        DiscoveryRequest request,
+        IReadOnlyList<string>? watchVolumes) =>
+        watchVolumes is not null
+            ? [.. watchVolumes]
+            : [.. paths.Concat(request.Configuration.SearchPaths)
+                .Select(root => WatchPath.Parse(root).Volume)
+                .OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    static async Task<WatchStartupResult> ArmResultAsync(
+        IVolumeChangeSource source,
+        DiscoveryRequest request,
+        DiscoveryInventory inventory,
+        IReadOnlyList<string> volumes,
+        IReadOnlyList<VolumeChangeBatch>? startupBatches,
+        CancellationToken cancellationToken)
+    {
         VolumeArmResult armResult;
         try
         {
@@ -45,21 +88,9 @@ static class FakeLiveStartup
 
         var scope = DiscoveryScope.CreateExpanded(
             request,
-            searchRoots,
+            [.. request.Configuration.SearchPaths],
             request.RetainedRoots,
-            (string[])[.. request.Configuration.IgnoredPaths]);
-
-        var inventory = new DiscoveryInventory
-        {
-            Outcome = paths.Count > 0 ? DiscoveryOutcome.CompleteNonempty : DiscoveryOutcome.CompleteEmpty,
-            Route = DiscoveryRoute.Indexed,
-            Paths = paths,
-            RequestedNtfsDrives = volumes,
-            Observations = [],
-            RootStatuses = [],
-            Errors = new Dictionary<string, string>(),
-            WatchExcludedRoots = []
-        };
+            [.. request.Configuration.IgnoredPaths]);
 
         return new WatchStartupResult(inventory, armResult, source, volumes, scope, startupBatches);
     }

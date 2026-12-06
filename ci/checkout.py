@@ -92,6 +92,20 @@ def run_contracts(paths):
     return paths is None or not paths or any(contracts_input(path) for path in paths)
 
 
+def fetch_pull_request_comparison(base):
+    """Fetch the base with full history so the merge base is reachable; None if it is not."""
+    shallow = git("rev-parse", "--is-shallow-repository")
+    if shallow.returncode:
+        return None
+    deepen = ("--unshallow",) if shallow.stdout.strip() == "true" else ()
+    if git("fetch", "--no-tags", *deepen, "origin", base).returncode:
+        return None
+    merge_base = git("merge-base", "FETCH_HEAD", "HEAD")
+    if merge_base.returncode or not merge_base.stdout.strip():
+        return None
+    return (merge_base.stdout.strip(), "HEAD")
+
+
 def changed_paths():
     """Changed paths for the event, or None when they cannot be computed."""
     event = os.environ.get("GITHUB_EVENT_NAME")
@@ -99,15 +113,18 @@ def changed_paths():
     before = os.environ.get("EVENT_BEFORE")
     after = os.environ.get("EVENT_AFTER")
     if event == "pull_request" and base:
-        # The comparison is against the fetched base tip, not the PR merge base, so base-side
-        # changes absent from the PR itself can conservatively select the contracts.
-        reference, comparison = base, ("FETCH_HEAD", "HEAD")
+        # The pull request's own changes are the diff from its merge base, so base-side
+        # changes that landed after the branch was cut never select the contracts.
+        comparison = fetch_pull_request_comparison(base)
+        if comparison is None:
+            print("Merge base unavailable; running all gates.")
+            return None
     elif event == "push" and before and before != "0" * 40 and after:
-        reference, comparison = before, (before, after)
+        if git("fetch", "--depth=1", "origin", before).returncode:
+            print("Changed-file fetch failed; running all gates.")
+            return None
+        comparison = (before, after)
     else:
-        return None
-    if git("fetch", "--depth=1", "origin", reference).returncode:
-        print("Changed-file fetch failed; running all gates.")
         return None
     changed = git("diff", "--name-only", "--no-renames", "-z", *comparison)
     print(ascii(changed.stdout))

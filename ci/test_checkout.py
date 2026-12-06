@@ -10,6 +10,15 @@ from unittest.mock import patch
 import checkout
 
 
+def completed(status=0, output=""):
+    return subprocess.CompletedProcess([], status, output)
+
+
+def pull_request_git(status, changed):
+    """Git results for a pull request: shallow probe, fetch, merge base, diff."""
+    return [completed(0, "true\n"), completed(), completed(0, "m" * 40 + "\n"), completed(status, changed)]
+
+
 class CheckoutTests(unittest.TestCase):
     def test_cli_writes_lowercase_output_without_bom(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,10 +105,7 @@ class CheckoutTests(unittest.TestCase):
                 patch.object(
                     checkout,
                     "git",
-                    side_effect=[
-                        subprocess.CompletedProcess([], 0, ""),
-                        subprocess.CompletedProcess([], status, changed),
-                    ],
+                    side_effect=pull_request_git(status, changed),
                 ),
             ):
                 self.assertEqual(expected, checkout.pin_only())
@@ -223,10 +229,7 @@ class CheckoutTests(unittest.TestCase):
                     patch.object(
                         checkout,
                         "git",
-                        side_effect=[
-                            subprocess.CompletedProcess([], 0, ""),
-                            subprocess.CompletedProcess([], status, changed),
-                        ],
+                        side_effect=pull_request_git(status, changed),
                     ) as git_mock,
                 ):
                     self.assertEqual(0, checkout.main())
@@ -242,9 +245,75 @@ class CheckoutTests(unittest.TestCase):
                         "--name-only",
                         "--no-renames",
                         "-z",
-                        "FETCH_HEAD",
+                        "m" * 40,
                         "HEAD",
                     )
+
+    def test_pull_request_comparison_failures_run_everything(self):
+        for results in (
+            [completed(1)],
+            [completed(0, "true\n"), completed(1)],
+            [completed(0, "false\n"), completed(), completed(1)],
+            [completed(0, "false\n"), completed(), completed(0, "\n")],
+        ):
+            with (
+                self.subTest(results=len(results)),
+                patch.dict(
+                    os.environ,
+                    {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"},
+                ),
+                patch.object(checkout, "git", side_effect=results),
+            ):
+                paths = checkout.changed_paths()
+                self.assertIsNone(paths)
+                self.assertFalse(checkout.only_early_exit(paths))
+                self.assertFalse(checkout.docs_only(paths))
+                self.assertTrue(checkout.run_contracts(paths))
+
+    def test_stale_base_still_classifies_from_the_pull_request_own_paths(self):
+        """Real git: the base tip gained files after the branch was cut."""
+
+        def run(directory, *arguments):
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", *arguments],
+                cwd=directory, check=True, capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as scratch:
+            origin = Path(scratch) / "origin.git"
+            work = Path(scratch) / "work"
+            run(scratch, "init", "--bare", "-b", "main", str(origin))
+            run(scratch, "clone", str(origin), str(work))
+            (work / ".aislop").mkdir()
+            (work / ".aislop/fork-commit").write_text("one\n")
+            run(work, "add", "-A")
+            run(work, "commit", "-m", "base")
+            run(work, "push", "origin", "main")
+            run(work, "checkout", "-b", "bump")
+            (work / ".aislop/fork-commit").write_text("two\n")
+            run(work, "commit", "-am", "bump")
+            run(work, "checkout", "main")
+            (work / "ci").mkdir()
+            (work / "ci/moved.py").write_text("moved\n")
+            run(work, "add", "-A")
+            run(work, "commit", "-m", "main moved on")
+            run(work, "push", "origin", "main")
+            shallow = Path(scratch) / "shallow"
+            run(scratch, "clone", "--depth=1", "--branch", "main", origin.as_uri(), str(shallow))
+            run(work, "push", "origin", "bump")
+            run(shallow, "fetch", "--depth=1", "origin", "bump")
+            run(shallow, "checkout", "FETCH_HEAD")
+            previous = Path.cwd()
+            os.chdir(shallow)
+            try:
+                with patch.dict(
+                    os.environ,
+                    {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"},
+                ):
+                    self.assertEqual([".aislop/fork-commit"], checkout.changed_paths())
+                    self.assertTrue(checkout.pin_only())
+            finally:
+                os.chdir(previous)
 
     def test_fetch_failure_never_skips_job(self):
         with (

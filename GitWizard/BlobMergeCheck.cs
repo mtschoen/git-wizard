@@ -40,6 +40,98 @@ static class BlobMergeCheck
         return Hunks(branchChanges.Patch).All(baseHunks.Contains);
     }
 
+    // LibGit2Sharp does not expose merge attribute lookup. Rule out attribute sources that
+    // could select a merge driver, without interpreting patterns, macros or precedence.
+    public static bool CanAssumeDefaultTextMerge(Repository repository, Tree baseTree, string path)
+    {
+        try
+        {
+            var worktree = repository.Info.WorkingDirectory;
+            var gitDirectory = repository.Info.Path;
+            if (worktree == null || PathMaySupplyAttributes(Path.Combine(gitDirectory, "commondir"))
+                || PathMaySupplyAttributes(Path.Combine(gitDirectory, "config.worktree"))
+                || PathMaySupplyAttributes(Path.Combine(gitDirectory, "info", "attributes"))
+                || HasExternalAttributeSources(repository))
+            {
+                return false;
+            }
+
+            for (var separator = path.LastIndexOf('/'); ; separator = path.LastIndexOf('/'))
+            {
+                var attributesPath = separator < 0 ? ".gitattributes" : path[..(separator + 1)] + ".gitattributes";
+                if (baseTree[attributesPath] != null || repository.Index[attributesPath] != null
+                    || PathMaySupplyAttributes(Path.Combine(worktree, attributesPath)))
+                {
+                    return false;
+                }
+
+                if (separator < 0)
+                {
+                    return true;
+                }
+
+                path = path[..separator];
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or LibGit2SharpException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    static bool HasExternalAttributeSources(Repository repository)
+    {
+        if (repository.Config.Get<string>("core.attributesfile") != null
+            || repository.Config.Get<string>("merge.default") != null
+            || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GIT_ATTR_SOURCE"))
+            || OverridesConfiguration("GIT_CONFIG_GLOBAL") || OverridesConfiguration("GIT_CONFIG_SYSTEM"))
+        {
+            return true;
+        }
+
+        return GlobalSettings.GetConfigSearchPaths(ConfigurationLevel.Xdg)
+            .Any(directory => MaySpecifyMergeAttribute(Path.Combine(directory, "attributes")))
+            || GlobalSettings.GetConfigSearchPaths(ConfigurationLevel.System)
+                .Any(directory => MaySpecifyMergeAttribute(Path.Combine(directory, "gitattributes")))
+            || (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                .Where(Path.IsPathFullyQualified)
+                .Where(directory => File.Exists(Path.Combine(directory, OperatingSystem.IsWindows() ? "git.exe" : "git")))
+                .Any(directory => MaySpecifyMergeAttribute(Path.GetFullPath(Path.Combine(directory, "..", "etc", "gitattributes"))));
+    }
+
+    static bool OverridesConfiguration(string variable) =>
+        Environment.GetEnvironmentVariable(variable) is { Length: > 0 } path && PathMaySupplyAttributes(path);
+
+    // A source cannot assign merge without spelling the attribute or invoking Git's built-in
+    // binary macro. Other macros still require one of these literal names in their definitions.
+    static bool MaySpecifyMergeAttribute(string path)
+    {
+        if (!PathMaySupplyAttributes(path))
+        {
+            return false;
+        }
+
+        using var stream = File.OpenRead(path);
+        Span<byte> buffer = stackalloc byte[4096];
+        var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        var content = buffer[..length];
+        return length == buffer.Length || content.IndexOf("merge"u8) >= 0 || content.IndexOf("binary"u8) >= 0;
+    }
+
+    static bool PathMaySupplyAttributes(string path)
+    {
+        try
+        {
+            File.GetAttributes(path);
+            return true;
+        }
+        catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
     // Each hunk is its old-side range from the "@@ -a,b +c,d @@" header (the new-side range shifts
     // with unrelated edits and is left out) followed by its body lines.
     static IEnumerable<string> Hunks(string patch)

@@ -18,8 +18,8 @@ public static class MergedBy
     public const string Squash = "squash";
 
     /// <summary>
-    /// For a branch, merging it into the base changes nothing and has no conflicts; for a stash,
-    /// every path it changes is byte-identical on the base.
+    /// For a branch, the base has identical entries or already carries the branch's text hunks
+    /// on eligible regular files; for a stash, every path it changes is byte-identical on the base.
     /// </summary>
     public const string Content = "content";
 }
@@ -93,13 +93,8 @@ public static class MergeDetector
         return IsContentMerged(repository, branchTip, baseTip, mergeBase) ? MergedBy.Content : null;
     }
 
-    // Merging the branch into the base changes nothing exactly when the base already carries the
-    // branch's work, including when the base later changed other lines of the same files. Paths
-    // the base left alone or already holds identically settle the answer from the trees. A path
-    // both sides changed is merged per file (BlobMergeCheck): it must exist as a blob with one
-    // mode in all three trees and the base must carry each of the branch's hunks. A rename,
-    // deletion, mode change, binary file or add/add difference therefore reports not merged,
-    // never merged, and leaves the squash and patch-id tiers to recognise it.
+    // Exact entries settle the answer from the trees. For a divergent path, the hunk fallback
+    // requires regular files with matching modes and no applicable merge attribute sources.
     static bool IsContentMerged(Repository repository, Commit branchTip, Commit baseTip, Commit mergeBase)
     {
         foreach (var path in ChangedPaths(repository, mergeBase.Tree, branchTip.Tree))
@@ -116,9 +111,11 @@ public static class MergeDetector
                 || mergeBaseEntry?.Target is not Blob mergeBaseBlob
                 || baseEntry?.Target is not Blob baseBlob
                 || branchEntry?.Target is not Blob branchBlob
+                || mergeBaseEntry.Mode is not (Mode.NonExecutableFile or Mode.ExecutableFile)
                 || mergeBaseEntry.Mode != baseEntry.Mode
                 || mergeBaseEntry.Mode != branchEntry.Mode
-                || !BlobMergeCheck.BranchChangesAlreadyInBase(repository, mergeBaseBlob, baseBlob, branchBlob))
+                || !BlobMergeCheck.BranchChangesAlreadyInBase(repository, mergeBaseBlob, baseBlob, branchBlob)
+                || !BlobMergeCheck.CanAssumeDefaultTextMerge(repository, baseTip.Tree, path))
             {
                 return false;
             }

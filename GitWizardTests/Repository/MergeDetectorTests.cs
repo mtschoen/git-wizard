@@ -347,6 +347,63 @@ public class MergeDetectorTests
         Assert.That(DetectCheap(scenario, "feature"), Is.Null);
     }
 
+    [TestCase(Mode.SymbolicLink, null, false, null, TestName = "DivergentSymlinkTargets_AreNotContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "base", false, null, TestName = "BaseTreeWithUnsetMergeAttribute_IsNotContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "index", false, null, TestName = "IndexWithUnsetMergeAttribute_IsNotContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "info", false, null, TestName = "InfoWithUnsetMergeAttribute_IsNotContentMerged")]
+    [TestCase(Mode.SymbolicLink, null, true, MergedBy.Content, TestName = "IdenticalSymlinkTargets_AreContentMerged")]
+    [TestCase(Mode.NonExecutableFile, "base", true, MergedBy.Content, TestName = "IdenticalFilesWithUnsetMergeAttribute_AreContentMerged")]
+    public void ContentCheck_RespectsNonTextEntries(Mode mode, string? attributeSource, bool exact, string? expected)
+    {
+        using var directory = new TempDirectory("gw-merge-mode-");
+        Repository.Init(directory.Path);
+        using var repository = new Repository(directory.Path);
+        var unsetMerge = "shared.txt -merge\n";
+        if (attributeSource == "index")
+        {
+            var attributesPath = Path.Combine(directory.Path, ".gitattributes");
+            File.WriteAllText(attributesPath, unsetMerge);
+            repository.Index.Add(".gitattributes");
+            repository.Index.Write();
+            File.Delete(attributesPath);
+        }
+        else if (attributeSource == "info")
+        {
+            var infoPath = Path.Combine(repository.Info.Path, "info");
+            Directory.CreateDirectory(infoPath);
+            File.WriteAllText(Path.Combine(infoPath, "attributes"), unsetMerge);
+        }
+
+        var common = CreateMergeFixtureCommit(repository, mode, "one\ntwo\nthree\nfour\nfive\n", "common");
+        var featureContent = "ONE\ntwo\nthree\nfour\nfive\n";
+        var feature = CreateMergeFixtureCommit(repository, mode, featureContent, "feature", common);
+        var main = CreateMergeFixtureCommit(repository, mode,
+            exact ? featureContent : "ONE\ntwo\nthree\nfour\nFIVE\n", "main", common,
+            attributeSource == "base" ? unsetMerge : null);
+
+        Assert.That(MergeDetector.DetectCheap(repository, feature, main), Is.EqualTo(expected));
+    }
+
+    static Commit CreateMergeFixtureCommit(Repository repository, Mode mode, string content, string message,
+        Commit? parent = null, string? attributes = null)
+    {
+        var tree = new TreeDefinition().Add("shared.txt", CreateBlob(content), mode);
+        if (attributes != null)
+        {
+            tree.Add(".gitattributes", CreateBlob(attributes), Mode.NonExecutableFile);
+        }
+
+        var signature = new Signature("Test", "test@example.com", DateTimeOffset.UnixEpoch);
+        return repository.ObjectDatabase.CreateCommit(signature, signature, message,
+            repository.ObjectDatabase.CreateTree(tree), parent is null ? [] : [parent], prettifyMessage: false);
+
+        Blob CreateBlob(string text)
+        {
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+            return repository.ObjectDatabase.CreateBlob(stream);
+        }
+    }
+
     [TestCase("new-file")]
     [TestCase("pr439-executable-bit-only")]
     [TestCase("pr439-symlink-mode-only")]

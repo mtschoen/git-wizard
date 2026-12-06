@@ -208,7 +208,7 @@ public class MergeDetectorTests
             content.Add((byte)'\n');
         }
 
-        File.WriteAllBytes(System.IO.Path.Combine(scenario.Path, "shared.txt"), content.ToArray());
+        File.WriteAllBytes(Path.Combine(scenario.Path, "shared.txt"), content.ToArray());
         scenario.Git("add", "shared.txt");
         scenario.Git("commit", "-q", "-m", message);
     }

@@ -560,4 +560,47 @@ public class ReportCliOutputTests
             cache.RestoreLegacyAttributes();
         }
     }
+
+    [TestCase(false, false, TestName = "DefaultReport_MalformedCustomConfiguration_TextWritesPathToStderr")]
+    [TestCase(true, false, TestName = "DefaultReport_MalformedCustomConfiguration_JsonWritesPathToStderrAndLeavesStdoutEmpty")]
+    [TestCase(true, true, TestName = "DefaultReport_MalformedCustomConfiguration_SilentJsonSuppressesStreams")]
+    public async Task DefaultReport_MalformedCustomConfiguration_ReportsPathOnStderrUnlessSilent(bool json, bool silent)
+    {
+        var malformedConfigPath = Path.Combine(_temporaryHome, "malformed-config.json");
+        await File.WriteAllTextAsync(malformedConfigPath, "{");
+        List<string> arguments = ["--no-mft", "--config-path", malformedConfigPath];
+        if (json)
+        {
+            arguments.Add("--json");
+        }
+
+        if (silent)
+        {
+            arguments.Add("--silent");
+        }
+
+        var (exitCode, stdout, stderr) = await CliTestInvocation.RunCliInProcessAsync([.. arguments]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            if (silent)
+            {
+                Assert.That(stdout, Is.Empty);
+                Assert.That(stderr, Is.Empty);
+            }
+            else
+            {
+                Assert.That(stderr, Does.Contain(malformedConfigPath));
+                if (json)
+                {
+                    Assert.That(stdout, Is.Empty);
+                }
+                else
+                {
+                    Assert.That(stdout, Does.Contain("git-wizard Session Started"));
+                }
+            }
+        }
+    }
 }

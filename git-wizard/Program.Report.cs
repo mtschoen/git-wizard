@@ -25,6 +25,10 @@ public static partial class Program
             configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
             if (configuration is null)
             {
+                if (!string.IsNullOrEmpty(runConfiguration.CustomConfigurationPath) && !runConfiguration.Silent && !GitWizardLog.SilentMode)
+                {
+                    await stderr.WriteLineAsync($"Could not load custom configuration at path: {runConfiguration.CustomConfigurationPath}").ConfigureAwait(false);
+                }
                 return 1;
             }
 

@@ -13,6 +13,9 @@ public class FanotifyFilesystemIdentifierTests
     const long FirstFilesystem = 1;
     const long SecondFilesystem = 2;
     const long UnderlyingFilesystem = 99;
+    const string SentinelDirectory = "/second/sentinel-dir";
+    static readonly string SentinelPath = Path.Combine(SentinelDirectory, "sentinel.txt");
+    static readonly byte[] SentinelHandle = [9, 9, 9, 9];
 
     string _temporaryRoot = null!;
     string _firstRoot = null!;
@@ -47,17 +50,44 @@ public class FanotifyFilesystemIdentifierTests
             .Select(item => CreateSyntheticEventBuffer(
                 FanotifyConstants.Create, item.Handle, item.Name, filesystemId: item.FilesystemId))]);
 
-    static async Task<List<VolumeChangeEntry>> ReadEntriesAsync(
-        FanotifyVolumeChangeSource source, int expectedCount, int timeoutSeconds = 5)
+    static Task<List<VolumeChangeEntry>> ReadEntriesAsync(
+        FanotifyVolumeChangeSource source, int expectedCount) =>
+        ReadUntilAsync(source, entries => entries.Count >= expectedCount);
+
+    /// <summary>
+    /// Reads through the sentinel: the pump decodes and delivers events in queue order, so once the
+    /// sentinel enqueued behind the scenario's events arrives, every earlier event has been delivered or
+    /// dropped. Proves "nothing further is delivered" without waiting a fixed time. Returns the entries
+    /// without the sentinel.
+    /// </summary>
+    static async Task<List<VolumeChangeEntry>> ReadThroughSentinelAsync(FanotifyVolumeChangeSource source)
     {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        var entries = await ReadUntilAsync(source, read => read.Any(IsSentinel));
+        Assert.That(entries.Any(IsSentinel), Is.True, "the sentinel behind the scenario's events was delivered");
+        return [.. entries.Where(entry => !IsSentinel(entry))];
+    }
+
+    static bool IsSentinel(VolumeChangeEntry entry) => entry.FullPath == SentinelPath;
+
+    /// <summary>Maps the sentinel's handle on the second filesystem and queues its event behind the current queue.</summary>
+    void EnqueueSentinel()
+    {
+        _native.MapHandle(SecondFilesystem, GetFullHandleBytes(SentinelHandle), 900, SentinelDirectory);
+        _native.ReadQueue.Enqueue(CreateEvents((SecondFilesystem, SentinelHandle, "sentinel.txt")));
+    }
+
+    static async Task<List<VolumeChangeEntry>> ReadUntilAsync(
+        FanotifyVolumeChangeSource source, Func<List<VolumeChangeEntry>, bool> isComplete)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
+        cancellation.CancelAfter(TestTimeouts.ShortHangGuard);
         var entries = new List<VolumeChangeEntry>();
         try
         {
             await foreach (var batch in source.WatchAsync(cancellation.Token))
             {
                 entries.AddRange(batch.Entries);
-                if (entries.Count >= expectedCount)
+                if (isComplete(entries))
                 {
                     break;
                 }
@@ -65,7 +95,7 @@ public class FanotifyFilesystemIdentifierTests
         }
         catch (OperationCanceledException)
         {
-            // Fewer entries than expected arrived before the deadline; the caller asserts on what was delivered.
+            // The test run was cancelled: the caller asserts on what was delivered.
         }
 
         return entries;
@@ -126,15 +156,16 @@ public class FanotifyFilesystemIdentifierTests
         _native.MapHandle(FirstFilesystem, GetFullHandleBytes(handle), 100, "/first/dir");
         _native.ReadQueue.Enqueue(CreateEvents((99, handle, "stray.txt")));
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, handle, "kept.txt")));
+        EnqueueSentinel();
         var source = new FanotifyVolumeChangeSource(_native);
-        await source.ArmAndCatchUpAsync([_firstRoot], CancellationToken.None);
+        await source.ArmAndCatchUpAsync([_firstRoot, _secondRoot], CancellationToken.None);
 
-        var entries = await ReadEntriesAsync(source, 1, timeoutSeconds: 1);
+        var entries = await ReadThroughSentinelAsync(source);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Select(entry => entry.FullPath), Is.EqualTo([Path.Combine("/first/dir", "kept.txt")]));
-            Assert.That(_native.OpenByHandleCalls, Has.Count.EqualTo(1));
+            Assert.That(_native.OpenByHandleCalls, Has.Count.EqualTo(2), "the kept event and the sentinel resolved; the stray did not");
         }
     }
 
@@ -252,12 +283,13 @@ public class FanotifyFilesystemIdentifierTests
         _native.MapHandleUnderRoot(FirstFilesystem, GetFullHandleBytes(directory), 100, "dir");
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, directory, "before.txt")));
         var source = new FanotifyVolumeChangeSource(_native);
-        await source.ArmAndCatchUpAsync([_firstRoot], CancellationToken.None);
+        await source.ArmAndCatchUpAsync([_firstRoot, _secondRoot], CancellationToken.None);
         var delivered = (await ReadEntriesAsync(source, 1)).ConvertAll(entry => entry.FullPath);
 
         _native.GoneMountPaths.Add(_firstRoot);
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, directory, "dropped.txt")));
-        delivered.AddRange((await ReadEntriesAsync(source, 1, timeoutSeconds: 1)).Select(entry => entry.FullPath));
+        EnqueueSentinel();
+        delivered.AddRange((await ReadThroughSentinelAsync(source)).Select(entry => entry.FullPath));
         _native.GoneMountPaths.Remove(_firstRoot);
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, directory, "after.txt")));
         delivered.AddRange((await ReadEntriesAsync(source, 1)).Select(entry => entry.FullPath));
@@ -267,7 +299,8 @@ public class FanotifyFilesystemIdentifierTests
             Assert.That(delivered, Is.EqualTo([
                 Path.Combine(_firstRoot, "dir", "before.txt"), Path.Combine(_firstRoot, "dir", "after.txt")
             ]));
-            Assert.That(_native.OpenByHandleRoots, Has.Count.EqualTo(2), "the remounted filesystem resolves afresh");
+            Assert.That(_native.OpenByHandleRoots.Count(root => root == _firstRoot), Is.EqualTo(2),
+                "the remounted filesystem resolves afresh");
             Assert.That(_native.OpenMountDescriptors, Is.Empty);
         }
     }
@@ -356,7 +389,8 @@ public class FanotifyFilesystemIdentifierTests
         ApplyScenario(scenario);
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, unmappedHandle, "gone.txt")));
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, siblingHandle, "b.txt")));
-        delivered.AddRange((await ReadEntriesAsync(source, 1, siblingStillReachable ? 5 : 1)).Select(entry => entry.FullPath));
+        EnqueueSentinel();
+        delivered.AddRange((await ReadThroughSentinelAsync(source)).Select(entry => entry.FullPath));
         if (scenario == StaleRootScenario.OvermountedThenUncovered)
         {
             _native.FilesystemIdByMountPath[_firstRoot] = FirstFilesystem;
@@ -439,11 +473,12 @@ public class FanotifyFilesystemIdentifierTests
     {
         var unmappedHandle = new byte[] { 3, 3, 3, 3 };
         _native.ReadQueue.Enqueue(CreateEvents((FirstFilesystem, unmappedHandle, "gone.txt")));
+        EnqueueSentinel();
         var source = new FanotifyVolumeChangeSource(_native);
-        await source.ArmAndCatchUpAsync([_firstRoot], CancellationToken.None);
+        await source.ArmAndCatchUpAsync([_firstRoot, _secondRoot], CancellationToken.None);
         _native.UnopenableMountPaths.Add(_firstRoot);
 
-        var entries = await ReadEntriesAsync(source, 1, timeoutSeconds: 1);
+        var entries = await ReadThroughSentinelAsync(source);
 
         using (Assert.EnterMultipleScope())
         {

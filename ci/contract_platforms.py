@@ -30,6 +30,10 @@ CLASSIFICATION = {
         LINUX,
         "git calls are patched; asserts workflow text and output files",
     ),
+    "test_ci_complete_job": (
+        LINUX,
+        "parses the workflow YAML; asserts the final job needs every other job",
+    ),
     "test_contract_platforms": (
         LINUX,
         "pure Python over the classification table and workflow text",

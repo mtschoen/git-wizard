@@ -25,7 +25,7 @@ global naming configuration. Each platform gates its own Cobertura report at the
 line threshold, and a missing or unreadable report fails that platform's gate.
 Linux explicitly skips Windows InspectCode. Neither host proves the other host's platform-specific tests. macOS is
 refused because there is no matching CI job. Missing required tools fail their gate.
-In full scope (`CONTRACT_SCOPE=all`, used by local preflight, pushes to `main`, and the nightly), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests, and Linux reports an explicit PowerShell skip when pwsh is absent.
+In full scope (`CONTRACT_SCOPE=all`, used by local preflight, pushes to `main`, and the nightly), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests (and reports an explicit skip for the PyYAML workflow contract when PyYAML is absent), and Linux requires PyYAML for the workflow contract (and reports an explicit PowerShell skip when pwsh is absent).
 
 On pull requests the contracts split by platform: both `Preflight contract tests` steps set `CONTRACT_SCOPE=platform`, so `ci/run_contracts.py` runs only the tests classified for that job's platform plus test IDs with no matching module or dotted prefix in `CLASSIFICATION`. `ci/contract_platforms.py` is the reviewable table (module or dotted test id, platform, reason; the longest entry wins). Platform-neutral modules (text, JSON, YAML, Python, Bash or Node checks, simulated hosts) are `linux` and run in the Linux job only; the tests that spawn PowerShell (`test_jb_log_gate`, the two PowerShell tests in `test_developer_tools`, and the bootstrap and single-quote round-trip tests in `test_verify_windows`) are `windows` and run in the Windows job only. Only IDs with no matching module or dotted prefix run on both jobs; a new test inside an already-classified module inherits that module's platform, so contributors must add a dotted-ID override when a test in a classified module requires the other platform. `ci/test_contract_platforms.py` pins that rule, the table's entries and the workflow wiring. Pushes to `main`, the nightly, and local preflight (`ci/preflight.py` forces `CONTRACT_SCOPE=all`) run every test on the host, as does `bash ci/gates.sh contracts` when `CONTRACT_SCOPE` is unset. The changed-path skip below is unchanged and still decides whether the step runs at all.
 
@@ -189,6 +189,12 @@ test recipes. Release, preview and screenshot builds also use
 
 ### Generated test summary
 
+`CI / CI complete (pull_request)` is the last job of every pull request run. It `needs` every other job of the
+workflow, runs under `always()`, and fails unless each needed job ended `success` or `skipped`. Main-only jobs
+(`init-verify`, `publish-report`) are skipped on pull requests, and a trailing `skipped` status does not make Gitea
+re-check a scheduled auto-merge (`merge_when_checks_succeed`); the final job's success does. It has no checkout
+and no restore. `ci/test_ci_complete_job.py` parses the workflow YAML and fails when a job is missing from its `needs`.
+
 `CI / report-guard` runs on every pull request and rejects any PR diff touching
 `TEST-REPORT.md`, including additions and deletions. The report is generated on main
 by CI, never edited in a PR or written by local coverage scripts.
@@ -281,7 +287,7 @@ Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts instal
 `ci/fake_executables.py` (`ci/test_fake_executables.py` tests it): LF scripts, bash must resolve every
 fake name into the fake directory first or the test fails, and git discovery stops at the scratch
 directory so a real git can never adopt the enclosing checkout and reach its remote.
-`ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
+`ci/test_ci_complete_job.py` owns the final-job `needs` inventory. `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
 clean/status failures. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
 verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and
 `.editorconfig`; `.aislop/config.yml`, `.aislop/fork-commit` and

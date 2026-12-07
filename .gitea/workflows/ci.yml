@@ -579,3 +579,27 @@ jobs:
           git -c user.name=test-report-bot -c user.email=test-report-bot@fleet.sticktoitive.net \
             commit -m "chore: regenerate TEST-REPORT.md from $WORKFLOW_RUN"
           git push origin HEAD:main
+
+  # Final pull request job: its success is the last status event of a pull request run, after the
+  # skipped main-only jobs, so Gitea re-checks a scheduled auto-merge (merge_when_checks_succeed),
+  # which a trailing `skipped` status does not trigger. `needs` lists every other job;
+  # ci/test_ci_complete_job.py fails when a job is missing from it.
+  ci-complete:
+    name: CI complete
+    if: always() && github.event_name == 'pull_request'
+    needs: [test-linux, test-windows, init-verify, report-guard, publish-report]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job to be success or skipped
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key' <<< "$NEEDS")
+          if [[ -n "$failed" ]]; then
+            echo "Not success or skipped: $failed" >&2
+            exit 1
+          fi

@@ -17,20 +17,6 @@ public class GitWizardReportAsyncPersistenceTests
 {
     const string OldContent = "{\"old\": true}";
     const string NewContent = "{\"new\": true}";
-    bool _previousSilent;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _previousSilent = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
-    }
-
-    [TearDown]
-    public void TearDown()
-    {
-        GitWizardLog.SilentMode = _previousSilent;
-    }
 
     [Test]
     public async Task SaveAtomicAsync_RoundTripsReport_AndLeavesNoTempFiles()

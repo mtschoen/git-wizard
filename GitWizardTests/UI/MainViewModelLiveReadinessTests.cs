@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -12,9 +11,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveReadinessTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
 
     sealed class FixedClock : TimeProvider
     {

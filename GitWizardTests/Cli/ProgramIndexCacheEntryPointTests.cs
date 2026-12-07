@@ -9,6 +9,9 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class ProgramIndexCacheEntryPointTests
 {
+    [TearDown]
+    public void TearDown() => GitWizardLog.SilentMode = true;
+
     [Test]
     public void ClearIndexCacheParsesWithoutChangingExistingClearFlag()
     {

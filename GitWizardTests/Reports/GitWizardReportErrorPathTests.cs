@@ -10,9 +10,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class GitWizardReportErrorPathTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public void Refresh_SwallowsThrowingHandlerCallbacks()
     {

@@ -4,12 +4,8 @@ using MFTLib.Index;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class BrokerDiscoveryTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public async Task Discovery_FindsRepositoryParentsAndTransfersOwner()
     {

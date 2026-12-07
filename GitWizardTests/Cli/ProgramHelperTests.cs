@@ -20,7 +20,6 @@ public class ProgramHelperTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _tempHome = _sandbox.Path;
     }
@@ -28,6 +27,7 @@ public class ProgramHelperTests
     [TearDown]
     public void TearDown()
     {
+        GitWizardLog.SilentMode = true;
         _sandbox?.Dispose();
         _sandbox = null;
     }

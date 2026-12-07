@@ -15,20 +15,6 @@ namespace GitWizardTests;
 public class GitWizardReportMergeReadFailureTests
 {
     const string ExistingContent = "{\"Repositories\":{\"/untouched\":{\"Marker\":\"kept\"}}}";
-    bool _previousSilent;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _previousSilent = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
-    }
-
-    [TearDown]
-    public void TearDown()
-    {
-        GitWizardLog.SilentMode = _previousSilent;
-    }
 
     [Test]
     public void MergeIntoFile_WhenExistingReportCannotBeRead_ThrowsAndKeepsOriginalBytes()

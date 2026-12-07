@@ -22,7 +22,6 @@ public class ProgramWatchStartupTests
         VolumeChangeSourceFactory._isElevatedOverride = () => true;
         _previousInvokingUser = Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable);
         Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, null);
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _root = Path.Combine(_sandbox.Path, "search");
         Directory.CreateDirectory(_root);
@@ -33,6 +32,7 @@ public class ProgramWatchStartupTests
     {
         try
         {
+            GitWizardLog.SilentMode = true;
             _sandbox?.Dispose();
             _sandbox = null;
         }
@@ -175,7 +175,6 @@ public class ProgramWatchStartupTests
         finally
         {
             GitWizardLog.CloseCurrentLogFile();
-            GitWizardLog.SilentMode = true;
             GitWizardLog.LogMethod = originalLogMethod;
             Environment.SetEnvironmentVariable("GITWIZARD_HOME", _sandbox.Path);
         }

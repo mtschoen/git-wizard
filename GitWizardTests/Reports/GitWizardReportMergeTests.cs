@@ -17,7 +17,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_InsertsNewEntry_WhenFileDoesNotExist()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -37,7 +36,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_PreservesExistingEntries()
     {
-        GitWizardLog.SilentMode = true;
         using var newRepo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -76,7 +74,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_UpdatesExistingTargetEntry()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -109,7 +106,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_FailingTarget_PersistsProbeMemory()
     {
-        GitWizardLog.SilentMode = true;
         using var candidate = new TempDirectory("gw-merge-junk-");
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -129,7 +125,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_ProbesAtCapacity_EvictsLeastRecentlyUsedAndKeepsUnrelatedRepositories()
     {
-        GitWizardLog.SilentMode = true;
         using var candidate = new TempDirectory("gw-merge-capacity-");
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -163,7 +158,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_ValidTarget_RemovesOnlyItsStaleProbeMemory()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -193,7 +187,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_StampsCurrentSchemaVersion()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -218,7 +211,6 @@ public class GitWizardReportMergeTests
     [TestCase(true)]
     public void Merge_CorruptExistingFile_StartsFresh_AndStillWritesTarget(bool hasTargetRepo)
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -250,7 +242,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_ExistingFileWithNoRepositories_AddsRepositoriesNode()
     {
-        GitWizardLog.SilentMode = true;
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -267,7 +258,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_CreatesParentDirectory_WhenMissing()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var subDir = new TempDirectory("gw-merge-dir-");
         var savePath = Path.Combine(subDir.Path, "nested", "report.json");
@@ -288,7 +278,6 @@ public class GitWizardReportMergeTests
     [TestCase(true)]
     public void Merge_EmptyPaths_DoesNotThrow_AndStampsSchema(bool existingFile)
     {
-        GitWizardLog.SilentMode = true;
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -323,7 +312,6 @@ public class GitWizardReportMergeTests
         // CurrentBranch) on UNTOUCHED entries - System.Text.Json won't populate private setters on
         // read, so they round-tripped to null and were omitted on write. The DOM-level merge keeps
         // untouched entries as their original JsonNode, so such fields must survive verbatim.
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -376,7 +364,6 @@ public class GitWizardReportMergeTests
     [Test]
     public void Merge_LargeExistingFile_ReadsCompletelyAndMerges()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");

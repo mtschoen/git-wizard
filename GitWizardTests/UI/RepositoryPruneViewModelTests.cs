@@ -12,9 +12,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class RepositoryPruneViewModelTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static RepositoryNodeViewModel Node(GitWizardRepository repository) => new(repository);
 
     static List<string> SortedPaths(SortMode mode, params GitWizardRepository[] repositories)

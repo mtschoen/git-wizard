@@ -12,7 +12,6 @@ public class SettingsViewModelTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         // Redirect the data dir to temp: these tests construct SettingsViewModel (which loads
         // config) and SaveAsync/Save write it back. Without the redirect they read/write
         // the real ~/.GitWizard/config.json, which caused order-dependent failures.

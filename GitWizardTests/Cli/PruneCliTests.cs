@@ -17,7 +17,11 @@ public class PruneCliTests
     public void SetUp() => _originalVerboseMode = GitWizardLog.VerboseMode;
 
     [TearDown]
-    public void TearDown() => GitWizardLog.VerboseMode = _originalVerboseMode;
+    public void TearDown()
+    {
+        GitWizardLog.VerboseMode = _originalVerboseMode;
+        GitWizardLog.SilentMode = true;
+    }
 
     [Test]
     public void Parse_Prune_DefaultsToDryRunOverBranchesAndStashes()

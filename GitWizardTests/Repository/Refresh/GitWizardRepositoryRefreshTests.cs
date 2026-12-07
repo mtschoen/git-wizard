@@ -8,9 +8,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class GitWizardRepositoryRefreshTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [TestCase(2, 2)]
     [TestCase(16, 10)]
     public void Refresh_PopulatesRecentCommits(int totalCommits, int expectedCount)

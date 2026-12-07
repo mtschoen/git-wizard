@@ -12,7 +12,6 @@ public class GitWizardReportOwnershipTests
     [TestCase(true)]
     public void Refresh_OwnershipBlockedRepository_BypassesProbeMemory(bool caughtInsidePhase)
     {
-        var previousSilentMode = GitWizardLog.SilentMode;
         var previousTypedLogMethod = GitWizardLog.TypedLogMethod;
         var logMessages = new List<string?>();
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -42,7 +41,6 @@ public class GitWizardReportOwnershipTests
 
         try
         {
-            GitWizardLog.SilentMode = true;
             GitWizardLog.TypedLogMethod = (message, _) =>
             {
                 lock (logMessages)
@@ -74,7 +72,6 @@ public class GitWizardReportOwnershipTests
         finally
         {
             GitWizardLog.TypedLogMethod = previousTypedLogMethod;
-            GitWizardLog.SilentMode = previousSilentMode;
         }
     }
 
@@ -83,7 +80,6 @@ public class GitWizardReportOwnershipTests
     public void Refresh_UnsupportedFormatRepository_StaysVisibleWithPlainFormatErrorAndBypassesProbeMemory(
         string gitInitOption, string fallbackDiagnostic, string expectedFormatName)
     {
-        var previousSilentMode = GitWizardLog.SilentMode;
         var previousTypedLogMethod = GitWizardLog.TypedLogMethod;
         var logMessages = new List<string?>();
         using var directory = new TempDirectory("gw-unsupported-format-");
@@ -99,7 +95,6 @@ public class GitWizardReportOwnershipTests
 
         try
         {
-            GitWizardLog.SilentMode = true;
             GitWizardLog.TypedLogMethod = (message, _) =>
             {
                 lock (logMessages)
@@ -137,7 +132,6 @@ public class GitWizardReportOwnershipTests
         finally
         {
             GitWizardLog.TypedLogMethod = previousTypedLogMethod;
-            GitWizardLog.SilentMode = previousSilentMode;
         }
     }
 
@@ -146,7 +140,6 @@ public class GitWizardReportOwnershipTests
     [TestCase("object not found", true)]
     public void Refresh_RepositoryFailure_StaysVisibleAndBypassesProbeMemory(string diagnostic, bool useNotFoundException)
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
         var handler = new RecordingUpdateHandler

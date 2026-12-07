@@ -32,6 +32,7 @@ public class PartialDiscoveryCommandTests
     [TearDown]
     public void TearDown()
     {
+        GitWizardLog.SilentMode = true;
         _discovered.Dispose();
         _sandbox.Dispose();
     }

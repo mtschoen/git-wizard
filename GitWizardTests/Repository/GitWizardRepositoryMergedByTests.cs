@@ -10,12 +10,8 @@ namespace GitWizardTests;
 /// and the local-only branch count on <see cref="GitWizardRepository"/>.
 /// </summary>
 [TestFixture]
-[NonParallelizable]
 public class GitWizardRepositoryMergedByTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static GitWizardRepository Refreshed(GitScenarioRepo scenario, bool computeLocalCommitCount = true)
     {
         var repository = new GitWizardRepository(scenario.Path);

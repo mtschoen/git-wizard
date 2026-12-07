@@ -29,7 +29,6 @@ public class GitWizardReportTests
     [TestCase(true, "all")]
     public async Task GeneratedReport_SetsExpectedBranchScope(bool? allBranches, string expectedScope)
     {
-        GitWizardLog.SilentMode = true;
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var options = allBranches.HasValue ? new GitWizardReportOptions { AllBranches = allBranches.Value } : null;
         var report = await GitWizardReport.GenerateReportAsync(configuration, new List<string>(), options: options);
@@ -88,7 +87,6 @@ public class GitWizardReportTests
     [Test]
     public async Task GenerateReportAsync_WithRealRepo_PopulatesRepository()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = await GitWizardReport.GenerateReportAsync(config, new List<string> { fixture.Path });
@@ -100,7 +98,6 @@ public class GitWizardReportTests
     [Test]
     public async Task GenerateReportAsync_NullPaths_TriesDiscovery()
     {
-        GitWizardLog.SilentMode = true;
         var config = new GitWizardConfiguration
         {
             SearchPaths = [],
@@ -116,7 +113,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_WithUpdateHandler_CallsStartProgressAndUpdateProgress()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
@@ -135,7 +131,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_EmptyPaths_DoesNotThrow()
     {
-        GitWizardLog.SilentMode = true;
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
         Assert.DoesNotThrow(() => report.Refresh(new SortedSet<string>()));
@@ -144,7 +139,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_MultipleNonRepoPaths_AllTracked()
     {
-        GitWizardLog.SilentMode = true;
         using var directory1 = new TempDirectory("gw-nonrepo1-");
         using var directory2 = new TempDirectory("gw-nonrepo2-");
         var dir1 = directory1.Path;
@@ -160,7 +154,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_NonRepository_IsSkippedUntilLastWriteTimeChanges()
     {
-        GitWizardLog.SilentMode = true;
         using var directory = new TempDirectory("gw-nonrepo-memory-");
         var initialWriteTimeUtc = new DateTime(2026, 10, 31, 12, 0, 0, DateTimeKind.Utc);
         Directory.SetLastWriteTimeUtc(directory.Path, initialWriteTimeUtc);
@@ -183,7 +176,6 @@ public class GitWizardReportTests
     [Test]
     public async Task GenerateReportAsync_Rebuilds_SkipPersistedNonRepositories()
     {
-        GitWizardLog.SilentMode = true;
         using var sandbox = new LocalFilesSandbox();
         using var firstDirectory = new TempDirectory("gw-nonrepo-rebuild-first-");
         using var secondDirectory = new TempDirectory("gw-nonrepo-rebuild-second-");
@@ -225,7 +217,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_ProgrammingError_IsNotRememberedAsNonRepository()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
         var handler = new RecordingUpdateHandler
@@ -248,7 +239,6 @@ public class GitWizardReportTests
     [Test]
     public void RefreshSingleRepository_SetsRefreshTimeSeconds()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
@@ -274,7 +264,6 @@ public class GitWizardReportTests
     [Repeat(20)]
     public void Refresh_ConcurrentCallsOnOneReport_DoNotCorruptRepositories()
     {
-        GitWizardLog.SilentMode = true;
         using var repoA = TempRepoFixture.CreateWithInitialCommit();
         using var repoB = TempRepoFixture.CreateWithInitialCommit();
 
@@ -300,7 +289,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_DeletedRepo_TracksDeletedPath()
     {
-        GitWizardLog.SilentMode = true;
         using var tempRepo = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -332,7 +320,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_MixedDeletedAndValid_Repos()
     {
-        GitWizardLog.SilentMode = true;
         using var validRepo = TempRepoFixture.CreateWithInitialCommit();
         using var deleted = new TempDirectory("nonexistent-repo-", create: false);
         var deletedPath = deleted.Path;
@@ -354,7 +341,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_NoDeletedRepos_EmptyDeletedPaths()
     {
-        GitWizardLog.SilentMode = true;
         using var validRepo = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -369,7 +355,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_NonRepoPath_TracksAndPrunesNonRepositoryPath()
     {
-        GitWizardLog.SilentMode = true;
         using var nonRepo = new TempDirectory("not-a-repo-");
         var nonRepoPath = nonRepo.Path;
 
@@ -393,7 +378,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_RecoveredPath_IsNotPrunedAsNonRepository()
     {
-        GitWizardLog.SilentMode = true;
         using var directory = new TempDirectory("recovers-repo-");
         var path = directory.Path;
 
@@ -419,7 +403,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_ValidRepo_EmptyNonRepositoryPaths()
     {
-        GitWizardLog.SilentMode = true;
         using var validRepo = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -434,7 +417,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_DeletedRepos_RemovedFromReportDictionary()
     {
-        GitWizardLog.SilentMode = true;
         using var tempRepo = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -455,7 +437,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_WithFetchRemotes_DoesNotThrow()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -470,7 +451,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_WithDeepRefresh_DoesNotThrow()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -485,7 +465,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_WithAllBranches_PopulatesBranches()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
 
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -500,7 +479,6 @@ public class GitWizardReportTests
     [Test]
     public void Refresh_WithComputeLocalCommitCount_False_SkipsCommitCounting()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AppendCommit("second.txt");
 
@@ -521,7 +499,6 @@ public class GitWizardReportTests
     [Test]
     public async Task GenerateReport_Options_ComputeLocalCommitCount_False_SkipsCounting()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AppendCommit("second.txt");
 
@@ -615,7 +592,6 @@ public class GitWizardReportTests
         // returns keys from the Repositories dictionary (which excludes DeletedPaths and
         // NonRepositoryPaths that were pruned during Refresh).  The CLI calls this when
         // saving repositories.txt back to disk, so stale entries never get persisted.
-        GitWizardLog.SilentMode = true;
         using var validRepo = TempRepoFixture.CreateWithInitialCommit();
         using var nonRepo = new TempDirectory("not-a-repo-");
         var nonRepoPath = nonRepo.Path;
@@ -649,7 +625,6 @@ public class GitWizardReportTests
         // repositories.txt either.  Deleted paths are transient (unmounted drive) but
         // the CLI doesn't save them to cache because they were removed from Repositories
         // before GetRepositoryPaths was called.
-        GitWizardLog.SilentMode = true;
         using var tempRepo = TempRepoFixture.CreateWithInitialCommit();
         var deletedPath = tempRepo.Path;
 
@@ -686,7 +661,6 @@ public class GitWizardReportTests
     {
         // End-to-end: valid repo + non-repo directory + deleted directory => only the valid
         // repo appears in GetRepositoryPaths, matching the CLI's save-back-to-cache behavior.
-        GitWizardLog.SilentMode = true;
         using var validRepo = TempRepoFixture.CreateWithInitialCommit();
         using var nonRepo = new TempDirectory("not-a-repo-");
         var nonRepoPath = nonRepo.Path;

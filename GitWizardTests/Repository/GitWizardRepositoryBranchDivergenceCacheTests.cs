@@ -14,8 +14,8 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class GitWizardRepositoryBranchDivergenceCacheTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
+    [TearDown]
+    public void TearDown() => GitWizardLog.SilentMode = true;
 
     [Test]
     public void Refresh_WithUnchangedTips_HitsCacheAndSkipsComputations()

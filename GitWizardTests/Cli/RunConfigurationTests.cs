@@ -21,7 +21,6 @@ sealed class RunConfigurationTests
         _originalVerboseMode = GitWizardLog.VerboseMode;
         _originalSilentMode = GitWizardLog.SilentMode;
         _originalLogMethod = GitWizardLog.LogMethod;
-        GitWizardLog.SilentMode = true;
     }
 
     [TearDown]

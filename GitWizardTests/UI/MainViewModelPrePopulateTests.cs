@@ -9,9 +9,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelPrePopulateTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
 

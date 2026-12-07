@@ -18,7 +18,6 @@ public class OnDiskPathCasingTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _tempDirectory = new TempDirectory("gw-casing-");
         _storedRoot = Path.Combine(_tempDirectory.Path, "MixedCaseRoot");
         Directory.CreateDirectory(_storedRoot);

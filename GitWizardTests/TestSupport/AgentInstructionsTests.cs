@@ -3,6 +3,7 @@ namespace GitWizardTests.TestSupport;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using GitWizard;
 using GitWizard.CLI;
 using NUnit.Framework.Interfaces;
 
@@ -142,6 +143,7 @@ public class AgentInstructionsTests
         finally
         {
             Console.SetOut(original);
+            GitWizardLog.SilentMode = true;
         }
     }
 }

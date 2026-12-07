@@ -22,9 +22,6 @@ public class RepositoryCommandsViewModelTests
             => throw new InvalidOperationException("dialog host is gone");
     }
 
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static void ConfigureForkPath(string forkPath)
     {
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();

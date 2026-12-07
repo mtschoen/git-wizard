@@ -9,9 +9,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelRefreshPruneTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
     static GitWizardRepository Repo(string workingDirectory) => new(workingDirectory);

@@ -12,9 +12,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveStartupTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel NewViewModel()
         => TestViewModels.Create();
 

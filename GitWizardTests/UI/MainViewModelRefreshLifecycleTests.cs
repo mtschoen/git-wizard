@@ -21,7 +21,6 @@ public class MainViewModelRefreshLifecycleTests
         _originalLogMethod = GitWizardLog.LogMethod;
         _originalTypedLogMethod = GitWizardLog.TypedLogMethod;
         _originalSilentMode = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
     }
 
     [TearDown]

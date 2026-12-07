@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -26,7 +25,6 @@ public class LiveTerminalJournalHintTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _source = new DiagnosticVolumeChangeSource();
         _main = TestViewModels.Create(dispatcher: _dispatcher);

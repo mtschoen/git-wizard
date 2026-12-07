@@ -38,7 +38,6 @@ public class GitWizardReportDiscoveryProgressTests
     [Repeat(50)]
     public async Task GetRepositoryPaths_ParallelProgress_ReachesTotal()
     {
-        GitWizardLog.SilentMode = true;
         var configuration = new GitWizardConfiguration { SearchPaths = [.. _searchPaths] };
         var report = new GitWizardReport(configuration);
         var handler = new RecordingUpdateHandler();
@@ -113,7 +112,6 @@ public class GitWizardReportDiscoveryProgressTests
     [Test]
     public async Task GetRepositoryPaths_EmptyOrNonExistentSearchPath_FindsNothing()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
         report.SearchPaths.Add("/nonexistent/search/path");
         var paths = new SortedSet<string>();

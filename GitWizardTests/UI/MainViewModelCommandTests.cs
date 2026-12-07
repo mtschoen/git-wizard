@@ -13,9 +13,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelCommandTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static RepositoryNodeViewModel Node(string workingDirectory)
         => new(new GitWizardRepository(workingDirectory));
 

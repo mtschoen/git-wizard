@@ -8,12 +8,8 @@ namespace GitWizardTests;
 /// Exercises the positive display and filter states of <see cref="RepositoryNodeViewModel"/>.
 /// Only the checkout test needs a working tree.
 /// </summary>
-[NonParallelizable]
 public class RepositoryNodeViewModelStateTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static GitWizardRepository UninitializedSubmoduleRepository()
     {
         var repository = new GitWizardRepository("/x")

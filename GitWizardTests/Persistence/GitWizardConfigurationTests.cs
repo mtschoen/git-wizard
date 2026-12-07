@@ -12,7 +12,6 @@ public class GitWizardConfigurationTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
 
         // Redirect the data dir to a temp folder so GetGlobalConfigurationPath() resolves there,
         // NOT the real ~/.GitWizard. Without this, SaveGlobalConfiguration_SavesConfiguration writes

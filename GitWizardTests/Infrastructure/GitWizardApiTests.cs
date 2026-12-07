@@ -12,7 +12,6 @@ public class GitWizardApiTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _tempDirectory = new TempDirectory("GitWizardApiTests");
         _tempRoot = _tempDirectory.Path;
     }

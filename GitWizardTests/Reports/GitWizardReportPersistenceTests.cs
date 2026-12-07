@@ -9,15 +9,12 @@ public class GitWizardReportPersistenceTests
 {
     LocalFilesSandbox? _sandbox;
     string? _tempRoot;
-    bool _previousSilent;
     bool _previousVerbose;
 
     [SetUp]
     public void SetUp()
     {
-        _previousSilent = GitWizardLog.SilentMode;
         _previousVerbose = GitWizardLog.VerboseMode;
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _tempRoot = _sandbox.Path;
     }
@@ -27,7 +24,6 @@ public class GitWizardReportPersistenceTests
     {
         _sandbox?.Dispose();
         _sandbox = null;
-        GitWizardLog.SilentMode = _previousSilent;
         GitWizardLog.VerboseMode = _previousVerbose;
     }
 

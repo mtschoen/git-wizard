@@ -314,7 +314,6 @@ public class RepositoryPendingChangesStatusTests
     public async Task GenerateReportAsync_CarriesCachedStatusRoutingForSmallRepository(
         double cachedStatusSeconds, bool cachedUseCliStatus)
     {
-        GitWizardLog.SilentMode = true;
         using var sandbox = new LocalFilesSandbox();
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var cachedReport = new GitWizardReport();

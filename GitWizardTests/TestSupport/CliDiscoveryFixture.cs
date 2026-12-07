@@ -35,8 +35,6 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
         NoMft = noMft;
         _extraArgs = extraArgs;
 
-        GitWizardLog.SilentMode = true;
-
         try
         {
             var nonNtfsPath = sharedDirectoryMapper is null ? MapSharedDirectory() : sharedDirectoryMapper();
@@ -243,6 +241,8 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // CliParser.Parse in RunAsync sets SilentMode to false; restore the assembly default.
+        GitWizardLog.SilentMode = true;
         Dependencies.Dispose();
 
         if (_substDrive is not null)

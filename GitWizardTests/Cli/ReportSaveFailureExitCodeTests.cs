@@ -11,6 +11,9 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class ReportSaveFailureExitCodeTests
 {
+    [TearDown]
+    public void TearDown() => GitWizardLog.SilentMode = true;
+
     [Test]
     public async Task Report_WhenSavePathIsADirectory_ExitsFourAndExplainsOnStderr()
     {

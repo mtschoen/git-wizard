@@ -12,7 +12,6 @@ public class GitWizardApiDiscoveryTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _tempDirectory = new TempDirectory("gw-disc-test-");
         _tempRoot = _tempDirectory.Path;
     }

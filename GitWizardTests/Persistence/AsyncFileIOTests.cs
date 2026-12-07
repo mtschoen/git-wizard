@@ -12,7 +12,6 @@ public class AsyncFileIOTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         // Redirect the data dir to temp so cache/config/report I/O is fully isolated. This
         // replaces the old hack of deleting the real ~/.GitWizard cache files in teardown.
         _sandbox = new LocalFilesSandbox();

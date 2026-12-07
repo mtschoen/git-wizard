@@ -50,6 +50,12 @@ streams; the current directory; and Windows process-token privileges (including
 do not change the parent process environment, but writes to inherited shared home
 files still require isolation.
 
+Assembly setup sets `GitWizardLog.SilentMode = true` once, so a fixture needs no
+per-fixture write and that write alone no longer forces it to run serially. A serial
+fixture that needs the default sets `SilentMode = false` itself and restores `true`
+in teardown. `CliParser.Parse` writes `SilentMode` (false unless `--silent`), so a
+fixture that calls it is serial and restores `true` in teardown.
+
 NUnit runs non-parallel fixtures in exclusive shifts, separate from parallel
 fixtures, so readers do not also need marking solely because an exclusive fixture
 writes the state they read. Assembly setup establishes the isolated fallback home

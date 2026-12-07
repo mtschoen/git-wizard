@@ -26,7 +26,6 @@ public class JournalSettingsIntegrationTests
     [SetUp]
     public async Task SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _source = new FakeJournalSettingsSource();
         _main = TestViewModels.Create(dispatcher: _dispatcher);

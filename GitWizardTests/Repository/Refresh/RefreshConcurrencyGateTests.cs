@@ -10,13 +10,11 @@ namespace GitWizardTests;
 /// (e.g. a Live-watch refresh racing a batch refresh) must serialize rather than interleave their
 /// field writes.
 /// </summary>
-[NonParallelizable]
 public class RefreshConcurrencyGateTests
 {
     [Test]
     public async Task Refresh_ConcurrentCallsOnOneRepository_DoNotInterleave()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
@@ -65,7 +63,6 @@ public class RefreshConcurrencyGateTests
     [Test]
     public async Task RefreshWithOutcome_ConcurrentCalls_ReturnPerCallOutcomes()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
         using var coordinator = new OutcomeRefreshCoordinator(repository);

@@ -7,12 +7,8 @@ namespace GitWizardTests;
 // Covers RepositoryListViewModel.cs (ApplyFilterAndGrouping thread ownership of AllRepositories and PendingGroups).
 // RefreshAsync's ConfigureAwait(false) tail reaches ApplyFilterAndGrouping on a pool thread while
 // the UI thread owns the plain collections the rebuild enumerates and clears (issue 773).
-[NonParallelizable]
 public class MainViewModelRefreshTailThreadTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static GitWizardRepository Repo(string workingDirectory) => new(workingDirectory);
 
     // Parks the UI thread until released, so work posted meanwhile is observably not yet run.

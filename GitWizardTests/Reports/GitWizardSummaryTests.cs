@@ -2,13 +2,11 @@ using GitWizard;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class GitWizardSummaryTests
 {
     [Test]
     public void FromReport_CountsDirtyRepos()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
         var clean = new GitWizardRepository("c:\\clean");
         clean.Refresh();
@@ -26,7 +24,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_CountsMergedBranches()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
 
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -53,7 +50,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_BehindRemote_CountsItAndRecordsTheReason()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
 
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -88,7 +84,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_DirtyRepo_CountsItAndRecordsTheReasons()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         File.WriteAllText(Path.Combine(fixture.Path, "uncommitted.txt"), "dirty");
         var repository = new GitWizardRepository(fixture.Path);
@@ -117,7 +112,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_StaleRepo_CountsItAsStale()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit(DateTimeOffset.Now.AddDays(-60));
         var repository = new GitWizardRepository(fixture.Path);
         repository.Refresh();

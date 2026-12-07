@@ -11,9 +11,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveEventTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel NewViewModel(TimeProvider? timeProvider = null)
     {
         var viewModel = TestViewModels.Create(timeProvider: timeProvider);

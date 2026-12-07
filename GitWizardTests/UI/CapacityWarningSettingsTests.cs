@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -23,7 +22,6 @@ public class CapacityWarningSettingsTests
     [SetUp]
     public async Task SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _preparations = [];
         _sources = [];

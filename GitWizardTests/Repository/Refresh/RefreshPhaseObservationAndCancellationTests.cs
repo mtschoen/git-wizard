@@ -16,7 +16,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_MoreRepositoriesThanPoolThreads_AllReachPhase1WithoutTimeout()
     {
-        GitWizardLog.SilentMode = true;
         var repositoryCount = Math.Max(8, Environment.ProcessorCount * 2);
         var fixtures = new List<TempRepoFixture>();
 
@@ -82,7 +81,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_Cancelled_StopsAtPhaseBoundary()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
@@ -103,7 +101,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_CancellationAfterMalformedPhase_DoesNotRecordCandidate()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
         var handler = new RecordingUpdateHandler
@@ -158,7 +155,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_PreCancelledToken_DoesNotRunPhases()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
@@ -181,7 +177,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_TimedOutViaRefreshTimeout_MarksRefreshFailed()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var previousTimeout = GitWizardReport.RefreshTimeout;
 
@@ -229,7 +224,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_CancelledInsideSubmoduleLoop_StopsParentAndChild()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule("sub");
         var repository = new GitWizardRepository(fixture.Path);
@@ -276,7 +270,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_CancelledInsideWorktreeLoop_StopsParentAndChild()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddWorktree("test-wt");
         var repository = new GitWizardRepository(fixture.Path);

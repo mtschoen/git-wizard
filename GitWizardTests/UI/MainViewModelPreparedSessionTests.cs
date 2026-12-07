@@ -16,9 +16,6 @@ public class MainViewModelPreparedSessionTests
 {
     static MainViewModel NewViewModel() => TestViewModels.Create();
 
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public async Task SetPreparedDiscoveryIndexAsync_ReplacesAndDisposesOldIndex()
     {

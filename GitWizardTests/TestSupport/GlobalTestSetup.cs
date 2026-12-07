@@ -55,6 +55,10 @@ public class GlobalTestSetup
         Directory.CreateDirectory(_home);
         Environment.SetEnvironmentVariable("GITWIZARD_HOME", _home);
         TestUtilities.DefaultHome = _home;
+
+        // Silence GitWizardLog once for the whole assembly so fixtures need no per-fixture write and can run in
+        // parallel. A serial fixture that needs the default (false) sets it itself and restores true in teardown.
+        GitWizardLog.SilentMode = true;
     }
 
     [OneTimeTearDown]

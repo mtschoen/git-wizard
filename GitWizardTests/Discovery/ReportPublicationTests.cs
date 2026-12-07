@@ -15,13 +15,13 @@ public class ReportPublicationTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
     }
 
     [TearDown]
     public void TearDown()
     {
+        GitWizardLog.SilentMode = true;
         _sandbox?.Dispose();
         _sandbox = null;
     }

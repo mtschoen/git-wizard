@@ -19,6 +19,7 @@ public class TagsAndBranchesCliTests
     public void TearDown()
     {
         GitWizardLog.VerboseMode = _originalVerboseMode;
+        GitWizardLog.SilentMode = true;
     }
 
     [Test]

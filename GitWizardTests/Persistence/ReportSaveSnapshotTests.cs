@@ -18,47 +18,38 @@ public class ReportSaveSnapshotTests
     [TestCase(true, TestName = "SaveAsync_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState_Issue772")]
     public async Task Save_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState(bool asyncSave)
     {
-        var previousSilent = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
-        try
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        string expectedBranch;
+        using (var gitRepository = new Repository(fixture.Path))
         {
-            using var fixture = TempRepoFixture.CreateWithInitialCommit();
-            string expectedBranch;
-            using (var gitRepository = new Repository(fixture.Path))
-            {
-                expectedBranch = gitRepository.Head.FriendlyName;
-                gitRepository.Network.Remotes.Add("origin", "https://example.invalid/repo.git");
-            }
-
-            await File.WriteAllTextAsync(Path.Combine(fixture.Path, "dirty.txt"), "pending");
-            using var directory = new TempDirectory();
-            var path = Path.Combine(directory.Path, "report.json");
-
-            // Warm up serializer metadata before measuring the save thread's lock wait.
-            _ = new GitWizardReport { Repositories = { ["warmup"] = new GitWizardRepository("warmup") } }
-                .CreateSerializationNode();
-
-            await using var harness = new ConcurrentSaveHarness(fixture.Path, path, asyncSave);
-            var existedWhileRefreshPaused = await harness.RunConcurrentRefreshAndSaveAsync();
-
-            var saved = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
-            var savedRepository = saved[nameof(GitWizardReport.Repositories)]![fixture.Path]!.AsObject();
-            string[] expectedRemotes = ["https://example.invalid/repo.git"];
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(existedWhileRefreshPaused, Is.False,
-                    "Save must wait on the repository's refresh gate before opening or writing the destination file.");
-                Assert.That((string?)savedRepository[nameof(GitWizardRepository.CurrentBranch)], Is.EqualTo(expectedBranch));
-                Assert.That((bool?)savedRepository[nameof(GitWizardRepository.HasPendingChanges)], Is.True);
-                Assert.That((int?)savedRepository[nameof(GitWizardRepository.NumberOfPendingChanges)], Is.EqualTo(1));
-                Assert.That(savedRepository[nameof(GitWizardRepository.IsRefreshing)], Is.Null);
-                Assert.That(savedRepository[nameof(GitWizardRepository.RemoteUrls)]!.AsArray().Select(node => (string?)node!),
-                    Is.EqualTo(expectedRemotes));
-            }
+            expectedBranch = gitRepository.Head.FriendlyName;
+            gitRepository.Network.Remotes.Add("origin", "https://example.invalid/repo.git");
         }
-        finally
+
+        await File.WriteAllTextAsync(Path.Combine(fixture.Path, "dirty.txt"), "pending");
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "report.json");
+
+        // Warm up serializer metadata before measuring the save thread's lock wait.
+        _ = new GitWizardReport { Repositories = { ["warmup"] = new GitWizardRepository("warmup") } }
+            .CreateSerializationNode();
+
+        await using var harness = new ConcurrentSaveHarness(fixture.Path, path, asyncSave);
+        var existedWhileRefreshPaused = await harness.RunConcurrentRefreshAndSaveAsync();
+
+        var saved = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        var savedRepository = saved[nameof(GitWizardReport.Repositories)]![fixture.Path]!.AsObject();
+        string[] expectedRemotes = ["https://example.invalid/repo.git"];
+        using (Assert.EnterMultipleScope())
         {
-            GitWizardLog.SilentMode = previousSilent;
+            Assert.That(existedWhileRefreshPaused, Is.False,
+                "Save must wait on the repository's refresh gate before opening or writing the destination file.");
+            Assert.That((string?)savedRepository[nameof(GitWizardRepository.CurrentBranch)], Is.EqualTo(expectedBranch));
+            Assert.That((bool?)savedRepository[nameof(GitWizardRepository.HasPendingChanges)], Is.True);
+            Assert.That((int?)savedRepository[nameof(GitWizardRepository.NumberOfPendingChanges)], Is.EqualTo(1));
+            Assert.That(savedRepository[nameof(GitWizardRepository.IsRefreshing)], Is.Null);
+            Assert.That(savedRepository[nameof(GitWizardRepository.RemoteUrls)]!.AsArray().Select(node => (string?)node!),
+                Is.EqualTo(expectedRemotes));
         }
     }
 

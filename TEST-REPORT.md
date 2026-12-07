@@ -1,16 +1,20 @@
 # Test report: generated on main by CI; must not be edited in a pull request
 
-Source commit: 865eb3eddc57ffd548167ee3782286772b344507
-Workflow run: 68010
-Generated at: 2026-12-07T16:07:06Z (workflow run creation time).
+Source commit: c3b4aaa38f4d9f663a34bf8c26645001ec723155
+Workflow run: 68091
+Generated at: 2026-12-07T17:39:56Z (workflow run creation time).
 
 ## Windows
+
+Results reused from workflow run 68034, which tested commit d9a1d01d72a8250ab8a8292a94c344181537cafb with a byte-identical tree.
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
 | GitWizardTests | 2933 | 2819 | 0 | 114 |
 
 ## Linux
+
+Results reused from workflow run 68034, which tested commit d9a1d01d72a8250ab8a8292a94c344181537cafb with a byte-identical tree.
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |

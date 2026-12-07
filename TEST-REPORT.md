@@ -1,12 +1,10 @@
 # Test report: generated on main by CI; must not be edited in a pull request
 
-Source commit: 1a3fca86c5307df31645a6127cadda57ae72d6fc
-Workflow run: 67250
-Generated at: 2026-12-07T07:06:01Z (workflow run creation time).
+Source commit: d15a1fe0416ed55dbf1bb1af9573af8fb52cf328
+Workflow run: 67624
+Generated at: 2026-12-07T11:19:55Z (workflow run creation time).
 
 ## Windows
-
-Results reused from workflow run 67156, which tested commit edfed6ec089481612693ccb10a3e6f6a9e5bf8fb with a byte-identical tree.
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
@@ -14,14 +12,12 @@ Results reused from workflow run 67156, which tested commit edfed6ec089481612693
 
 ## Linux
 
-Results reused from workflow run 67156, which tested commit edfed6ec089481612693ccb10a3e6f6a9e5bf8fb with a byte-identical tree.
-
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
 | GitWizardTests | 2916 | 2837 | 0 | 79 |
 
 | Managed coverage | Line | Branch |
 | --- | ---: | ---: |
-| coverage.cobertura.xml | 92.55% | 88.06% |
+| coverage.cobertura.xml | 92.53% | 88.03% |
 
 Full TRX and coverage reports are retained as CI artifacts.

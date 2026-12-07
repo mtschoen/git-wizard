@@ -60,6 +60,13 @@ cache miss) is low-frequency and self-correcting on the next full scan, and a lo
 add cross-process coordination complexity for little benefit. Callers that need a guaranteed
 merge of disjoint updates must serialize their writes externally.
 
+A targeted merge (`MergeIntoFile`, `MergeIntoFileAsync`, `--merge`) creates the report when the file
+is missing. When an existing file contains malformed JSON, the parse failure is logged and the merge
+restarts from an empty report; syntactically valid JSON whose root is not an object (for example,
+`[1,2]`) also restarts from an empty report without logging. Any other failure to read an existing
+report, such as a sharing violation or denied access, reaches the caller and leaves the file
+untouched; the merge never publishes over a report it could not read.
+
 ## Top-level fields
 
 | Field | Type | Description |

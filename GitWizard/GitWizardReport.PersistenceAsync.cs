@@ -60,24 +60,22 @@ public partial class GitWizardReport
 
     /// <summary>
     /// Asynchronous counterpart of <see cref="ReadJsonObjectFromFile"/>: reads through an overlapped
-    /// file handle, returns null for a missing or unparseable file, and lets cancellation propagate.
+    /// file handle, returns null for a missing or malformed file, and lets cancellation and every
+    /// other read failure propagate.
     /// </summary>
     internal static async Task<JsonObject?> ReadJsonObjectFromFileAsync(string path,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
+        byte[] buffer;
+        int totalRead;
         try
         {
             using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 FileOptions.Asynchronous);
             var length = checked((int)RandomAccess.GetLength(handle));
-            var buffer = new byte[length];
-            var totalRead = 0;
+            buffer = new byte[length];
+            totalRead = 0;
             while (totalRead < length)
             {
                 var read = await RandomAccess.ReadAsync(handle, buffer.AsMemory(totalRead), totalRead, cancellationToken)
@@ -89,15 +87,13 @@ public partial class GitWizardReport
 
                 totalRead += read;
             }
-
-            return JsonNode.Parse(buffer.AsSpan(0, totalRead)) as JsonObject;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            GitWizardLog.LogException(exception,
-                $"Failed to read/parse report at {path}; starting merge from an empty report.");
             return null;
         }
+
+        return ParseReportObject(buffer.AsSpan(0, totalRead), path);
     }
 
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)

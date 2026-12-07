@@ -188,19 +188,21 @@ public partial class GitWizardReport
         }
     }
 
+    /// <summary>
+    /// Reads the existing report as a JSON DOM. Returns null for a missing file (the merge creates
+    /// it) and for malformed JSON (the merge restarts from an empty report); any other failure to
+    /// read an existing file propagates so the merge cannot publish over a report it never saw.
+    /// </summary>
     static JsonObject? ReadJsonObjectFromFile(string path)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
+        byte[] buffer;
+        int totalRead;
         try
         {
             using var handle = File.OpenHandle(path);
             var length = checked((int)RandomAccess.GetLength(handle));
-            var buffer = new byte[length];
-            var totalRead = 0;
+            buffer = new byte[length];
+            totalRead = 0;
             while (totalRead < length)
             {
                 var read = RandomAccess.Read(handle, buffer.AsSpan(totalRead), totalRead);
@@ -211,13 +213,42 @@ public partial class GitWizardReport
 
                 totalRead += read;
             }
-            var text = System.Text.Encoding.UTF8.GetString(buffer, 0, totalRead);
-            return JsonNode.Parse(text) as JsonObject;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
+        var text = System.Text.Encoding.UTF8.GetString(buffer, 0, totalRead);
+        return ParseReportObject(text, path);
+    }
+
+    /// <summary>Parses report JSON text; malformed JSON is logged and treated as an empty report.</summary>
+    static JsonObject? ParseReportObject(string json, string path)
+    {
+        try
+        {
+            return JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException exception)
         {
             GitWizardLog.LogException(exception,
-                $"Failed to read/parse report at {path}; starting merge from an empty report.");
+                $"Failed to parse report at {path}; starting merge from an empty report.");
+            return null;
+        }
+    }
+
+    /// <summary>Parses report bytes; malformed JSON is logged and treated as an empty report.</summary>
+    static JsonObject? ParseReportObject(ReadOnlySpan<byte> utf8Json, string path)
+    {
+        try
+        {
+            return JsonNode.Parse(utf8Json) as JsonObject;
+        }
+        catch (JsonException exception)
+        {
+            GitWizardLog.LogException(exception,
+                $"Failed to parse report at {path}; starting merge from an empty report.");
             return null;
         }
     }

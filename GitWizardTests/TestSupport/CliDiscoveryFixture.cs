@@ -6,8 +6,6 @@ namespace GitWizardTests.TestSupport;
 
 sealed class CliDiscoveryFixture : IAsyncDisposable
 {
-    const string SubstMutexName = @"Global\GitWizardTests.SubstDrive";
-
     readonly string _command;
     readonly string[] _extraArgs;
     string? _substDrive;
@@ -143,7 +141,12 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
 
     static int RunSubstWithMutex(string arguments, string operationDescription)
     {
-        using var mutex = new Mutex(initiallyOwned: false, SubstMutexName);
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("subst drive mappings exist only on Windows.");
+        }
+
+        using var mutex = SubstMutex.Open();
         var acquired = false;
         try
         {

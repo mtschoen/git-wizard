@@ -101,6 +101,9 @@ public class IndexVolumeChangeSourceCompletionTests
 
         await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
         await WaitUntilAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.Excluded);
+        // Neither signal above means the in-flight reconciliation has returned: settle the queued
+        // catch-up work so a stale CaughtUp publication cannot land after the negative assertions.
+        await scenario.Source.WaitForCatchUpWorkForTestAsync().WaitAsync(TestTimeouts.HangGuard);
 
         using (Assert.EnterMultipleScope())
         {

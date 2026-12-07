@@ -17,6 +17,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     static readonly SyntheticJournalCursor CaughtUpCursor = new(100UL, 1500L);
     static readonly SyntheticJournalCursor WatchCursor = new(100UL, 2000L);
 
+    readonly ControlledDelayClock _clock = new();
     readonly PackedIndexFixture _files = new();
     readonly List<InProcessBrokerHandle> _processes = [];
     readonly ScriptedBrokerVolumes _volumes;
@@ -111,7 +112,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         ConnectionCount++;
-        var handle = BrokerTestHarness.StartInProcess(_volumes);
+        var handle = BrokerTestHarness.StartInProcess(_volumes, _clock);
         lock (_processes)
         {
             _processes.Add(handle);

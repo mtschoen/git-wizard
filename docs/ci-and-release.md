@@ -277,6 +277,10 @@ deleting `WINDOWS_CI`, rerun the full workflow for that tag. Running Windows CI 
 
 `tools/ci-preflight.sh` / `ci/preflight.py` implement host selection, aggregation,
 stamp publication and skip reporting; `ci/test_preflight.py` tests those paths.
+Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts install them through
+`ci/fake_executables.py` (`ci/test_fake_executables.py` tests it): LF scripts, bash must resolve every
+fake name into the fake directory first or the test fails, and git discovery stops at the scratch
+directory so a real git can never adopt the enclosing checkout and reach its remote.
 `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
 clean/status failures. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
 verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and

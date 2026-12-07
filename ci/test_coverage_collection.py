@@ -6,12 +6,12 @@ short (docs/testing.md, Coverage collection). The fake dotnet below is the execu
 boundary: it records the environment and arguments the real gate recipe hands it.
 """
 
-import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+import fake_executables
 from bash_resolution import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,16 +33,16 @@ class CoverageCollectionTests(unittest.TestCase):
         scratch = ROOT / "artifacts"
         scratch.mkdir(exist_ok=True)
         directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
-        executables = directory / "executables"
-        executables.mkdir()
-        executable = executables / "dotnet"
-        executable.write_text(RECORDING_DOTNET, newline="\n")
-        executable.chmod(0o755)
+        fakes = fake_executables.install(
+            directory / "executables",
+            {"dotnet": RECORDING_DOTNET},
+            bash=BASH,
+            ceiling=directory,
+        )
         for caller_value in (None, "100"):
             with self.subTest(caller_value=caller_value):
                 environment = dict(
-                    os.environ,
-                    PATH=f"{executables}{os.pathsep}{os.environ['PATH']}",
+                    fakes,
                     RECORD_DIRECTORY=str(directory),
                     CI_RESULTS_DIRECTORY=str(directory / "results"),
                 )

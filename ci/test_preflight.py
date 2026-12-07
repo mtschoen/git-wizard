@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import fake_executables
 import preflight
 from bash_resolution import resolve_bash
 
@@ -71,13 +72,11 @@ class PreflightTests(unittest.TestCase):
         scratch = ROOT / "artifacts"
         scratch.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
-            executable = Path(directory) / "dotnet"
-            executable.write_text(
-                '#!/usr/bin/env bash\necho fake-dotnet "$@"\nexit 7\n'
-            )
-            executable.chmod(0o755)
-            environment = dict(
-                os.environ, PATH=f"{directory}{os.pathsep}{os.environ['PATH']}"
+            environment = fake_executables.install(
+                directory,
+                {"dotnet": '#!/usr/bin/env bash\necho fake-dotnet "$@"\nexit 7\n'},
+                bash=BASH,
+                ceiling=directory,
             )
             result = subprocess.run(
                 [
@@ -234,17 +233,12 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(0, preflight.run(["--only", "coverage"]))
         self.assertEqual([results, results], observed)
 
-        executables = self.directory / "executables"
-        executables.mkdir()
-        for name, source in {
+        scripts = {
             "uname": "#!/usr/bin/env bash\necho Linux\n",
             "dotnet": '#!/usr/bin/env bash\nwhile [[ "$1" != --results-directory ]]; do shift; done\nmkdir -p "$2"\nreport=$(mktemp -d "$2/run-XXXXXXXX")\nprintf \'<coverage><packages><package><classes><class filename="sample.cs"><lines><line number="1" hits="%s"/></lines></class></classes></package></packages></coverage>\' "$COVERAGE_HITS" > "$report/coverage.cobertura.xml"\n',
-        }.items():
-            executable = executables / name
-            executable.write_text(source)
-            executable.chmod(0o755)
-        environment = dict(
-            os.environ, PATH=f"{executables}{os.pathsep}{os.environ['PATH']}"
+        }
+        environment = fake_executables.install(
+            self.directory / "executables", scripts, bash=BASH, ceiling=self.directory
         )
         for hits in ("1", "0"):
             environment["COVERAGE_HITS"] = hits
@@ -338,16 +332,16 @@ class PreflightTests(unittest.TestCase):
 
     def test_aislop_prepare_uses_external_state_and_fetches_pin(self):
         commit = (ROOT / ".aislop/fork-commit").read_text().strip()
-        executable_directory = self.directory / "executables"
-        executable_directory.mkdir()
         log = self.directory / "commands.log"
-        for name, source in {
-            "git": '#!/usr/bin/env bash\n[[ "$1" == -C && "$2" -ef "$EXPECTED_CLONE" ]] || exit 9\nprintf "%s\\n" "${*:3}" >> "$COMMAND_LOG"\n',
-            "npx": '#!/usr/bin/env bash\nprintf "npx %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
-        }.items():
-            executable = executable_directory / name
-            executable.write_text(source)
-            executable.chmod(0o755)
+        fakes = fake_executables.install(
+            self.directory / "executables",
+            {
+                "git": '#!/usr/bin/env bash\n[[ "$1" == -C && "$2" -ef "$EXPECTED_CLONE" ]] || exit 9\nprintf "%s\\n" "${*:3}" >> "$COMMAND_LOG"\n',
+                "npx": '#!/usr/bin/env bash\nprintf "npx %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
+            },
+            bash=BASH,
+            ceiling=self.directory,
+        )
         for state_variable in (
             "LOCALAPPDATA",
             "XDG_STATE_HOME",
@@ -367,7 +361,7 @@ class PreflightTests(unittest.TestCase):
                 (clone / "package.json").write_text(
                     '{"packageManager": "pnpm@12.14.0"}\n'
                 )
-                environment = dict(os.environ)
+                environment = dict(fakes)
                 for variable in (
                     "AISLOP_TOOL_DIRECTORY",
                     "RUNNER_TEMP",
@@ -378,7 +372,6 @@ class PreflightTests(unittest.TestCase):
                 environment.update(
                     {
                         state_variable: state.as_posix(),
-                        "PATH": f"{executable_directory}{os.pathsep}{os.environ['PATH']}",
                         "COMMAND_LOG": str(log),
                         "EXPECTED_CLONE": clone.as_posix(),
                     }
@@ -428,22 +421,19 @@ class PreflightTests(unittest.TestCase):
         (clone / "package.json").write_text('{"packageManager": "pnpm@12.14.0"}\n')
         write_scanner_cli(clone, passing_report())
         (clone / ".git/build-receipt").write_text(commit + "\n")
-        executables = self.directory / "executables"
-        executables.mkdir()
-        for name, source in {
-            "git": f'#!/usr/bin/env bash\nif [[ "$3" == rev-parse ]]; then echo {commit}; fi\n',
-            "npx": '#!/usr/bin/env bash\nexit "${PREPARE_EXIT:-0}"\n',
-            # End the optional heartbeat without waiting on a real clock.
-            "sleep": "#!/usr/bin/env bash\nexit 1\n",
-        }.items():
-            executable = executables / name
-            executable.write_text(source)
-            executable.chmod(0o755)
-        return clone, dict(
-            os.environ,
-            AISLOP_TOOL_DIRECTORY=clone.as_posix(),
-            PATH=f"{executables}{os.pathsep}{os.environ['PATH']}",
+        environment = fake_executables.install(
+            self.directory / "executables",
+            {
+                "git": f'#!/usr/bin/env bash\nif [[ "$3" == rev-parse ]]; then echo {commit}; fi\n',
+                "npx": '#!/usr/bin/env bash\nexit "${PREPARE_EXIT:-0}"\n',
+                # End the optional heartbeat without waiting on a real clock.
+                "sleep": "#!/usr/bin/env bash\nexit 1\n",
+            },
+            bash=BASH,
+            ceiling=self.directory,
         )
+        environment["AISLOP_TOOL_DIRECTORY"] = clone.as_posix()
+        return clone, environment
 
     def test_failed_aislop_upgrade_refuses_stale_dist(self):
         clone, environment = self.scanner_environment()
@@ -475,7 +465,8 @@ class PreflightTests(unittest.TestCase):
             '#!/usr/bin/env bash\n'
             'echo "$$" > "$HEARTBEAT_PROCESS_FILE"\n'
             'exec >/dev/null 2>&1\n'
-            'exec node -e "setInterval(() => {}, 2147483647)"\n'
+            'exec node -e "setInterval(() => {}, 2147483647)"\n',
+            newline="\n",
         )
         # The scanner finishes only after the heartbeat has started its child.
         scanner = clone / "dist/cli.js"
@@ -588,24 +579,20 @@ class PreflightTests(unittest.TestCase):
 
     def run_windows_gate(self, gate, **extra_environment):
         """Run one ci/gates.sh gate as a Windows host with logging pwsh and dotnet stubs."""
-        executables = self.directory / "executables"
-        executables.mkdir()
         log = self.directory / "commands.log"
         log.touch()
-        for name, source in {
-            "uname": "#!/usr/bin/env bash\necho MINGW64_NT\n",
-            "pwsh": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "pwsh\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
-            "dotnet": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "dotnet\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
-        }.items():
-            executable = executables / name
-            executable.write_text(source, newline="\n")
-            executable.chmod(0o755)
-        environment = dict(
-            os.environ,
-            PATH=f"{executables}{os.pathsep}{os.environ['PATH']}",
-            COMMAND_LOG=str(log),
-            **extra_environment,
+        environment = fake_executables.install(
+            self.directory / "executables",
+            {
+                "uname": "#!/usr/bin/env bash\necho MINGW64_NT\n",
+                "pwsh": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "pwsh\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
+                "dotnet": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "dotnet\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
+            },
+            bash=BASH,
+            ceiling=self.directory,
         )
+        environment["COMMAND_LOG"] = str(log)
+        environment.update(extra_environment)
         result = subprocess.run(
             [BASH, "ci/gates.sh", gate],
             cwd=ROOT,

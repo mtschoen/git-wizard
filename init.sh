@@ -87,19 +87,10 @@ if [ ! -f "$ROOT/external/MFTLib/MFTLib/MFTLib.csproj" ]; then
     completed+=("external/MFTLib submodule checked out")
 fi
 
-# Restore each cross-platform project individually rather than git-wizard.slnx
-# as a whole: this mirrors the Linux CI job exactly (test-linux in
-# .gitea/workflows/ci.yml), which restores this same list.
+# Restore git-wizard.slnx as a whole, as the Linux CI job does (ci/gates.sh restore).
 echo
 echo "Restoring NuGet packages..."
-for proj in \
-    GitWizard/GitWizard.csproj \
-    git-wizard/git-wizard.csproj \
-    GitWizardUI/GitWizardUI.csproj \
-    GitWizardTests/GitWizardTests.csproj
-do
-    dotnet restore "$ROOT/$proj"
-done
+dotnet restore "$ROOT/git-wizard.slnx"
 completed+=("NuGet packages restored")
 
 if [ "$aislop_available" -eq 1 ]; then
@@ -156,15 +147,8 @@ if [ "$BUILD" -eq 1 ]; then
     dotnet build "$ROOT/external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj" -c Release -p:Platform=x64
 
     echo
-    echo "Building git-wizard (cross-platform projects)..."
-    for proj in \
-        GitWizard/GitWizard.csproj \
-        git-wizard/git-wizard.csproj \
-        GitWizardUI/GitWizardUI.csproj \
-        GitWizardTests/GitWizardTests.csproj
-    do
-        dotnet build "$ROOT/$proj" -c Release --no-restore
-    done
+    echo "Building git-wizard..."
+    dotnet build "$ROOT/git-wizard.slnx" -c Release --no-restore
     completed+=("MFTLib and git-wizard built (Release)")
 fi
 

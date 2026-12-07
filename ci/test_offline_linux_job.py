@@ -11,6 +11,11 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
+try:
+    from . import bash_resolution
+except ImportError:
+    import bash_resolution
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = ("GitWizard", "git-wizard", "GitWizardUI", "GitWizardUI.Screenshot", "GitWizardTests")
 INSPECTION_CONSUMERS = ("GitWizardTests", "GitWizardUI.Screenshot")
@@ -121,9 +126,58 @@ class OfflineLinuxJobTests(unittest.TestCase):
         gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
         self.assertIn("-p:RestoreLockedMode=true", gates)
 
-    def test_lock_files_exist_for_every_linux_project(self):
-        gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
-        projects = re.search(r"^projects=\((.*)\)$", gates, re.MULTILINE).group(1).split()
+    def test_linux_restore_and_build_gates_invoke_dotnet_once_on_solution(self):
+        cases = (
+            ("restore", ["restore", "git-wizard.slnx", "-p:RestoreLockedMode=true"]),
+            ("build", ["build", "git-wizard.slnx", "-c", "Release", "--no-restore"]),
+        )
+        for gate, expected_args in cases:
+            with self.subTest(gate=gate), tempfile.TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                stub_bin = scratch / "bin"
+                stub_bin.mkdir()
+                log_file = scratch / "dotnet-calls.log"
+                uname_stub = stub_bin / "uname"
+                uname_stub.write_text("#!/usr/bin/env sh\necho Linux\n", encoding="utf-8", newline="\n")
+                uname_stub.chmod(0o755)
+                dotnet_stub = stub_bin / "dotnet"
+                dotnet_stub.write_text(
+                    "#!/usr/bin/env sh\n"
+                    "{\n"
+                    '  printf "CALL"\n'
+                    '  for arg in "$@"; do\n'
+                    '    printf "\\t%s" "$arg"\n'
+                    "  done\n"
+                    '  printf "\\n"\n'
+                    '} >> "$DOTNET_CALL_LOG"\n',
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                dotnet_stub.chmod(0o755)
+                env = os.environ.copy()
+                env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
+                env["DOTNET_CALL_LOG"] = str(log_file)
+                result = subprocess.run(
+                    [bash_resolution.resolve_bash(), "ci/gates.sh", gate],
+                    cwd=ROOT,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                calls = [
+                    line.split("\t")[1:]
+                    for line in log_file.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("CALL")
+                ]
+                self.assertEqual([expected_args], calls)
+
+    def test_lock_files_exist_for_every_solution_project(self):
+        # Linux restores git-wizard.slnx in locked mode, so every project in it needs a lock file.
+        solution = ElementTree.parse(ROOT / "git-wizard.slnx")
+        projects = [element.attrib["Path"] for element in solution.iter("Project")]
+        self.assertEqual(len(PROJECTS), len(projects))
         for project in projects:
             self.assertTrue((ROOT / Path(project).parent / "packages.lock.json").is_file(), project)
 

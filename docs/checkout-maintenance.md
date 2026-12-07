@@ -51,7 +51,7 @@ CI verifies this post-clean path in `.gitea/workflows/ci.yml`: `test-windows` ru
 
 They also make one optional call: if a settings-provisioning tool is on PATH, they ask it to re-apply the project-scope settings it owns, since a clean removes `.claude/settings.local.json`. The call names a single feature rather than running the tool's whole pipeline, and the step is skipped entirely when the tool is absent, so nothing here depends on it.
 
-They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows resolves MSBuild through `vswhere` and builds `MFTLibNative.vcxproj` (the only toolchain that can), while Linux drives cmake/Ninja directly and restores/builds the four cross-platform projects individually rather than `git-wizard.slnx` as a whole, mirroring the Linux CI job exactly (`.gitea/workflows/ci.yml`).
+They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows resolves MSBuild through `vswhere` and builds `MFTLibNative.vcxproj` (the only toolchain that can), while Linux drives cmake/Ninja directly. Both then restore and build `git-wizard.slnx` as a whole, as the CI jobs do through `ci/gates.sh`.
 
 Prerequisites checked but not installed - Windows: .NET SDK, Visual Studio with the MSVC C++ workload, aislop. Linux: .NET SDK, cmake, ninja, g++, aislop.
 

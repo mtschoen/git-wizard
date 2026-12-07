@@ -5,7 +5,6 @@ set -euo pipefail
 # current-user certificate store, which an isolated profile does not redirect.
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-projects=(GitWizard/GitWizard.csproj git-wizard/git-wizard.csproj GitWizardUI/GitWizardUI.csproj GitWizardTests/GitWizardTests.csproj)
 windows=false
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=true ;; esac
 # Linux restores run in locked mode against packages.lock.json, which keeps a warm
@@ -34,15 +33,7 @@ case "${1:?gate required}" in
         arguments=()
         if [[ "$operation" == build ]]; then arguments=(-c Release --no-restore); fi
         if [[ "$operation" == restore ]]; then arguments=("${locked_mode[@]}"); fi
-        if $windows; then
-            dotnet "$operation" git-wizard.slnx "${arguments[@]}"
-        else
-            failure=0
-            for project in "${projects[@]}"; do
-                dotnet "$operation" "$project" "${arguments[@]}" || failure=1
-            done
-            exit "$failure"
-        fi
+        dotnet "$operation" git-wizard.slnx "${arguments[@]}"
         ;;
     format) dotnet format git-wizard.slnx --verify-no-changes ;;
     inspect) pwsh -NoProfile -File ci/windows-gates.ps1 inspect ;;

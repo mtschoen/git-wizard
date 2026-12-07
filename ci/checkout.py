@@ -5,7 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
-EARLY_EXIT_PATHS = frozenset({".aislop/fork-commit", "TEST-REPORT.md"})
+REPORT_PATH = "TEST-REPORT.md"
+EARLY_EXIT_PATHS = frozenset({".aislop/fork-commit", REPORT_PATH})
 # Everything the ci/test_*.py contracts read or run: the ci, scripts and tools trees, the
 # workflows and previews they parse, the docs and instructions they cross-check, and the
 # solution, project, lock and SDK-pin files they copy. A path outside this list cannot change
@@ -138,7 +139,16 @@ def pin_only():
 
 
 def only_early_exit(paths):
-    return paths is not None and len(paths) == 1 and paths[0] in EARLY_EXIT_PATHS
+    """A report-only diff on any event, or a scanner-pin-only diff on a pull request.
+
+    Pushes to main and the merge train exercise the combined tree, so a pin-only push
+    runs build and tests; only the generated report skips them (publication loop guard).
+    """
+    if paths is None or len(paths) != 1 or paths[0] not in EARLY_EXIT_PATHS:
+        return False
+    return (
+        paths[0] == REPORT_PATH or os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+    )
 
 
 def clean_tree():

@@ -352,6 +352,40 @@ class CheckoutTests(unittest.TestCase):
             with patch.dict(os.environ, {"EVENT_BEFORE": "0" * 40}):
                 self.assertFalse(checkout.pin_only())
 
+    def test_push_never_takes_the_scanner_pin_shortcut(self):
+        for event, changed, expected in (
+            ("push", ".aislop/fork-commit\0", False),
+            ("pull_request", ".aislop/fork-commit\0", True),
+            ("push", "TEST-REPORT.md\0", True),
+            ("pull_request", "TEST-REPORT.md\0", True),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "output"
+                environment = {
+                    "GITHUB_EVENT_NAME": event,
+                    "GITHUB_OUTPUT": str(output),
+                    "EVENT_BEFORE": "a" * 40,
+                    "EVENT_AFTER": "b" * 40,
+                    "GITHUB_BASE_REF": "main",
+                }
+                results = (
+                    pull_request_git(0, changed)
+                    if event == "pull_request"
+                    else [completed(), completed(0, changed)]
+                )
+                with (
+                    self.subTest(event=event, changed=changed),
+                    patch("sys.argv", ["checkout.py", "pin-only"]),
+                    patch.dict(os.environ, environment),
+                    patch.object(checkout, "git", side_effect=results),
+                ):
+                    self.assertEqual(0, checkout.main())
+                    flag = str(expected).lower()
+                    self.assertEqual(
+                        f"pin_only={flag}\nskip_gates={flag}\nrun_contracts=true\n",
+                        output.read_text(),
+                    )
+
     def test_clean_requires_successful_clean_and_empty_successful_status(self):
         for clean_status, status_status, output, expected in (
             (0, 0, "", 0),

@@ -359,8 +359,9 @@ jobs:
   # required from this job; the required names are the two test jobs above.
   #
   # `needs: test-windows` keeps the old ordering (verification only after the job's own
-  # build and test pass) and carries the pin-only early exit: a fork-commit pin bump
-  # touches nothing this job exercises.
+  # build and test pass) and carries the `pin_only` early exit: on `main`, a generated-
+  # report-only (`TEST-REPORT.md`) push still suppresses `init-verify`, whereas a
+  # `.aislop/fork-commit`-only push does not.
   init-verify:
     name: Post-clean init (Windows, main only)
     runs-on: windows-latest

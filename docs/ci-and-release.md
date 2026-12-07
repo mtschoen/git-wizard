@@ -97,7 +97,9 @@ Run evidence is not tracked in the repository: coverage verdicts live in the inf
 Workflows live in `.gitea/workflows/`; YAML is the source of truth for jobs and
 steps. Preserve job names and required checks. `ci/checkout.py pin-only` is the
 single early-exit implementation for Linux and Windows. It sets `pin_only` only for a successful diff
-containing exactly `.aislop/fork-commit` or exactly `TEST-REPORT.md`. Either singleton or a
+containing exactly `TEST-REPORT.md`, or exactly `.aislop/fork-commit` on a pull request; on a push to `main` or the
+merge train, the pin-only classifier does not skip gates for a `.aislop/fork-commit`-only diff (exact-tree reuse below still applies).
+Either singleton or a
 docs-only pull request (below) sets `skip_gates`. The same command writes `run_contracts`, which is `false` only
 when the diff succeeded, is nonempty and touches none of the contract tests' inputs
 (`CONTRACT_INPUT_*` in `ci/checkout.py`: `ci/`, `scripts/`, `tools/`, `.gitea/workflows/`,

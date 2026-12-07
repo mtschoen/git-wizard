@@ -22,15 +22,15 @@ public partial class GitWizardRepository
     const int RecentCommitLimit = 10;
 
     public string? WorkingDirectory { get; private set; }
-    public string? CurrentBranch { get; private set; }
+    public string? CurrentBranch { get; internal set; }
     public bool IsDetachedHead { get; private set; }
     public bool HasPendingChanges { get; internal set; }
     public int NumberOfPendingChanges { get; private set; }
     public bool IsWorktree { get; internal set; }
-    public SortedDictionary<string, GitWizardRepository?>? Submodules { get; private set; }
+    public SortedDictionary<string, GitWizardRepository?>? Submodules { get; internal set; }
     public SortedDictionary<string, GitWizardRepository?>? Worktrees { get; private set; }
 
-    public bool HasSubmoduleIssues { get; private set; }
+    public bool HasSubmoduleIssues { get; internal set; }
     public SortedDictionary<string, SubmoduleHealthInfo> SubmoduleHealth { get; private set; } =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -51,9 +51,9 @@ public partial class GitWizardRepository
     /// later refresh begins succeeding, so this never reports a stale failure past a successful
     /// refresh.</summary>
     public string? RefreshError { get; set; }
-    public HashSet<string>? AuthorEmails { get; private set; }
+    public HashSet<string>? AuthorEmails { get; internal set; }
     public List<GitWizardCommitInfo>? RecentCommits { get; private set; }
-    public int? DaysSinceLastCommit { get; private set; }
+    public int? DaysSinceLastCommit { get; internal set; }
     public string? MatchingBranchName { get; private set; }
     public string? DefaultBranch { get; private set; }
     public List<BranchInfo>? Branches { get; set; }
@@ -87,7 +87,7 @@ public partial class GitWizardRepository
     public int AheadOfRemoteCount { get; private set; }
 
     /// <summary>When the last successful <c>fetchRemotes</c> refresh completed; null if this repository has never been fetched by GitWizard. Shown beside <see cref="BehindRemoteCount"/> so a stale comparison is visible.</summary>
-    public DateTimeOffset? LastFetchTime { get; private set; }
+    public DateTimeOffset? LastFetchTime { get; internal set; }
 
     /// <summary>
     /// True when this checkout is safe to publish from: no pending changes, not behind its

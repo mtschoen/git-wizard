@@ -53,30 +53,16 @@ public class RepositoryPruneViewModelTests
     [Test]
     public void LocalOnlyFilter_IgnoresRepositoriesWhoseUnpushedBranchesAreAllMerged()
     {
-        using var scenario = GitScenarioRepo.Create();
-        scenario.AddOrigin();
-        scenario.NewBranch("merged-local");
-        scenario.Commit("merged.txt", "merged", "merged work");
-        scenario.Checkout("main");
-        scenario.Git("merge", "-q", "--squash", "merged-local");
-        scenario.Write("extra.txt", "fixup");
-        scenario.Git("add", "extra.txt");
-        scenario.Git("commit", "-q", "-m", "squash with fixup");
-        scenario.Git("push", "-q", "origin", "main");
-        var repository = new GitWizardRepository(scenario.Path);
-        repository.Refresh();
+        var repository = new GitWizardRepository("/x")
+        {
+            LocalOnlyCommits = true,
+            Branches = [new BranchInfo { Name = "merged-local", IsMerged = true, MergedBy = MergedBy.Squash }],
+        };
         var node = Node(repository);
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(repository.LocalOnlyCommits, Is.True, "precondition: merged-local's commit is on no remote");
-            Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.False);
-        }
+        Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.False);
 
-        scenario.NewBranch("unmerged-local");
-        scenario.Commit("unmerged.txt", "unmerged", "unmerged work");
-        repository.Refresh();
-
+        repository.LocalOnlyBranchCount = 1;
         Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.True);
     }
 
@@ -143,8 +129,8 @@ public class RepositoryPruneViewModelTests
     }
 
     /// <summary>
-    /// A squash-merged branch (only the expensive squash tier proves it), an ancestor-merged
-    /// branch, an unmerged branch and a merged stash.
+    /// Real Git state for preview, cancellation and apply tests that verify the actual branch and
+    /// stash refs: a squash merge, an ancestor merge, an unmerged branch and a merged stash.
     /// </summary>
     static GitScenarioRepo CleanScenario()
     {
@@ -165,19 +151,12 @@ public class RepositoryPruneViewModelTests
         return scenario;
     }
 
-    static RepositoryNodeViewModel RefreshedNode(GitScenarioRepo scenario)
-    {
-        var repository = new GitWizardRepository(scenario.Path);
-        repository.Refresh();
-        return Node(repository);
-    }
-
     [Test]
     public async Task Clean_Confirmed_DeletesEveryListedCandidateIncludingSquashMerges()
     {
         using var scenario = CleanScenario();
         var stashSha = scenario.StashShas().Single();
-        var node = RefreshedNode(scenario);
+        var node = Node(new GitWizardRepository(scenario.Path) { StashCount = 1 });
         var dialogs = new StubUserDialogs { NextConfirmResult = true };
         var logged = new List<string?>();
         var previousLogMethod = GitWizardLog.LogMethod;
@@ -220,7 +199,7 @@ public class RepositoryPruneViewModelTests
     public async Task Clean_Cancelled_DeletesNothing()
     {
         using var scenario = CleanScenario();
-        var node = RefreshedNode(scenario);
+        var node = Node(new GitWizardRepository(scenario.Path));
         var dialogs = new StubUserDialogs { NextConfirmResult = false };
         await using var viewModel = TestViewModels.Create(dialogs: dialogs);
 

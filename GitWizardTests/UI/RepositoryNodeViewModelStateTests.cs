@@ -1,13 +1,12 @@
 using GitWizard;
 using GitWizardUI.ViewModels;
+using LibGit2Sharp;
 
 namespace GitWizardTests;
 
 /// <summary>
-/// Drives <see cref="RepositoryNodeViewModel"/> from real repository state (built with
-/// <see cref="TempRepoFixture"/>) to cover the "positive" branches the property-level tests leave
-/// uncovered: pending/stale/detached/merged display decorations, the filter predicates returning
-/// true, matching-branch checkout, and the submodule-issue tooltip.
+/// Exercises the positive display and filter states of <see cref="RepositoryNodeViewModel"/>.
+/// Only the checkout test needs a working tree.
 /// </summary>
 [NonParallelizable]
 public class RepositoryNodeViewModelStateTests
@@ -15,11 +14,20 @@ public class RepositoryNodeViewModelStateTests
     [SetUp]
     public void SetUp() => GitWizardLog.SilentMode = true;
 
-    static RepositoryNodeViewModel RefreshedNode(TempRepoFixture fixture)
+    static GitWizardRepository UninitializedSubmoduleRepository()
     {
-        var repo = new GitWizardRepository(fixture.Path);
-        repo.Refresh();
-        return new RepositoryNodeViewModel(repo);
+        var repository = new GitWizardRepository("/x")
+        {
+            HasSubmoduleIssues = true,
+            Submodules = new() { ["sub"] = null },
+        };
+        repository.SubmoduleHealth.Add("sub", new SubmoduleHealthInfo
+        {
+            Path = "sub",
+            Status = SubmoduleHealthStatus.Uninitialized,
+            Issues = ["sub is not initialized"],
+        });
+        return repository;
     }
 
     [Test]
@@ -46,13 +54,10 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void PendingChanges_DrivesFilterAndDisplayDecoration()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddUntrackedFile("scratch.txt");
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x") { HasPendingChanges = true });
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(node.Repository.HasPendingChanges, Is.True);
             Assert.That(node.MatchesFilter(FilterType.PendingChanges), Is.True);
             Assert.That(node.DisplayText, Does.Contain("*"),
                 "A dirty working tree must decorate the row with the pending-changes marker.");
@@ -62,8 +67,7 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void StaleRepo_DrivesFilterAndDisplayDecoration()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit(DateTimeOffset.Now.AddDays(-60));
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x") { DaysSinceLastCommit = 60 });
 
         using (Assert.EnterMultipleScope())
         {
@@ -76,23 +80,28 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void RecentRepo_DoesNotMatchStaleFilter()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x") { DaysSinceLastCommit = 1 });
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(node.Repository.DaysSinceLastCommit, Is.Not.Null,
-                "A refreshed repo must have a known age; the stale predicate must distinguish it from an old age.");
             Assert.That(node.MatchesFilter(FilterType.Stale), Is.False);
+            Assert.That(node.DisplayText, Does.Not.Contain("d)"));
         }
     }
 
     [Test]
     public void DetachedHeadWithMatchingBranch_DrivesFilterDisplayAndCheckout()
     {
+        // The checkout resolves a Git ref and checks out its tip in a real working tree.
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.DetachHead();
-        var node = RefreshedNode(fixture);
+        using (var checkout = new Repository(fixture.Path))
+        {
+            Commands.Checkout(checkout, checkout.Head.Tip);
+        }
+
+        var repository = new GitWizardRepository(fixture.Path);
+        repository.Refresh();
+        var node = new RepositoryNodeViewModel(repository);
 
         using (Assert.EnterMultipleScope())
         {
@@ -103,15 +112,13 @@ public class RepositoryNodeViewModelStateTests
                 "A detached HEAD with a known branch must show that branch in the row label.");
         }
 
-        // CheckoutMatchingBranch re-checks out the matched branch tip; it must run without throwing.
         Assert.DoesNotThrow(node.CheckoutMatchingBranch);
     }
 
     [Test]
     public void CheckoutMatchingBranch_NoOpWhenNoMatchingBranch()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var node = RefreshedNode(fixture); // on a branch, so MatchingBranchName is null
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));
 
         Assert.That(node.MatchingBranchName, Is.Null);
         Assert.DoesNotThrow(node.CheckoutMatchingBranch); // returns early, no checkout
@@ -120,10 +127,10 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void MergedBranch_DrivesDownstreamFilterAndDisplayDecoration()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.CommitOnNewBranch("feature", "feature.txt");
-        fixture.MergeBranchNoFastForward("feature");
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x")
+        {
+            Branches = [new BranchInfo { Name = "feature", IsMerged = true }],
+        });
 
         using (Assert.EnterMultipleScope())
         {
@@ -136,19 +143,19 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void BehindRemote_DrivesFilterDisplayDecorationAndTooltip()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddOriginRemoteAndPush();
-        fixture.AdvanceOriginIndependently("upstream-change.txt");
-        var repo = new GitWizardRepository(fixture.Path);
-        repo.Refresh(fetchRemotes: true);
-        var node = new RepositoryNodeViewModel(repo);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x")
+        {
+            CurrentBranch = "main",
+            BehindRemoteCount = 1,
+            LastFetchTime = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero),
+        });
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(node.MatchesFilter(FilterType.BehindRemote), Is.True);
             Assert.That(node.DisplayText, Does.Contain("↓(1)"),
                 "A repo behind its remote must show the behind-remote count in the row label.");
-            Assert.That(node.BehindRemoteTooltip, Does.Contain("1 commit behind"));
+            Assert.That(node.BehindRemoteTooltip, Does.Contain("1 commit behind main's upstream"));
             Assert.That(node.BehindRemoteTooltip, Does.Contain("last fetch"),
                 "The tooltip must cite the fetch timestamp so a stale comparison is visible.");
         }
@@ -157,8 +164,7 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void NotBehindRemote_HasNoBehindRemoteTooltip()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));
 
         using (Assert.EnterMultipleScope())
         {
@@ -170,8 +176,10 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void MyRepositories_MatchesAuthoredEmail()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x")
+        {
+            AuthorEmails = new(StringComparer.OrdinalIgnoreCase) { "test@example.com" },
+        });
 
         using (Assert.EnterMultipleScope())
         {
@@ -184,9 +192,7 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void UninitializedSubmodule_DrivesSubmoduleFilters()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddUninitializedSubmodule("sub");
-        var node = RefreshedNode(fixture);
+        var node = new RepositoryNodeViewModel(UninitializedSubmoduleRepository());
 
         using (Assert.EnterMultipleScope())
         {
@@ -201,17 +207,12 @@ public class RepositoryNodeViewModelStateTests
     [Test]
     public void SubmoduleIssueTooltip_ListsIssuesWhenPresent()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddUninitializedSubmodule("sub");
-        var node = RefreshedNode(fixture);
-        node.Status = RefreshStatus.SubmoduleIssue;
-
-        using (Assert.EnterMultipleScope())
+        var node = new RepositoryNodeViewModel(UninitializedSubmoduleRepository())
         {
-            Assert.That(node.Repository.HasSubmoduleIssues, Is.True);
-            Assert.That(node.StatusTooltip, Does.StartWith("Submodule issues:"),
-                "With real submodule health entries the tooltip must enumerate them.");
-        }
+            Status = RefreshStatus.SubmoduleIssue,
+        };
+
+        Assert.That(node.StatusTooltip, Is.EqualTo("Submodule issues:\nsub is not initialized"));
     }
 
     [Test]

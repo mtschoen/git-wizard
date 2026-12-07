@@ -419,11 +419,12 @@ public class IndexVolumeChangeSourceCompletionTests
 
             RecordStartupObservation($"startup-catch-up-settled(drive={drive})");
             RecordStartupObservation($"first-fault-requested(drive={drive}, kind=volume)");
+            var appliedBefore = AppliedVersionOf(drive);
             Scripted.WatchFor(drive).FailVolume(new IOException($"{drive} failed after its first catch-up"));
-            return ReleaseFirstRescanWhenRecoveringAsync(drive);
+            return ReleaseFirstRescanWhenRecoveringAsync(drive, appliedBefore);
         }
 
-        async Task ReleaseFirstRescanWhenRecoveringAsync(char drive)
+        async Task ReleaseFirstRescanWhenRecoveringAsync(char drive, long appliedBefore)
         {
             await WaitUntilAsync(() => StateOf(drive) == WatchState.Recovering);
             var version = WatchVersionOf(drive);
@@ -433,6 +434,11 @@ public class IndexVolumeChangeSourceCompletionTests
                 $"first-rescan-release-requested(drive={drive}, productions={Productions})");
             _firstRescan.TrySetResult();
 
+            // MFTLib records the recovering state before it delivers the event, and the arm resumes as soon
+            // as this hook returns and reads the source's published readiness. Returning while that still
+            // reads the earlier CaughtUp lets the arm finish before the fault is applied, which is the
+            // ordering the arm legitimately cannot distinguish from a fault landing after it finished.
+            await WaitUntilAsync(() => SourceHasApplied(drive, appliedBefore, WatchState.Recovering));
             RecordStartupObservation($"startup-hook-returning(drive={drive})");
         }
 
@@ -450,6 +456,7 @@ public class IndexVolumeChangeSourceCompletionTests
             }
 
             var productionsBefore = Volatile.Read(ref _productions);
+            var appliedBefore = AppliedVersionOf(drive);
             Volatile.Write(ref _productionsAtSecondFault, productionsBefore);
             RecordStartupObservation(
                 $"superseding-fault-requested(drive={drive}, kind={kind}, productions={productionsBefore})");
@@ -472,7 +479,7 @@ public class IndexVolumeChangeSourceCompletionTests
                 $"superseding-fault-producer-settlement-observed(drive={drive}, kind={kind}, state={settled}, version={settledVersion})");
             if (awaitSourceApplied)
             {
-                Assert.That(SpinWait.SpinUntil(() => SourceHasApplied(drive, settledVersion), TestTimeouts.HangGuard),
+                Assert.That(SpinWait.SpinUntil(() => SourceHasApplied(drive, appliedBefore, settled), TestTimeouts.HangGuard),
                     Is.True, "The source applied the settled state's event.");
                 RecordStartupObservation(
                     $"superseding-fault-source-application-observed(drive={drive}, kind={kind}, version={settledVersion})");
@@ -516,9 +523,20 @@ public class IndexVolumeChangeSourceCompletionTests
             }
         }
 
-        bool SourceHasApplied(char drive, long version) =>
+        // The source numbers the transitions it applies itself when it watches more than one root, so its
+        // versions are not MFTLib's: compare only against what the source had applied before the fault,
+        // and name the state the fault must produce, or an earlier recovered CaughtUp satisfies the wait.
+        long AppliedVersionOf(char drive) =>
+            Source.Readiness.RecentTransitions
+                .Where(transition => transition.Volume == drive.ToString())
+                .Select(transition => transition.Version)
+                .DefaultIfEmpty()
+                .Max();
+
+        bool SourceHasApplied(char drive, long appliedBefore, WatchState state) =>
             Source.Readiness.RecentTransitions.Any(transition =>
-                transition.Volume == drive.ToString() && transition.Version >= version);
+                transition.Volume == drive.ToString() && transition.Version > appliedBefore
+                && transition.State == state.ToString());
 
         public void ReleaseHeldRescan()
         {

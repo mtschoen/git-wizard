@@ -23,6 +23,10 @@ public static partial class Program
         {
             GitWizardLog.LogMethod = stderr.WriteLine;
             configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            if (configuration is null)
+            {
+                return 1;
+            }
 
             var explicitPaths = ParseExplicitPaths(runConfiguration);
             var isFullInventory = explicitPaths == null;
@@ -172,23 +176,22 @@ public static partial class Program
     /// Handle the --merge flag: validate required args, refresh the supplied repos, and merge
     /// them into the existing report at --save-path (atomic write, other entries preserved).
     /// </summary>
-    static async Task<bool> TryRunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
+    static async Task<int> TryRunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
         TextWriter stderr, CancellationToken cancellationToken)
     {
         try
         {
-            await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
-            return true;
+            return await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             await stderr.WriteLineAsync($"Failed to save report to {runConfiguration.SavePath}: {exception.Message}")
                 .ConfigureAwait(false);
-            return false;
+            return 4;
         }
     }
 
-    static async Task RunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
+    static async Task<int> RunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
         TextWriter stderr, CancellationToken cancellationToken)
     {
         var savePath = runConfiguration.SavePath;
@@ -204,8 +207,7 @@ public static partial class Program
             GitWizardLog.Log(
                 "--merge requires both --paths (repos to refresh) and --save-path (report to merge into).",
                 GitWizardLog.LogType.Error);
-            Environment.Exit(2);
-            return;
+            return 2;
         }
 
         GitWizardLog.Log($"Merging {explicitPaths.Length} repo(s) into {savePath}");
@@ -217,6 +219,7 @@ public static partial class Program
         };
         await GitWizardReport.MergeIntoFileAsync(savePath, configuration, explicitPaths, updateHandler,
             mergeOptions, cancellationToken).ConfigureAwait(false);
+        return 0;
     }
 
     static async Task<bool> TrySaveReportAsync(

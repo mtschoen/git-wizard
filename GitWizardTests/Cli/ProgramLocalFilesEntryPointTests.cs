@@ -2,11 +2,11 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using GitWizard;
 using GitWizardTests.TestSupport;
-using static GitWizardTests.CliProcess;
+using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
 
-// Entry-point tests are separated by command concern because the combined fixture exceeds 500 lines.
+// Real temporary cache files preserve permission failures and deletion guards.
 [NonParallelizable]
 public class ProgramLocalFilesEntryPointTests
 {
@@ -14,16 +14,15 @@ public class ProgramLocalFilesEntryPointTests
     public async Task Main_ClearCacheFailureWithRebuildReport_KeepsDiagnosticOnStandardErrorAndStandardOutputIsJson()
     {
         using var repository = TempRepoFixture.CreateWithInitialCommit();
-        using var homeOwner = new TempDirectory("gw-clear-cache-");
-        var home = homeOwner.Path;
+        using var sandbox = new LocalFilesSandbox();
+        var home = sandbox.Path;
         var repositoryListPath = Path.Combine(home, "repositories.txt");
         await File.WriteAllTextAsync(repositoryListPath, repository.Path + Environment.NewLine);
         await File.WriteAllTextAsync(Path.Combine(home, "report.json"), "{}");
         var restore = MakeUndeletable(repositoryListPath, home);
         try
         {
-            var result = await RunCliInHomeAsync(
-                home,
+            var result = await RunCliInProcessAsync(
                 "--clear-cache", "--no-mft", "--rebuild-report", "--no-local-commit-count", "--paths", repository.Path, "--json");
 
             using var document = JsonDocument.Parse(result.StandardOutput);
@@ -76,7 +75,6 @@ public class ProgramLocalFilesEntryPointTests
     [TestCase(true)]
     public async Task Main_DeleteAllRefusalIsNonzeroAndDoesNotContinue(bool alsoClear)
     {
-        // Module initializers do not reach the child process; it inherits this owned home explicitly.
         using var sandbox = new LocalFilesSandbox();
         Assert.That(Environment.GetEnvironmentVariable("GITWIZARD_HOME"), Is.Not.Null.And.Not.Empty);
         var cache = MftIndexCachePolicy.GetCacheRoot(GitWizardApi.GetLocalFilesPath());
@@ -91,7 +89,7 @@ public class ProgramLocalFilesEntryPointTests
             arguments.Add("--clear-cache");
         }
 
-        var result = await RunCliAsync([.. arguments]);
+        var result = await RunCliInProcessAsync([.. arguments]);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.ExitCode, Is.EqualTo(1));

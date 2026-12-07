@@ -29,34 +29,57 @@ public static partial class Program
             return;
         }
 
-        var runConfiguration = CliParser.ParseProcessArgs(args);
-
-        // --help/--version already printed their text via McMaster; stop here rather than
-        // falling through to a full report run (they carry no other flags to distinguish
-        // them from a bare invocation).
-        if (runConfiguration.Command == CommandKind.HelpPrinted)
+        var exitCode = await RunAsync(args, Console.Out, Console.Error).ConfigureAwait(false);
+        if (exitCode != 0)
         {
-            return;
+            Environment.Exit(exitCode);
         }
+    }
 
-        if (runConfiguration.HasParseError)
+    internal static async Task<int> RunAsync(string[] processArguments, TextWriter stdout, TextWriter stderr)
+    {
+        var logMethod = GitWizardLog.LogMethod;
+        var typedLogMethod = GitWizardLog.TypedLogMethod;
+        var silentMode = GitWizardLog.SilentMode;
+        var verboseMode = GitWizardLog.VerboseMode;
+        try
         {
-            GitWizardLog.Log("Aborting due to CLI parsing errors.", GitWizardLog.LogType.Error);
-            Environment.Exit(2);
-            return;
-        }
+            GitWizardLog.LogMethod = stdout.WriteLine;
+            GitWizardLog.TypedLogMethod = null;
+            GitWizardLog.SilentMode = false;
+            GitWizardLog.VerboseMode = false;
+            var runConfiguration = CliParser.ParseProcessArgs(processArguments, stdout, stderr);
+            if (runConfiguration.HasParseError)
+            {
+                GitWizardLog.Log("Aborting due to CLI parsing errors.", GitWizardLog.LogType.Error);
+                return 2;
+            }
 
+            return await DispatchAsync(runConfiguration, stdout, stderr).ConfigureAwait(false);
+        }
+        finally
+        {
+            GitWizardLog.LogMethod = logMethod;
+            GitWizardLog.TypedLogMethod = typedLogMethod;
+            GitWizardLog.SilentMode = silentMode;
+            GitWizardLog.VerboseMode = verboseMode;
+        }
+    }
+
+    static async Task<int> DispatchAsync(RunConfiguration runConfiguration, TextWriter stdout, TextWriter stderr)
+    {
         switch (runConfiguration.Command)
         {
             case CommandKind.IndexCacheStatus:
-                await RunIndexCacheStatusAsync();
-                return;
+                return await RunIndexCacheStatusAsync(stdout, stderr).ConfigureAwait(false);
             case CommandKind.ClearIndexCache:
-                await RunIndexCacheClearAsync();
-                return;
+                return await RunIndexCacheClearAsync(stdout, stderr).ConfigureAwait(false);
             case CommandKind.DbSize:
-                Console.WriteLine(ByteSizeFormatter.Format(GitWizardApi.GetLocalFilesSize()));
-                return;
+                await stdout.WriteLineAsync(ByteSizeFormatter.Format(GitWizardApi.GetLocalFilesSize())).ConfigureAwait(false);
+                return 0;
+            // McMaster already printed the text; don't fall through to a full report.
+            case CommandKind.HelpPrinted:
+                return 0;
             case CommandKind.Report:
             case CommandKind.Sweep:
             case CommandKind.Tags:
@@ -66,23 +89,17 @@ public static partial class Program
             case CommandKind.Merge:
             case CommandKind.Watch:
                 break;
-            case CommandKind.HelpPrinted:
-                return;
             default:
                 throw new ArgumentOutOfRangeException(
                     nameof(runConfiguration), runConfiguration.Command, "Unknown command.");
         }
 
-        if (TryHandleImmediateExitFlags(runConfiguration, Console.Error))
+        if (GetImmediateExitCode(runConfiguration, stderr) is { } exitCode)
         {
-            return;
+            return exitCode;
         }
 
-        var exitCode = await RunCommandCoreAsync(runConfiguration).ConfigureAwait(false);
-        if (exitCode != 0)
-        {
-            Environment.Exit(exitCode);
-        }
+        return await RunCommandCoreAsync(runConfiguration, stdout: stdout, stderr: stderr).ConfigureAwait(false);
     }
 
     internal static async Task<int> RunCommandCoreAsync(
@@ -107,27 +124,35 @@ public static partial class Program
             switch (runConfiguration.Command)
             {
                 case CommandKind.Sweep:
-                    configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
-                    return await RunSweepAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Tags:
-                    configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
-                    return await RunTagsAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Branches:
-                    configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
-                    return await RunBranchesAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Prune:
                     configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
-                    return await RunPruneAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
-                case CommandKind.Merge:
-                    configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
-                    if (!await TryRunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false))
+                    if (configuration is null)
                     {
-                        return 4;
+                        return 1;
                     }
 
-                    return 0;
+                    return await (runConfiguration.Command switch
+                    {
+                        CommandKind.Sweep => RunSweepAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
+                        CommandKind.Tags => RunTagsAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
+                        CommandKind.Branches => RunBranchesAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
+                        _ => RunPruneAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
+                    }).ConfigureAwait(false);
+                case CommandKind.Merge:
                 case CommandKind.ScanOnly:
                     configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+                    if (configuration is null)
+                    {
+                        return 1;
+                    }
+
+                    if (runConfiguration.Command == CommandKind.Merge)
+                    {
+                        return await TryRunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
+                    }
+
                     return await RunScanOnlyAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Watch:
                     return await RunWatchCommandAsync(
@@ -165,6 +190,11 @@ public static partial class Program
         try
         {
             configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            if (configuration is null)
+            {
+                return 1;
+            }
+
             return await RunWatchAsync(runConfiguration, configuration, coordinator, output.Stdout, output.Stderr, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -179,13 +209,13 @@ public static partial class Program
     }
 
     // The session banner, configuration load and Defender setup shared by the report-style commands.
-    static async Task<GitWizardConfiguration> PrepareInteractiveRunAsync(
+    static async Task<GitWizardConfiguration?> PrepareInteractiveRunAsync(
         RunConfiguration runConfiguration, GitWizardConfiguration? configuration)
     {
         GitWizardLog.Log(SessionStartMessage);
         configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
 
-        if (!runConfiguration.SetupDefender)
+        if (configuration is null || !runConfiguration.SetupDefender)
         {
             return configuration;
         }
@@ -196,29 +226,28 @@ public static partial class Program
         return configuration;
     }
 
-    static async Task RunIndexCacheClearAsync()
+    static async Task<int> RunIndexCacheClearAsync(TextWriter stdout, TextWriter stderr)
     {
         var result = MftIndexCacheMaintenance.Clear(GitWizardApi.GetLocalFilesPath());
-        Console.WriteLine(result.ToClearText());
+        await stdout.WriteLineAsync(result.ToClearText()).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            await Console.Error.WriteLineAsync("Index cache clear incomplete; see per-drive outcomes and errors above.");
+            await stderr.WriteLineAsync("Index cache clear incomplete; see per-drive outcomes and errors above.").ConfigureAwait(false);
         }
 
-        Environment.Exit(result.Succeeded ? 0 : 1);
+        return result.Succeeded ? 0 : 1;
     }
 
     // Handle the local-file flags before any report is generated
-    // (--delete-all-local-files, --clear-cache). Returns true if Main should return
-    // immediately; false if execution should continue into the command.
+    // (--delete-all-local-files, --clear-cache). A null exit code continues into the command.
     // Diagnostics logged while these flags run go to stderr so stdout carries only the report.
-    internal static bool TryHandleImmediateExitFlags(RunConfiguration runConfiguration, TextWriter stderr)
+    internal static int? GetImmediateExitCode(RunConfiguration runConfiguration, TextWriter stderr)
     {
         var originalLogMethod = GitWizardLog.LogMethod;
         GitWizardLog.LogMethod = stderr.WriteLine;
         try
         {
-            return HandleImmediateExitFlags(runConfiguration);
+            return HandleImmediateExitFlags(runConfiguration, stderr);
         }
         finally
         {
@@ -226,41 +255,33 @@ public static partial class Program
         }
     }
 
-    static bool HandleImmediateExitFlags(RunConfiguration runConfiguration)
+    static int? HandleImmediateExitFlags(RunConfiguration runConfiguration, TextWriter stderr)
     {
         if (runConfiguration.DeleteAllLocalFiles)
         {
             // A refusal is a command failure, so it is printed even under --silent.
             if (!GitWizardApi.TryDeleteAllLocalFiles(out var refusal))
             {
-                Console.Error.WriteLine(refusal);
-                Environment.Exit(1);
-                return true;
+                stderr.WriteLine(refusal);
+                return 1;
             }
 
             if (!runConfiguration.RefreshReport)
             {
-                Environment.Exit(0);
-                return true;
+                return 0;
             }
         }
 
         if (!runConfiguration.ClearCache)
         {
-            return false;
+            return null;
         }
 
         GitWizardApi.ClearCache();
-        if (runConfiguration.RefreshReport)
-        {
-            return false;
-        }
-
-        Environment.Exit(0);
-        return true;
+        return runConfiguration.RefreshReport ? null : 0;
     }
 
-    static async Task<GitWizardConfiguration> GetConfigurationAsync(RunConfiguration runConfiguration)
+    static async Task<GitWizardConfiguration?> GetConfigurationAsync(RunConfiguration runConfiguration)
     {
         var customConfigurationPath = runConfiguration.CustomConfigurationPath;
         if (customConfigurationPath == null)
@@ -275,8 +296,7 @@ public static partial class Program
         }
 
         GitWizardLog.Log($"Could not find custom configuration at path: {customConfigurationPath}", GitWizardLog.LogType.Error);
-        Environment.Exit(1);
-        throw new InvalidOperationException("unreachable");
+        return null;
     }
 
     internal static string[]? ParseExplicitPaths(RunConfiguration runConfiguration)

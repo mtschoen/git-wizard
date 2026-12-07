@@ -352,7 +352,7 @@ public class ReportCliOutputTests
 
             Action<string?> originalSink = _consoleOut.WriteLine;
             GitWizardLog.LogMethod = originalSink;
-            var exited = Program.TryHandleImmediateExitFlags(runConfiguration, stderr);
+            var exitCode = Program.GetImmediateExitCode(runConfiguration, stderr);
             if (lockedReport != null)
             {
                 await lockedReport.DisposeAsync();
@@ -369,7 +369,7 @@ public class ReportCliOutputTests
             using var document = JsonDocument.Parse(stdout.ToString());
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(exited, Is.False);
+                Assert.That(exitCode, Is.Null);
                 Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("2.1"));
                 Assert.That(stderr.ToString(), Does.Contain("Caught exception trying to clear cache"));
                 Assert.That(_consoleOut.ToString(), Is.Empty);

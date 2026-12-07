@@ -12,8 +12,8 @@ static partial class CliParser
     /// which expects a program-name-excluded argument array (the same contract as
     /// <c>Main(string[] args)</c>).
     /// </summary>
-    internal static RunConfiguration ParseProcessArgs(string[] processArgs) =>
-        Parse(processArgs.Length > 0 ? processArgs[1..] : processArgs);
+    internal static RunConfiguration ParseProcessArgs(string[] processArgs, TextWriter? stdout = null, TextWriter? stderr = null) =>
+        Parse(processArgs.Length > 0 ? processArgs[1..] : processArgs, stdout, stderr);
 
     static string[] NormalizeConsumerAliases(string[] args)
     {
@@ -50,11 +50,13 @@ static partial class CliParser
         return normalized;
     }
 
-    public static RunConfiguration Parse(string[] args)
+    public static RunConfiguration Parse(string[] args, TextWriter? stdout = null, TextWriter? stderr = null)
     {
         using var app = new CommandLineApplication();
         app.Name = "git-wizard";
         app.Description = "Multi-project solution for scanning and reporting on git repositories.";
+        app.Out = stdout ?? Console.Out;
+        app.Error = stderr ?? Console.Error;
 
         var helpOption = app.HelpOption("-h|-?|--help");
         var version = typeof(CliParser).Assembly
@@ -65,6 +67,11 @@ static partial class CliParser
         var rootOptions = SetupOptions(app);
         CommandOption[] rootOnlyOptions = [.. app.Options.Where(option => option != helpOption && option != versionOption)];
         SubcommandHandle[] subcommands = [SetupTagsCommand(app), SetupBranchesCommand(app), SetupPruneCommand(app)];
+        foreach (var subcommand in subcommands)
+        {
+            subcommand.Application.Out = app.Out;
+            subcommand.Application.Error = app.Error;
+        }
         RunConfiguration? parsed;
         CommandLineApplication? selectedSubcommand;
 
@@ -78,7 +85,7 @@ static partial class CliParser
             }
 
             parsed = selectedSubcommand is null
-                ? ExecuteHandler(rootOptions)
+                ? ExecuteHandler(rootOptions, app.Error)
                 : subcommands.FirstOrDefault(subcommand => subcommand.Application == selectedSubcommand)?.Build();
         }
         catch (CommandParsingException ex)
@@ -232,7 +239,7 @@ static partial class CliParser
             configPathOption);
     }
 
-    static RunConfiguration ExecuteHandler(RootOptions options)
+    static RunConfiguration ExecuteHandler(RootOptions options, TextWriter stderr)
     {
         var hasError = false;
 
@@ -241,7 +248,7 @@ static partial class CliParser
         GitWizardLog.SilentMode = options.Silent.HasValue();
         if (options.ScanOnly.HasValue())
         {
-            GitWizardLog.LogMethod = Console.Error.WriteLine;
+            GitWizardLog.LogMethod = stderr.WriteLine;
         }
 
         var savePath = GetLastValue(options.SavePath);

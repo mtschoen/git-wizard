@@ -93,7 +93,7 @@ public static partial class Program
         stdout ??= Console.Out;
         stderr ??= Console.Error;
 
-        GitWizardLog.LogMethod = Console.Error.WriteLine;
+        GitWizardLog.LogMethod = stderr.WriteLine;
 
         if (!EnsureUsableSearchPaths(configuration, _ => { }))
         {

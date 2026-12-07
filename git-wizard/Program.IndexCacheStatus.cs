@@ -2,11 +2,11 @@ namespace GitWizard.CLI;
 
 public static partial class Program
 {
-    static async Task RunIndexCacheStatusAsync()
+    static Task<int> RunIndexCacheStatusAsync(TextWriter stdout, TextWriter stderr)
     {
-        GitWizardLog.LogMethod = Console.Error.WriteLine;
+        GitWizardLog.LogMethod = stderr.WriteLine;
         var snapshot = new MftIndexCacheInspection().Capture(GitWizardApi.GetLocalFilesPath());
-        Environment.ExitCode = await WriteIndexCacheStatusAsync(snapshot, Console.Out, Console.Error);
+        return WriteIndexCacheStatusAsync(snapshot, stdout, stderr);
     }
 
     internal static async Task<int> WriteIndexCacheStatusAsync(MftIndexCacheSnapshot snapshot,

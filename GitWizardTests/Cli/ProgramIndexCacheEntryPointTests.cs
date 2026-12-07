@@ -1,11 +1,11 @@
 using GitWizard;
 using GitWizard.CLI;
 using GitWizardTests.TestSupport;
-using static GitWizardTests.CliProcess;
+using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
 
-// Entry-point tests are separated by command concern because the combined fixture exceeds 500 lines.
+// Real temporary cache files preserve lock availability and delete behavior.
 [NonParallelizable]
 public class ProgramIndexCacheEntryPointTests
 {
@@ -30,7 +30,7 @@ public class ProgramIndexCacheEntryPointTests
         await File.WriteAllTextAsync(repositoryList, "repository sentinel");
         await using (var owner = await files.OpenOwnerAsync())
         {
-            var result = await RunCliAsync("--clear-index-cache", "--silent", "--watch");
+            var result = await RunCliInProcessAsync("--clear-index-cache", "--silent", "--watch");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.ExitCode, Is.EqualTo(1));
@@ -51,7 +51,7 @@ public class ProgramIndexCacheEntryPointTests
                 Assert.That(owner.RootEntry().IsDirectory, Is.True);
             }
         }
-        var retry = await RunCliAsync("--clear-index-cache");
+        var retry = await RunCliInProcessAsync("--clear-index-cache");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(retry.ExitCode, Is.Zero);
@@ -115,7 +115,7 @@ public class ProgramIndexCacheEntryPointTests
         using var sandbox = new LocalFilesSandbox();
         try
         {
-            var result = await RunCliAsync("--index-cache-status", "--watch", "--setup-defender", "--silent");
+            var result = await RunCliInProcessAsync("--index-cache-status", "--watch", "--setup-defender", "--silent");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.ExitCode, Is.Zero);
@@ -137,7 +137,7 @@ public class ProgramIndexCacheEntryPointTests
     }
 
     [Test, NonParallelizable, Platform("Win")]
-    public async Task IndexCacheStatusDoesNotClaimTheParentProcessOwner()
+    public async Task IndexCacheStatusDoesNotClaimAnUnidentifiedLockHolder()
     {
         using var sandbox = new LocalFilesSandbox();
         try
@@ -145,7 +145,7 @@ public class ProgramIndexCacheEntryPointTests
             using var files = new IndexCacheFixture(GitWizardApi.GetLocalFilesPath());
             await using (var owner = await files.OpenOwnerAsync())
             {
-                var held = await RunCliAsync("--index-cache-status");
+                var held = await RunCliInProcessAsync("--index-cache-status");
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(held.ExitCode, Is.Zero);
@@ -161,7 +161,7 @@ public class ProgramIndexCacheEntryPointTests
             }
             var canonical = await File.ReadAllBytesAsync(files.OwnedPath);
             var invalid = await File.ReadAllBytesAsync(files.FreePath);
-            var available = await RunCliAsync("--index-cache-status");
+            var available = await RunCliInProcessAsync("--index-cache-status");
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(available.ExitCode, Is.Zero);

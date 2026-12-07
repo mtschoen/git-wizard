@@ -3,6 +3,7 @@ using GitWizard;
 using GitWizard.CLI;
 using GitWizardTests.TestSupport;
 using static GitWizardTests.CliProcess;
+using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
 
@@ -102,7 +103,7 @@ public class PruneCliTests
     {
         using var scenario = CreateWithSquashMergedBranch();
 
-        var result = await RunCliAsync("prune", "--paths", scenario.Path);
+        var result = await RunCliInProcessAsync("prune", "--paths", scenario.Path);
 
         var report = JsonSerializer.Deserialize<PruneReport>(result.StandardOutput)!;
         using (Assert.EnterMultipleScope())
@@ -124,7 +125,7 @@ public class PruneCliTests
 
         if (mode == "pr439-missing-base")
         {
-            var missingBaseResult = await RunCliAsync("prune", "--apply", "--base", "does-not-exist", "--paths", scenario.Path);
+            var missingBaseResult = await RunCliInProcessAsync("prune", "--apply", "--base", "does-not-exist", "--paths", scenario.Path);
             var missingBaseReport = JsonSerializer.Deserialize<PruneReport>(missingBaseResult.StandardOutput)!;
             using (Assert.EnterMultipleScope())
             {
@@ -147,6 +148,7 @@ public class PruneCliTests
             otherRepo.Checkout("main");
         }
 
+        // Retain one executable exit-code check with inherited Git overrides, without changing the test host's environment.
         var result = otherRepo != null
             ? await RunCliWithEnvironmentAsync(
                 new Dictionary<string, string?>
@@ -155,7 +157,7 @@ public class PruneCliTests
                     ["GIT_WORK_TREE"] = otherRepo.Path
                 },
                 "prune", "--apply", "--paths", scenario.Path)
-            : await RunCliAsync("prune", "--apply", "--paths", scenario.Path);
+            : await RunCliInProcessAsync("prune", "--apply", "--paths", scenario.Path);
 
         var report = JsonSerializer.Deserialize<PruneReport>(result.StandardOutput)!;
         using (Assert.EnterMultipleScope())
@@ -179,7 +181,7 @@ public class PruneCliTests
         scenario.Commit("local.txt", "local", "local work");
         scenario.Checkout("main");
 
-        var result = await RunCliAsync("branches", "--local-only", "--paths", scenario.Path);
+        var result = await RunCliInProcessAsync("branches", "--local-only", "--paths", scenario.Path);
 
         var report = JsonSerializer.Deserialize<BranchInventoryReport>(result.StandardOutput)!;
         using (Assert.EnterMultipleScope())

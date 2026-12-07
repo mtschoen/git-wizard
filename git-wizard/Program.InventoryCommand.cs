@@ -71,7 +71,7 @@ public static partial class Program
         var stderr = environment.Stderr ?? Console.Error;
 
         GitWizardLog.SilentMode = true;
-        GitWizardLog.LogMethod = Console.Error.WriteLine;
+        GitWizardLog.LogMethod = stderr.WriteLine;
 
         var explicitPaths = ParseExplicitPaths(runConfiguration);
         var isFullInventory = explicitPaths == null;

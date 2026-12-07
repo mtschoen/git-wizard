@@ -48,7 +48,7 @@ static partial class CliParser
     {
         var branchesApp = app.Command("branches", _ => { });
         branchesApp.Description = "Scan all clones for local branches and report upstream divergence and unique commit counts.";
-        var notMergedOption = branchesApp.Option("--not-merged <BRANCH>", "Filter to branches not merged into <BRANCH> (defaults to the repo's default branch)", CommandOptionType.SingleValue);
+        var notMergedOption = branchesApp.Option("--not-merged <BRANCH>", "Requires a branch; show only branches not merged into it", CommandOptionType.SingleValue);
         var notOption = branchesApp.Option("--not <BRANCH>", "Alias for --not-merged <BRANCH>", CommandOptionType.SingleValue);
         var localOnlyOption = branchesApp.Option("--local-only", "Keep only unmerged branches whose commits are on no remote-tracking ref, and unmerged stashes", CommandOptionType.NoValue);
         var inventoryOptions = AddInventoryOptions(branchesApp);

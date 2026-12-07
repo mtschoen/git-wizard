@@ -67,13 +67,23 @@ public class TagsAndBranchesCliTests
         }
     }
 
-    [TestCase("tags", "--help")]
-    [TestCase("branches", "-h")]
-    public void Parse_HelpOption_RequestsExit(string command, string helpOption)
+    [TestCase("tags", "--help", "Glob pattern to match tag names")]
+    [TestCase("branches", "-h", "Requires a branch;", TestName = "Parse_BranchesHelp_DescribesRequiredBranch_Issue785")]
+    public void Parse_HelpOption_DescribesCommandOption(string command, string helpOption, string optionDescription)
     {
-        var result = CliParser.Parse([command, helpOption]);
+        using var output = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(output);
+            Assert.That(CliParser.Parse([command, helpOption]).Command, Is.EqualTo(CommandKind.HelpPrinted));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
 
-        Assert.That(result.Command, Is.EqualTo(CommandKind.HelpPrinted));
+        Assert.That(output.ToString(), Does.Contain(optionDescription));
     }
 
     [Test]

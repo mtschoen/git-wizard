@@ -172,11 +172,32 @@ public static partial class Program
     /// Handle the --merge flag: validate required args, refresh the supplied repos, and merge
     /// them into the existing report at --save-path (atomic write, other entries preserved).
     /// </summary>
+    static async Task<bool> TryRunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
+        TextWriter stderr, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await stderr.WriteLineAsync($"Failed to save report to {runConfiguration.SavePath}: {exception.Message}")
+                .ConfigureAwait(false);
+            return false;
+        }
+    }
+
     static async Task RunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
         TextWriter stderr, CancellationToken cancellationToken)
     {
         var savePath = runConfiguration.SavePath;
         var explicitPaths = ParseExplicitPaths(runConfiguration);
+
+        if (string.IsNullOrWhiteSpace(savePath) && !string.IsNullOrEmpty(savePath))
+        {
+            throw new ArgumentException("The save path cannot be whitespace.");
+        }
 
         if (explicitPaths == null || explicitPaths.Length == 0 || string.IsNullOrEmpty(savePath))
         {

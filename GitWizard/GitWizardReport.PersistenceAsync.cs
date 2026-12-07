@@ -10,7 +10,7 @@ public partial class GitWizardReport
     /// write, but the existing report is read and the merged report written with true asynchronous
     /// file I/O so a caller on a UI or request thread is never blocked on the disk. Cancellation is
     /// honoured before any file is touched and during I/O; a cancelled call leaves the existing file
-    /// untouched and removes its temporary file.
+    /// untouched and attempts to remove its temporary file.
     /// </summary>
     /// <param name="savePath">Path to the report JSON to read and write.</param>
     /// <param name="configuration">Configuration used to refresh the supplied repos.</param>
@@ -131,7 +131,7 @@ public partial class GitWizardReport
     /// <summary>
     /// Asynchronous counterpart of <see cref="SaveAtomic"/>: same temp-file-then-rename contract, but
     /// the report is serialized straight to the temp file with asynchronous I/O. Cancellation leaves
-    /// any existing file untouched and removes the temp file.
+    /// any existing file untouched and attempts to remove the temp file.
     /// </summary>
     public Task SaveAtomicAsync(string path, CancellationToken cancellationToken = default)
     {
@@ -157,8 +157,8 @@ public partial class GitWizardReport
 
     /// <summary>
     /// Asynchronous atomic write: streams to a same-directory temp file with overlapped I/O, then
-    /// renames it over <paramref name="path"/>. Failures are logged and swallowed exactly like the
-    /// synchronous overload; cancellation removes the temp file and propagates.
+    /// renames it over <paramref name="path"/>. Any failure, including cancellation, propagates to
+    /// the caller; the destination keeps its previous contents and temp cleanup is best-effort.
     /// </summary>
     /// <remarks>
     /// Internal so tests can drive the two cancellation stages (mid-write and pre-rename) from a
@@ -176,6 +176,7 @@ public partial class GitWizardReport
         }
 
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var published = false;
         try
         {
             await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
@@ -186,16 +187,14 @@ public partial class GitWizardReport
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(tempPath, path, overwrite: true);
+            published = true;
         }
-        catch (OperationCanceledException)
+        finally
         {
-            TryDeleteTempFile(tempPath);
-            throw;
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Failed to atomically save report to path: {path}.");
-            TryDeleteTempFile(tempPath);
+            if (!published)
+            {
+                TryDeleteTempFile(tempPath);
+            }
         }
     }
 }

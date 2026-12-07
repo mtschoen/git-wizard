@@ -253,14 +253,15 @@ public class GitWizardReportPersistenceTests
     }
 
     [Test]
-    public void SaveAtomic_WhenTargetIsDirectory_SwallowsExceptionAndLeavesNoTempFiles()
+    public void SaveAtomic_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
     {
         using var directory = new TempDirectory();
         var root = directory.Path;
         var target = Path.Combine(root, "directory-target");
         Directory.CreateDirectory(target);
         var report = new GitWizardReport();
-        Assert.DoesNotThrow(() => report.SaveAtomic(target));
+        Assert.That(() => report.SaveAtomic(target),
+            Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
         using (Assert.EnterMultipleScope())
         {
             Assert.That(Directory.Exists(target), Is.True);

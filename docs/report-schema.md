@@ -44,8 +44,10 @@ file. Each top-level repository is serialized on its own under the same refresh 
 holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
 through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
 directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
-serialized against a parent report save. `Save` and `SaveAsync` let serializer and I/O failures reach
-the caller instead of logging them: a serializer failure leaves the previous file untouched.
+serialized against a parent report save. All four let serializer and I/O failures reach the caller
+instead of logging them. A serializer failure leaves the previous file untouched. A non-atomic write
+failure can leave it truncated or partial; an atomic write failure leaves it untouched. The atomic
+variants attempt to remove their temp file, logging any cleanup failure.
 
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
@@ -241,7 +243,7 @@ accepted for project-tracker compatibility.
 | `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable, and `--scan-only` when discovery is unusable |
 | `2` | Command-line parsing or usage errors |
 | `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
-| `4` | The report could not be written (to `~/.GitWizard/report.json` or `--save-path`). An error diagnostic is written to stderr and no report is emitted on stdout |
+| `4` | The report could not be written (to `~/.GitWizard/report.json`, `--save-path`, or the `--merge` target). An error diagnostic is written to stderr and no report is emitted on stdout |
 | `5` | A machine-wide `--sweep`, `tags`, `branches`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
 
 Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was

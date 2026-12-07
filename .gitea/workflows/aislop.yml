@@ -99,13 +99,15 @@ jobs:
       - name: Build MFTLib (native Release + Debug, managed Release)
         if: steps.verified.outputs.run_id == ''
         shell: bash
-        # On Windows, ci/gates.sh native builds native Release and Debug plus both
-        # managed Release assemblies: jb inspectcode's own build pass compiles the
-        # solution in Debug, and Directory.Build.targets' CopyMFTLibNativeWindows
-        # errors without the matching native library (file-wizard precedent). The
-        # managed Debug reference needs no build because the HintPath bridge falls
-        # back to Release.
-        run: bash ci/gates.sh native
+        # ci/gates.sh native builds native and both managed assemblies in Release. Only
+        # this gate also needs the Debug native library: jb inspectcode's own build pass
+        # compiles the solution in Debug, and Directory.Build.targets'
+        # CopyMFTLibNativeWindows errors without the matching native library
+        # (file-wizard precedent). The managed Debug reference needs no build because
+        # the HintPath bridge falls back to Release.
+        run: |
+          bash ci/gates.sh native
+          pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
       - name: Restore (full solution)
         if: steps.verified.outputs.run_id == ''
         shell: bash

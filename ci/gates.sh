@@ -18,8 +18,6 @@ case "${1:?gate required}" in
     native)
         if $windows; then
             pwsh -NoProfile -File ci/windows-gates.ps1 native
-            # aislop's jb inspectcode pass compiles git-wizard.slnx in Debug, so CopyMFTLibNativeWindows needs Debug too.
-            pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
         else
             cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
             cmake --build external/MFTLib/build-linux
@@ -70,7 +68,11 @@ case "${1:?gate required}" in
         "$python_command" ci/post-coverage-status.py --cobertura "$results/$invocation/**/coverage.cobertura.xml" \
             --gate-line 90 --summary --skip-post
         ;;
-    aislop) bash ci/aislop-gate.sh ;;
+    aislop)
+        # aislop's jb inspectcode pass compiles git-wizard.slnx in Debug, so CopyMFTLibNativeWindows needs the Debug native library.
+        if $windows; then pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug; fi
+        bash ci/aislop-gate.sh
+        ;;
     # CONTRACT_SCOPE=platform runs this platform's pull-request share (ci/contract_platforms.py); local preflight forces all and unset runs every test.
     contracts) "$python_command" ci/run_contracts.py --scope "${CONTRACT_SCOPE:-all}" ;;
     *) echo "Unknown gate: $1" >&2; exit 2 ;;

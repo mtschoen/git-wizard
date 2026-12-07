@@ -469,7 +469,10 @@ public class MainViewModelLiveEventTests
         var oldPath = Path.Combine(parentDirectory, "00-old-" + Path.GetFileName(fixture.Path));
         var peerPath = Path.Combine(parentDirectory, "zz-peer-" + Path.GetFileName(fixture.Path));
 
-        var viewModel = NewViewModel();
+        // The controlled clock never fires the 300 ms expiry window, so the Created event always lands
+        // while the old row is still pending, whatever the repository refresh's speed.
+        var clock = new ControlledDelayClock();
+        var viewModel = NewViewModel(clock);
         viewModel.RepositoryList.AddRepository(Repo(oldPath, remoteUrl), streaming: false);
         if (groupMode == GroupMode.RemoteUrl)
         {

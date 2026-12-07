@@ -452,7 +452,7 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | `Branches` | `BranchInventoryInfo[]` | Local branches in this repository |
 | `Name` | `string` | Local branch name |
 | `IsMerged` | `bool` | Whether `MergedBy` is set |
-| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (every path the branch changed is identical on the base); null when unmerged. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
+| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (exact entries or the regular-file text check below); null when no tier proves a match. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
 | `AheadOfBase` | `int` | Commits on this branch not reachable from the base branch |
 | `BehindBase` | `int` | Commits in the base branch not reachable from this branch |
 | `HasUpstream` | `bool` | Whether this branch tracks an upstream remote branch |
@@ -463,3 +463,12 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | `LastCommitDate` | `string` (ISO 8601) | Timestamp of the branch tip commit |
 | `Stashes` | `StashInventoryInfo[]` | Stashes, newest first (`Index`, `Message`, `Sha`, `IsMerged`, `MergedBy`, `IsUnreadable`); `IsUnreadable` is true when the stash commit or its index or recorded untracked parent commit is missing from the object database (when the stash commit itself is missing, `Sha` identifies the missing commit from the reference and `Message` is empty unless the reflog entry at that index matches the SHA; an unreadable stash is never merged); `MergedBy` is `content` when every path the stash changes (working tree, differing staged versions and untracked files) is identical on the base |
 | `Error` | `string` | Optional repository error if repository could not be inspected |
+
+The branch `content` tier accepts exact entries regardless of mode. For different
+entries, every zero-context hunk from the merge base to the branch must also
+appear from the merge base to the target, at the same old-side range and with the
+same lines. This in-process comparison requires regular files with matching modes
+and declines binary comparisons, patches containing U+FFFD, and histories with a
+merge commit on the branch after the selected merge base. It checks whether the
+target already has the branch's changes for pruning, not whether Git would merge
+cleanly or produce the same tree. Merge attributes and drivers are not consulted.

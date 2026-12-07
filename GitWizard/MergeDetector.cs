@@ -17,7 +17,10 @@ public static class MergedBy
     /// <summary>The branch's combined diff matches one base commit's patch (squash merge).</summary>
     public const string Squash = "squash";
 
-    /// <summary>Every path the branch or stash changes is byte-identical on the base.</summary>
+    /// <summary>
+    /// For a branch, the base has identical entries or already carries the branch's text hunks
+    /// on eligible regular files; for a stash, every path it changes is byte-identical on the base.
+    /// </summary>
     public const string Content = "content";
 }
 
@@ -66,9 +69,9 @@ public static class MergeDetector
 
     /// <summary>
     /// The in-process tiers only: <see cref="MergedBy.Ancestor"/>, then (for a branch ahead of
-    /// the base) <see cref="MergedBy.Content"/>. Skips the git cherry tiers, which can take tens of
-    /// seconds per branch on a large repository, so a rebase or squash merge whose paths later
-    /// changed on the base reports null here while <see cref="Detect"/> finds it.
+    /// the base) the merge check reported as <see cref="MergedBy.Content"/>. Skips the git cherry
+    /// tiers (patch-id and squash), which can take tens of seconds per branch on a large repository,
+    /// so it may return null for work that only those tiers recognize while <see cref="Detect"/> finds it.
     /// </summary>
     public static string? DetectCheap(Repository repository, Commit branchTip, Commit baseTip)
     {
@@ -90,11 +93,46 @@ public static class MergeDetector
         return IsContentMerged(repository, branchTip, baseTip, mergeBase) ? MergedBy.Content : null;
     }
 
+    // Exact entries settle the answer from the trees. For a divergent path, the hunk fallback
+    // requires matching regular-file modes and linear branch history after the merge base.
     static bool IsContentMerged(Repository repository, Commit branchTip, Commit baseTip, Commit mergeBase)
     {
-        var changedPaths = ChangedPaths(repository, mergeBase.Tree, branchTip.Tree);
-        return PathsMatch(changedPaths, branchTip.Tree, baseTip.Tree);
+        var usedHunkMatch = false;
+        foreach (var path in ChangedPaths(repository, mergeBase.Tree, branchTip.Tree))
+        {
+            var branchEntry = branchTip.Tree[path];
+            var baseEntry = baseTip.Tree[path];
+            if (EntriesMatch(branchEntry, baseEntry))
+            {
+                continue;
+            }
+
+            var mergeBaseEntry = mergeBase.Tree[path];
+            if (EntriesMatch(mergeBaseEntry, baseEntry)
+                || mergeBaseEntry?.Target is not Blob mergeBaseBlob
+                || baseEntry?.Target is not Blob baseBlob
+                || branchEntry?.Target is not Blob branchBlob
+                || mergeBaseEntry.Mode is not (Mode.NonExecutableFile or Mode.ExecutableFile)
+                || mergeBaseEntry.Mode != baseEntry.Mode
+                || mergeBaseEntry.Mode != branchEntry.Mode
+                || !BlobMergeCheck.BranchChangesAlreadyInBase(repository, mergeBaseBlob, baseBlob, branchBlob))
+            {
+                return false;
+            }
+
+            usedHunkMatch = true;
+        }
+
+        return !usedHunkMatch || !HasMergeSince(repository, branchTip, mergeBase);
     }
+
+    // A single-parent chain to the common ancestor cannot have another best merge base.
+    static bool HasMergeSince(Repository repository, Commit tip, Commit mergeBase) =>
+        repository.Commits.QueryBy(new CommitFilter
+        {
+            IncludeReachableFrom = tip,
+            ExcludeReachableFrom = mergeBase
+        }).Any(commit => commit.Parents.Skip(1).Any());
 
     /// <summary>
     /// True when every path in <paramref name="paths"/> has the same mode and object SHA (or is

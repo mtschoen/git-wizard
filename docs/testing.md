@@ -173,7 +173,7 @@ Central test scaffolding lives in `GitWizardTests/TestSupport/` (`TempDirectory`
 `ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`);
 the main doubles and fixtures are inventoried below.
 
-- `TempDirectory`: Owned temporary directory fixture providing disposable isolated filesystem trees and directory cleanup (`Path.GetTempPath()` is restricted to this fixture).
+- `TempDirectory`: Owned temporary directory fixture providing disposable isolated filesystem trees and directory cleanup (`Path.GetTempPath()` is restricted to this fixture). Every instance lives under one unique per-process run root (`gw-run-*`) directly in the system temp folder. `Dispose` retries a failed delete, then reports the path and exception to `TestContext.Progress` (visible in TRX logs and `dotnet test --verbosity normal`; default console verbosity hides progress output for passing tests). `GlobalTestSetup` retries cleanup of the root and any remaining fixtures when the assembly finishes. An interrupted run can leave its root behind; later runs do not scan or delete earlier runs' roots.
 - `LocalFilesSandbox`: Disposable test sandbox for `GITWIZARD_HOME` redirects, restoring prior environment state and clearing static caches on disposal.
 - `RecordingUpdateHandler`: Unified concurrent recording `IUpdateHandler` double with snapshot array properties and optional invocation hooks (`StartingProgress`, `CreatingRepository`, `CompletingRefresh`, etc.).
 - `QueuedUiDispatcher`: Synchronous or queued `IUiDispatcher` supporting manual draining, stepping, and off-UI-thread simulation without background threads.

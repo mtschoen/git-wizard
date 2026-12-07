@@ -1,4 +1,5 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
@@ -60,21 +61,17 @@ public class GlobalTestSetup
     public void RestoreDataDir()
     {
         // Release the open log-file handle GitWizardLog keeps in the data dir, then remove the temp
-        // home. Cleanup is best-effort: a still-locked file must not fail the whole run (a thrown
+        // home and the TempDirectory run root. Cleanup is best-effort and reports what it could not delete:
+        // a still-locked file must not fail the whole run (a thrown
         // OneTimeTearDown makes `dotnet test` exit non-zero and reds CI even with every test passing).
         // GITWIZARD_HOME is deliberately NOT restored to null: unsetting it would re-expose ~/.GitWizard
         // to any shutdown finalizers or lingering threads in the dying moments of the test process.
         GitWizardLog.CloseCurrentLogFile();
-        try
+        if (!string.IsNullOrEmpty(_home))
         {
-            if (!string.IsNullOrEmpty(_home) && Directory.Exists(_home))
-            {
-                Directory.Delete(_home, recursive: true);
-            }
+            TempDirectoryCleanup.DeleteOrReport(_home);
         }
-        catch
-        {
-            // Throwaway temp dir under the user profile; the OS cleans %TEMP%-style cruft eventually.
-        }
+
+        TempDirectory.DeleteRunRoot();
     }
 }

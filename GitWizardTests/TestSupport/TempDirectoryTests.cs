@@ -13,8 +13,101 @@ sealed class TempDirectoryTests
         File.SetAttributes(file, FileAttributes.ReadOnly);
         owned.Dispose();
 
-        // Dispose swallows IOException and UnauthorizedAccessException, so a cleanup that
-        // leaves a read-only tree behind is silent unless the absence is asserted here.
+        // A cleanup that leaves a read-only tree behind must not be hidden by its diagnostic.
         Assert.That(Directory.Exists(owned.Path), Is.False);
+    }
+
+    [Test]
+    public void EveryDirectoryLivesUnderTheProcessRunRoot()
+    {
+        using var owned = new TempDirectory();
+        var rootName = Path.GetFileName(TempDirectory.RunRoot);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Path.GetDirectoryName(owned.Path), Is.EqualTo(TempDirectory.RunRoot));
+            Assert.That(Path.GetDirectoryName(TempDirectory.RunRoot), Is.EqualTo(Path.TrimEndingDirectorySeparator(TempDirectory.SystemTempPath)));
+            Assert.That(rootName, Does.StartWith(TempDirectory.RunRootPrefix));
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void TryDelete_RetriesUntilTheHandleIsReleased()
+    {
+        using var scratch = new TempDirectory();
+        var held = Path.Combine(scratch.Path, "held.txt");
+        var handle = new FileStream(held, FileMode.Create, FileAccess.Write, FileShare.Read);
+        var pauses = 0;
+
+        var failure = TempDirectoryCleanup.TryDelete(scratch.Path, 3, _ =>
+        {
+            pauses++;
+            handle.Dispose();
+        });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(failure, Is.Null);
+            Assert.That(pauses, Is.EqualTo(1));
+            Assert.That(Directory.Exists(scratch.Path), Is.False);
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void Dispose_ReportsPathAndExceptionWhenHandleStaysOpen()
+    {
+        using var output = new StringWriter();
+        var scratch = new TempDirectory(cleanupOutput: output);
+        var scratchPath = scratch.Path;
+        using var handle = new FileStream(Path.Combine(scratchPath, "held.txt"), FileMode.Create, FileAccess.Write, FileShare.Read);
+
+        scratch.Dispose();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Directory.Exists(scratchPath), Is.True);
+            Assert.That(output.ToString(), Does.StartWith($"TempDirectory could not delete {scratchPath}: {nameof(IOException)}: "));
+        }
+    }
+
+    [Test]
+    public void Dispose_PreservesReadOnlyTargetBeyondDirectoryLink()
+    {
+        using var external = new TempDirectory();
+        var owned = new TempDirectory();
+        var ownedPath = owned.Path;
+        var sentinel = Path.Combine(external.Path, "sentinel.txt");
+        File.WriteAllText(sentinel, "keep");
+        File.SetAttributes(sentinel, FileAttributes.ReadOnly);
+        Directory.CreateSymbolicLink(Path.Combine(ownedPath, "link-out"), external.Path);
+
+        owned.Dispose();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Directory.Exists(ownedPath), Is.False);
+            Assert.That(File.Exists(sentinel), Is.True);
+            Assert.That(File.GetAttributes(sentinel).HasFlag(FileAttributes.ReadOnly), Is.True);
+        }
+    }
+
+    [Test]
+    public void GitFixtures_LeaveNothingBehindAfterDispose()
+    {
+        var scenario = GitScenarioRepo.Create();
+        var origin = scenario.AddOrigin();
+        scenario.NewBranch("feature");
+        scenario.Checkout("main");
+        var worktree = scenario.AddWorktree("feature");
+        var repository = TempRepoFixture.CreateWithInitialCommit();
+        var paths = new[] { scenario.Path, origin, worktree, repository.Path };
+        Assert.That(paths, Has.All.Matches<string>(Directory.Exists));
+
+        scenario.Dispose();
+        repository.Dispose();
+
+        Assert.That(paths.Where(Directory.Exists), Is.Empty);
     }
 }

@@ -111,14 +111,16 @@ sealed class TempRepoFixture : IDisposable
         _extraCleanupDirs.Add(upstream);
         Repository.Init(upstream.Path, isBare: true);
 
-        string branch;
-        using (var repository = new Repository(Path))
-        {
-            repository.Network.Remotes.Add("origin", upstream.Path.Replace('\\', '/'));
-            branch = repository.Head.FriendlyName;
-        }
+        using var repository = new Repository(Path);
+        var branch = repository.Head;
+        var origin = repository.Network.Remotes.Add("origin", upstream.Path.Replace('\\', '/'));
+        repository.Network.Push(origin, branch.CanonicalName, branch.CanonicalName);
+        repository.Branches.Update(branch,
+            update => update.Remote = origin.Name,
+            update => update.UpstreamBranch = branch.CanonicalName);
 
-        RunGit(Path, "push", "-u", "origin", branch);
+        using var bareRepository = new Repository(upstream.Path);
+        bareRepository.Refs.UpdateTarget("HEAD", branch.CanonicalName);
     }
 
     /// <summary>
@@ -135,17 +137,9 @@ sealed class TempRepoFixture : IDisposable
     /// </summary>
     public void AddTagAndPush(string tagName)
     {
-        AddTag(tagName);
-        RunGit(Path, "push", "origin", tagName);
-    }
-
-    /// <summary>
-    /// Create an annotated local tag at HEAD.
-    /// </summary>
-    void AddAnnotatedTag(string tagName, string message)
-    {
         using var repository = new Repository(Path);
-        repository.ApplyTag(tagName, Author, message);
+        var tag = repository.ApplyTag(tagName);
+        repository.Network.Push(repository.Network.Remotes["origin"], tag.CanonicalName, tag.CanonicalName);
     }
 
     /// <summary>
@@ -153,8 +147,9 @@ sealed class TempRepoFixture : IDisposable
     /// </summary>
     public void AddAnnotatedTagAndPush(string tagName, string message)
     {
-        AddAnnotatedTag(tagName, message);
-        RunGit(Path, "push", "origin", tagName);
+        using var repository = new Repository(Path);
+        var tag = repository.ApplyTag(tagName, Author, message);
+        repository.Network.Push(repository.Network.Remotes["origin"], tag.CanonicalName, tag.CanonicalName);
     }
 
     /// <summary>
@@ -175,11 +170,13 @@ sealed class TempRepoFixture : IDisposable
 
         var scratch = new TempDirectory("gw-scratch-", create: false);
         _extraCleanupDirs.Add(scratch);
-        RunGit(TempDirectory.SystemTempPath, "clone", originUrl, scratch.Path);
+        Repository.Clone(originUrl, scratch.Path);
 
         WriteText(System.IO.Path.Combine(scratch.Path, fileName), Guid.NewGuid().ToString());
         StageAndCommit(scratch.Path, fileName, $"add {fileName}");
-        RunGit(scratch.Path, "push", "origin", "HEAD");
+        using var clone = new Repository(scratch.Path);
+        var branch = clone.Head.CanonicalName;
+        clone.Network.Push(clone.Network.Remotes["origin"], branch, branch);
     }
 
     /// <summary>
@@ -207,6 +204,7 @@ sealed class TempRepoFixture : IDisposable
     public string AddInitializedSubmodule(string path)
     {
         var upstream = CreateUpstreamRepo();
+        // LibGit2Sharp does not expose submodule add; Git creates the real gitlink and checkout.
         RunGit(Path, "-c", "protocol.file.allow=always", "-c", "user.email=test@example.com",
             "-c", "user.name=Test", "submodule", "add", upstream, path);
         using (var repository = new Repository(Path))
@@ -380,8 +378,8 @@ sealed class TempRepoFixture : IDisposable
     {
         var worktree = new TempDirectory("gw-wt-", create: false);
         _extraCleanupDirs.Add(worktree);
-        // git creates the directory; it must not exist beforehand.
-        RunGit(Path, "worktree", "add", worktree.Path, "-b", branchName);
+        using var repository = new Repository(Path);
+        repository.Worktrees.Add(branchName, worktree.Path, isLocked: false);
         return worktree.Path;
     }
 

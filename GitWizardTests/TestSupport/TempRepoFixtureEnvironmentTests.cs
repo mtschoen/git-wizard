@@ -11,6 +11,7 @@ sealed class TempRepoFixtureEnvironmentTests
         "GIT_CONFIG_KEY_0",
         "GIT_CONFIG_VALUE_0",
         "GIT_CONFIG_PARAMETERS",
+        "PATH",
     ];
 
     readonly Dictionary<string, string?> _savedValues = [];
@@ -53,5 +54,21 @@ sealed class TempRepoFixtureEnvironmentTests
 
         using var origin = new Repository(originUrl);
         Assert.That(origin.Branches[branch], Is.Not.Null, "push must reach the local bare origin");
+    }
+
+    [Test]
+    public void ConvertedBuilders_DoNotRequireGitOnPath_Issue851()
+    {
+        using var emptyPath = new TempDirectory();
+        Environment.SetEnvironmentVariable("PATH", emptyPath.Path);
+
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        fixture.AddTagAndPush("lightweight");
+        fixture.AddAnnotatedTagAndPush("annotated", "message");
+        fixture.AdvanceOriginIndependently("remote.txt");
+        var worktreePath = fixture.AddWorktree("linked");
+
+        Assert.That(Directory.Exists(worktreePath), Is.True);
     }
 }

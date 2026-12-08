@@ -18,47 +18,69 @@ public class RefreshConcurrencyGateTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
-        var phaseLog = new ConcurrentQueue<(int ThreadId, int PhaseIndex)>();
-        repository.PhaseObserverForTesting = phaseIndex =>
-        {
-            phaseLog.Enqueue((Environment.CurrentManagedThreadId, phaseIndex));
-            // Widen the race window so two concurrent Refresh calls on the same object overlap
-            // deterministically on the pre-fix code path. The assertion below is entirely on the
-            // recorded call PATTERN (thread hand-off count), never on elapsed time; this cannot be
-            // replaced with a wait-for-condition because the gate under test is exactly what would
-            // make that condition (both threads present) unreachable.
-            using var delayEvt = new ManualResetEventSlim(false);
-            delayEvt.Wait(5);
-        };
-
-        // Start both refreshes at the same instant so an unguarded Refresh has every chance to
-        // interleave, rather than happening to run back-to-back by scheduling luck.
         using var coordinator = new ConcurrentRefreshCoordinator(repository);
-        var first = Task.Run(coordinator.RunRefresh);
-        var second = Task.Run(coordinator.RunRefresh);
+        repository.PhaseObserverForTesting = coordinator.OnPhase;
+        var first = Task.Run(coordinator.RunFirstRefresh);
+        var second = Task.Run(coordinator.RunSecondRefresh);
         coordinator.Start();
         await Task.WhenAll(first, second);
 
-        var sequence = phaseLog.ToArray();
-        Assert.That(sequence, Is.Not.Empty, "Expected the phase observer to fire at least once per Refresh call.");
-
-        var threadHandoffCount = 0;
-        for (var i = 1; i < sequence.Length; i++)
+        var sequence = coordinator.PhaseLog.ToArray();
+        using (Assert.EnterMultipleScope())
         {
-            if (sequence[i].ThreadId != sequence[i - 1].ThreadId)
+            Assert.That(sequence.Select(entry => entry.InvocationId).Distinct(), Is.EquivalentTo([1, 2]),
+                "Expected the phase observer to fire at least once per Refresh call.");
+            Assert.That(IsSerialized(sequence), Is.True,
+                "Expected one Refresh call's phases to complete before the other's begin. Recorded sequence: " +
+                Describe(sequence));
+        }
+    }
+
+    [Test]
+    public void IsSerialized_SequentialCallsOnOneWorker_ReturnsTrue()
+    {
+        (int InvocationId, int PhaseIndex)[] trace = [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2)];
+
+        Assert.That(IsSerialized(trace), Is.True);
+    }
+
+    [Test]
+    public void IsSerialized_InterleavedCalls_ReturnsFalse()
+    {
+        (int InvocationId, int PhaseIndex)[] trace = [(1, 0), (2, 0), (1, 1), (2, 1)];
+
+        Assert.That(IsSerialized(trace), Is.False);
+    }
+
+    /// <summary>
+    /// A trace is serialized when no invocation resumes after another invocation has recorded a
+    /// phase, which holds whether the two calls ran on one worker or on two.
+    /// </summary>
+    static bool IsSerialized(IReadOnlyList<(int InvocationId, int PhaseIndex)> sequence)
+    {
+        HashSet<int> finished = [];
+        var current = 0;
+        foreach (var (invocation, _) in sequence)
+        {
+            if (invocation == current)
             {
-                threadHandoffCount++;
+                continue;
             }
+
+            if (finished.Contains(invocation))
+            {
+                return false;
+            }
+
+            _ = finished.Add(current);
+            current = invocation;
         }
 
-        // With the two Refresh calls serialized by the per-repository gate, one call's entire
-        // phase sequence records before the other's begins, so the thread id changes exactly
-        // once across the whole log. Any additional hand-off means the two runs interleaved.
-        Assert.That(threadHandoffCount, Is.EqualTo(1),
-            "Expected exactly one thread hand-off (one Refresh call's phases fully complete " +
-            "before the other's begin). Recorded sequence: " +
-            string.Join(", ", sequence.Select(entry => $"(thread {entry.ThreadId}, phase {entry.PhaseIndex})")));
+        return true;
     }
+
+    static string Describe(IEnumerable<(int InvocationId, int PhaseIndex)> sequence) =>
+        string.Join(", ", sequence.Select(entry => $"(call {entry.InvocationId}, phase {entry.PhaseIndex})"));
 
     [Test]
     public async Task RefreshWithOutcome_ConcurrentCalls_ReturnPerCallOutcomes()
@@ -112,18 +134,54 @@ public class RefreshConcurrencyGateTests
         }
     }
 
+    /// <summary>
+    /// Runs two refreshes and records phases per invocation. Each call is identified by an ambient
+    /// invocation id, not by its pool thread: two Task.Run calls may execute back to back on one
+    /// worker, so thread identity cannot tell a serialized pair from an interleaved one.
+    /// </summary>
     sealed class ConcurrentRefreshCoordinator(GitWizardRepository repository) : IDisposable
     {
         readonly ManualResetEventSlim _startSignal = new(false);
+        readonly ManualResetEventSlim _secondStarted = new(false);
+        readonly AsyncLocal<int> _invocationId = new();
+
+        public ConcurrentQueue<(int InvocationId, int PhaseIndex)> PhaseLog { get; } = new();
 
         public void Start() => _startSignal.Set();
 
-        public void RunRefresh()
+        public void OnPhase(int phaseIndex)
         {
+            PhaseLog.Enqueue((_invocationId.Value, phaseIndex));
+            if (_invocationId.Value == 1 && phaseIndex == 0)
+            {
+                // Hold the first call inside its refresh until the second has been started, so an
+                // unguarded Refresh would overlap the two. The second signals before it calls
+                // Refresh, so a correct gate cannot deadlock here.
+                _ = _secondStarted.Wait(TestTimeouts.ShortHangGuard);
+                Thread.Yield();
+            }
+        }
+
+        public void RunFirstRefresh() => RunRefresh(1);
+
+        public void RunSecondRefresh() => RunRefresh(2);
+
+        void RunRefresh(int invocationId)
+        {
+            _invocationId.Value = invocationId;
             _startSignal.Wait();
+            if (invocationId == 2)
+            {
+                _secondStarted.Set();
+            }
+
             repository.Refresh();
         }
 
-        public void Dispose() => _startSignal.Dispose();
+        public void Dispose()
+        {
+            _startSignal.Dispose();
+            _secondStarted.Dispose();
+        }
     }
 }

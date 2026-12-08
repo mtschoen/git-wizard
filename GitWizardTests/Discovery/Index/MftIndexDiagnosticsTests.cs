@@ -49,7 +49,7 @@ public class MftIndexDiagnosticsTests
     [Test]
     public async Task LibraryLifecycleDeletionReachesFakeSink()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         Directory.CreateDirectory(cache);
         var retired = SyntheticBlock.CachedPath(cache, new VolumeKey('X'), 1) + ".retired-test";

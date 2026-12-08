@@ -1,5 +1,6 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
+using MFTLibTestExtensions;
 
 namespace GitWizardTests;
 
@@ -40,12 +41,15 @@ public class GitWizardReportDiscoveryProgressTests
     {
         var configuration = new GitWizardConfiguration { SearchPaths = [.. _searchPaths] };
         var report = new GitWizardReport(configuration);
+        using var cache = new MemoryCacheDirectory(new FrozenCacheClock());
+        var coordinator = new RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies.CreateDefault(cache.Apply));
         var handler = new RecordingUpdateHandler();
         var discoveredPaths = new SortedSet<string>();
 
         // noMft: true skips MFT discovery (which would pop UAC on Windows), so this always runs
         // the recursive-root crawl that reports discovery progress.
-        await report.GetRepositoryPathsAsync(discoveredPaths, handler, noMft: true);
+        await report.GetRepositoryPathsAsync(discoveredPaths, handler, noMft: true, retainDiscoveryIndex: false,
+            new GitWizardReportOptions { DiscoveryCoordinator = coordinator, AllowRepositoryList = false });
 
         Assert.That(handler.ProgressCounts.Max(), Is.EqualTo(_searchPaths.Count));
     }

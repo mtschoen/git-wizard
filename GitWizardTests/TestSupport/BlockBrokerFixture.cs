@@ -18,7 +18,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     static readonly SyntheticJournalCursor WatchCursor = new(100UL, 2000L);
 
     readonly ControlledDelayClock _clock = new();
-    readonly PackedIndexFixture _files = new();
+    readonly PackedIndexFixture _files = new(onDisk: true);
     readonly List<InProcessBrokerHandle> _processes = [];
     readonly ScriptedBrokerVolumes _volumes;
     InProcessBrokerHandle? _handle;

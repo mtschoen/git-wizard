@@ -26,7 +26,6 @@ public class MftIndexCachePolicyTests
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repository");
-        var path = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         var calls = 0;
         files.BeforeProduceAsync = (_, _) =>
         {
@@ -53,7 +52,7 @@ public class MftIndexCachePolicyTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(calls, Is.EqualTo(2));
-            Assert.That(CacheDirectory.InspectCached(path).Single().CacheTag,
+            Assert.That(files.Cache!.InspectCached().Single().CacheTag,
                 Is.EqualTo(MftIndexCachePolicy.CacheTag));
         }
         return;
@@ -61,7 +60,6 @@ public class MftIndexCachePolicyTests
         FileIndexOptions Options(uint cacheTagVersion, bool snapshot) => files.ConfigureOptions(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('X'),
-            CacheDirectory = path,
             CacheTag = new CacheTag(SyntheticCacheTag.GetFourCharacterCode(MftIndexCachePolicy.CacheTag), cacheTagVersion),
             CacheMode = snapshot ? CacheMode.ExistingOnly : CacheMode.Persistent,
             MftSource = SyntheticIndexSource.Create(files.Producer)

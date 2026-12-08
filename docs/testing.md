@@ -115,7 +115,14 @@ exception's `ToString()` (stack included), the polled expression text, the poll 
 elapsed duration - do not read a passing stress run as proof that any specific historical failure
 reproduced; it only demonstrates that this revised scenario is not itself racy.
 
-Tests supply owned temporary cache directories. `GitWizardTests/TestSupport/JournalIsolationInitializer.cs`
+Tests supply owned cache directories. `PackedIndexFixture` keeps the blocks of every index it opens in a
+`MemoryCacheDirectory` (MFTLib's in-memory block store), so those tests write no block files; its `ConfigureOptions`
+and `WithCache` apply it, and its disposal fails a test that created the memory cache's virtual cache directory on
+disk. `CacheMode.Disabled` opens use a separate delete-on-close file, which this guard does not detect. Build the
+fixture `onDisk: true` when the real block file is the subject, when production code runs the public
+`CacheDirectory.InspectCached` or `DeleteCached(path)` over the directory (the cache status and clear commands), or
+when a real broker scans through `BlockBrokerFixture` (broker sections are file-backed and refuse the memory store).
+`GitWizardTests/TestSupport/JournalIsolationInitializer.cs`
 activates journal isolation; `GlobalTestSetup` independently redirects `GITWIZARD_HOME`.
 For cache and journal contracts, read MFTLib's [test isolation](../external/MFTLib/docs/test-isolation.md).
 

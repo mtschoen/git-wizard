@@ -11,6 +11,12 @@ sealed class PackedIndexFixture : IDisposable
     public string DirectoryPath => _directory.Path;
     public string TreePath { get; }
     public string BlockDirectory { get; }
+
+    /// <summary>
+    /// The in-memory cache every open through <see cref="ConfigureOptions" /> keeps its blocks in, or null for a fixture
+    /// built <c>onDisk</c>, whose opens use <see cref="BlockDirectory" /> as the caller passes it.
+    /// </summary>
+    public MemoryCacheDirectory? Cache { get; }
     public IReadOnlyDictionary<char, RootKey> Roots { get; } = Enumerable.Range('A', 26)
         .ToDictionary(value => (char)value, value => (RootKey)new VolumeKey((char)value));
 
@@ -25,8 +31,15 @@ sealed class PackedIndexFixture : IDisposable
         {
             CopyTree(TreePath, directory);
         }
-        return SyntheticVolumeFacts.Apply(options, 1, volume: volume, volumeRootDirectory: directory);
+        return WithCache(SyntheticVolumeFacts.Apply(options, 1, volume: volume, volumeRootDirectory: directory));
     }
+
+    /// <summary>
+    /// Keeps the blocks of an open over <paramref name="options" /> in <see cref="Cache" />; unchanged for a fixture built
+    /// <c>onDisk</c>. For a test that applies <see cref="SyntheticVolumeFacts" /> itself instead of through
+    /// <see cref="ConfigureOptions" />.
+    /// </summary>
+    public FileIndexOptions WithCache(FileIndexOptions options) => Cache?.Apply(options) ?? options;
 
     static void CopyTree(string source, string destination)
     {
@@ -40,12 +53,25 @@ sealed class PackedIndexFixture : IDisposable
         }
     }
 
-    public PackedIndexFixture()
+    /// <summary>Creates the fixture; every index it opens keeps its blocks in memory unless <paramref name="onDisk" />.</summary>
+    /// <param name="onDisk">
+    /// True when the test's subject is a real block file or the cache commands production code runs over a real
+    /// directory (<c>CacheDirectory.InspectCached</c> and <c>DeleteCached</c>), or when a real broker scans (broker
+    /// sections are file-backed and refuse the memory store).
+    /// </param>
+    public PackedIndexFixture(bool onDisk = false)
     {
         TreePath = Path.Combine(DirectoryPath, "tree");
         BlockDirectory = Path.Combine(DirectoryPath, "blocks");
         Directory.CreateDirectory(TreePath);
-        Directory.CreateDirectory(BlockDirectory);
+        if (onDisk)
+        {
+            Directory.CreateDirectory(BlockDirectory);
+        }
+        else
+        {
+            Cache = new MemoryCacheDirectory(new FrozenCacheClock());
+        }
         Producer = new SyntheticMftProducer(_ => WalkTree())
         {
             JournalCursor = new SyntheticJournalCursor(JournalIdentifier, NextUsn),
@@ -185,5 +211,20 @@ sealed class PackedIndexFixture : IDisposable
             Usn = 1001
         };
 
-    public void Dispose() => _directory.Dispose();
+    /// <summary>
+    /// Releases the fixture and fails a test that created <see cref="Cache" />'s virtual cache directory on disk.
+    /// </summary>
+    public void Dispose()
+    {
+        var bypassed = Cache is { } cache && Directory.Exists(cache.Path);
+        Cache?.Dispose();
+        _directory.Dispose();
+        if (bypassed)
+        {
+            Directory.Delete(Cache!.Path, recursive: true);
+            throw new InvalidOperationException(
+                $"The memory cache directory {Cache.Path} was created on disk: an open bypassed the memory cache. " +
+                "Pass its options through ConfigureOptions or WithCache, or build the fixture onDisk when the real file is the point.");
+        }
+    }
 }

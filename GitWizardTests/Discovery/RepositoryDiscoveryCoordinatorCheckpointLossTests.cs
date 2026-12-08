@@ -50,7 +50,6 @@ public class RepositoryDiscoveryCoordinatorCheckpointLossTests
     FileIndexOptions Options(bool cacheOnly, ScriptedWatchSource? source = null) => _files.ConfigureOptions(new FileIndexOptions
     {
         Root = RootKey.FromDirectory(_files.TreePath),
-        CacheDirectory = _files.BlockDirectory,
         CacheMode = cacheOnly ? CacheMode.ExistingOnly : CacheMode.Persistent,
         MftSource = SyntheticIndexSource.Create(_files.Producer, source)
     });

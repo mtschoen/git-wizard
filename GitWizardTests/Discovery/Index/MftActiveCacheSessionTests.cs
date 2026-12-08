@@ -14,21 +14,20 @@ public class MftActiveCacheSessionTests
     {
         using var files = new PackedIndexFixture();
         var drive = (RootKey)new VolumeKey('X');
-        var index = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        var index = await FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = drive,
-            CacheMode = cacheMode,
-            CacheDirectory = files.BlockDirectory
+            CacheMode = cacheMode
         } with
-        { Producer = ProducerSelection.WalkOnly }, 42, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
-        var session = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>(), files.BlockDirectory);
+        { Producer = ProducerSelection.WalkOnly }, 42, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
+        var session = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>(), files.Cache!.Path);
         var source = new IndexVolumeChangeSource(
             (_, _, _) => throw new AssertionException("Inventory opened a session"), session);
         var captured = source.CaptureCacheStatus();
         Assert.That(captured, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(captured!.CacheDirectory, Is.EqualTo(files.BlockDirectory));
+            Assert.That(captured!.CacheDirectory, Is.EqualTo(files.Cache!.Path));
             Assert.That(captured.Drives.Single().VolumeSerial, Is.EqualTo(42));
             Assert.That(captured.Drives.Single().Drive.IndexStatus!.Block?.CacheLocation,
                 Is.EqualTo(cacheLocation));

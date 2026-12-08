@@ -10,7 +10,7 @@ sealed class IndexCacheFixture : IDisposable
     static readonly byte[] LegacyBlockBytes = "legacy hashed-directory block"u8.ToArray();
     static readonly byte[] UnknownBlockBytes = "keep unknown layout"u8.ToArray();
 
-    readonly PackedIndexFixture _files = new();
+    readonly PackedIndexFixture _files = new(onDisk: true);
     public string Home { get; }
     public string Cache { get; }
     public string OwnedPath => SyntheticBlock.CachedPath(Cache, new VolumeKey('X'), 1);

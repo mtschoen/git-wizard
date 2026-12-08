@@ -4,6 +4,7 @@ using GitWizard.CLI;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
 using MFTLib.Index;
+using MFTLibTestExtensions;
 
 namespace GitWizardTests;
 
@@ -19,12 +20,14 @@ public class PartialDiscoveryCommandTests
 
     LocalFilesSandbox _sandbox = null!;
     GitScenarioRepo _discovered = null!;
+    MemoryCacheDirectory _cache = null!;
     string _missingSearchPath = null!;
 
     [SetUp]
     public void SetUp()
     {
         _sandbox = new LocalFilesSandbox();
+        _cache = new MemoryCacheDirectory(new FrozenCacheClock());
         _discovered = GitScenarioRepo.Create();
         _missingSearchPath = Path.Combine(_sandbox.Path, "missing-drive", "repositories");
     }
@@ -34,6 +37,7 @@ public class PartialDiscoveryCommandTests
     {
         GitWizardLog.SilentMode = true;
         _discovered.Dispose();
+        _cache.Dispose();
         _sandbox.Dispose();
     }
 
@@ -62,13 +66,13 @@ public class PartialDiscoveryCommandTests
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 
-    static RepositoryDiscoveryCoordinator CreateWalkCoordinator(
+    RepositoryDiscoveryCoordinator CreateWalkCoordinator(
         bool windowsIndexedWalk, IProgress<IndexScanProgress>? scanProgress)
     {
         if (!windowsIndexedWalk)
         {
             var defaults = RepositoryDiscoveryDependencies.CreateDefault(
-                options => options with { ScanProgress = scanProgress });
+                options => _cache.Apply(options with { ScanProgress = scanProgress }));
             return new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
             {
                 IsWindows = false,
@@ -100,7 +104,7 @@ public class PartialDiscoveryCommandTests
                         {
                             ScanProgress = scanProgress
                         };
-                        return FileIndex.OpenAsync(options, token);
+                        return FileIndex.OpenAsync(_cache.Apply(options), token);
                     });
                 return new MftIndexSession(indices, null, roots, new Dictionary<string, string>());
             },

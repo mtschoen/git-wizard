@@ -47,7 +47,7 @@ public class MftIndexCacheStatusFormatterTests
     [TestCase(1u, false, false)]
     public async Task OwnershipRequiresDirectoryAndSerial(uint serial, bool sameDirectory, bool owned)
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         await using var index = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {

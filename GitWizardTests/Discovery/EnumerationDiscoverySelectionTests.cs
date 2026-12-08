@@ -225,7 +225,6 @@ public class EnumerationDiscoverySelectionTests
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
         var expanded = GitWizardApi.ExpandSearchPath(root ?? _tempDir)!;
-        return EnumerationDiscovery.DiscoverAsync(request, expanded, CancellationToken.None, diagnostics)
-            .GetAwaiter().GetResult();
+        return EnumeratedDiscovery.Discover(request, expanded, diagnostics);
     }
 }

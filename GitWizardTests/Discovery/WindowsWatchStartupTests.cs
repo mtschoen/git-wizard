@@ -192,6 +192,7 @@ public class WindowsWatchStartupTests
         var retainedBase = Path.Combine(files.DirectoryPath, "retained");
         IReadOnlyList<string>? armedDrives = null;
         var treePath = files.TreePath;
+        var cache = files.Cache;
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {
@@ -201,7 +202,7 @@ public class WindowsWatchStartupTests
             OpenIndexAsync = (drives, _, _, _) =>
             {
                 armedDrives = drives;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(cache, treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
@@ -226,7 +227,7 @@ public class WindowsWatchStartupTests
         var nonNtfsDir = Directory.CreateDirectory(Path.Combine(files.DirectoryPath, "shared")).FullName;
         var mftIndex = await files.OpenMftIndexAsync(new ScriptedWatchSource { CatchUpOnStart = true }, 'X',
             RootKey.FromDirectory(files.TreePath));
-        var walkedIndex = await OpenDefaultIndexAsync(nonNtfsDir);
+        var walkedIndex = await OpenDefaultIndexAsync(files.Cache, nonNtfsDir);
         var session = new MftIndexSession([mftIndex, walkedIndex], null, [files.TreePath, nonNtfsDir], new Dictionary<string, string>());
         IReadOnlyList<string>? openedDrives = null;
 
@@ -323,6 +324,7 @@ public class WindowsWatchStartupTests
             : new MftIndexSession([await files.OpenIndexAsync()], connection, ["X"], new Dictionary<string, string>());
         var openerCalled = false;
         var treePath = files.TreePath;
+        var cache = files.Cache;
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {
@@ -332,7 +334,7 @@ public class WindowsWatchStartupTests
             OpenIndexAsync = (drives, _, _, _) =>
             {
                 openerCalled = true;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(cache, treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
@@ -499,13 +501,15 @@ public class WindowsWatchStartupTests
         }
     }
 
-    static Task<FileIndex> OpenDefaultIndexAsync(string treePath) =>
-        FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+    static Task<FileIndex> OpenDefaultIndexAsync(MemoryCacheDirectory? cache, string treePath) =>
+        FileIndex.OpenAsync(Cached(cache, SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = RootKey.FromDirectory(treePath),
             CacheMode = CacheMode.Disabled
         } with
-        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: treePath), CancellationToken.None);
+        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: treePath)), CancellationToken.None);
+
+    static FileIndexOptions Cached(MemoryCacheDirectory? cache, FileIndexOptions options) => cache?.Apply(options) ?? options;
 
     static SyntheticJournalRecord Entry(ulong recordNumber, ulong parentNumber, string name, SyntheticJournalReason reason, bool isDirectory = false) =>
         new()

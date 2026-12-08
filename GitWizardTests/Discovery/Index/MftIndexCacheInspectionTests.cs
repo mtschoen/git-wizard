@@ -39,7 +39,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public void MissingInventoryDoesNotCreateCache()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var snapshot = Create().Capture(files.DirectoryPath);
         using (Assert.EnterMultipleScope())
         {
@@ -52,7 +52,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public void NonWindowsDoesNotInvokeInspection()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var service = new MftIndexCacheInspection(new FrozenCacheClock(), false,
             _ => throw new AssertionException("Non-Windows inspected a Windows cache"));
         var snapshot = service.Capture(files.DirectoryPath);
@@ -68,7 +68,7 @@ public class MftIndexCacheInspectionTests
     [TestCase(true)]
     public void InspectionExceptionsAreVisible(bool denied)
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var service = new MftIndexCacheInspection(new FrozenCacheClock(), true, _ =>
         {
             if (denied)
@@ -90,7 +90,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public void FileAtPolicyPathIsAnErrorNotEmptyInventory()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
         File.WriteAllText(cache, "not a directory");
@@ -100,7 +100,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public async Task AvailableInvalidAndInUseAreDifferentAndContentIsUnchanged()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         await using (var seed = await Open(files, cache))
         {
@@ -141,7 +141,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public async Task InventoryReportsTheStoredCacheTagNextToTheRequestedOne()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         var stored = new CacheTag("OLDT", 7);
         SyntheticBlock.WriteCached(cache, new VolumeKey('X'), 1, new SyntheticBlockOptions { CacheTag = stored },
@@ -168,7 +168,7 @@ public class MftIndexCacheInspectionTests
     [Test]
     public async Task ConcurrentNormalOpenIsPrivateWhileCacheOnlyRefuses()
     {
-        using var files = new PackedIndexFixture();
+        using var files = new PackedIndexFixture(onDisk: true);
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         var index = await Open(files, cache);
         var ui = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>(), cache);

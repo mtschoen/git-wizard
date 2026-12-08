@@ -13,6 +13,7 @@ namespace GitWizardTests;
 public class ProgramWatchStartupTests
 {
     LocalFilesSandbox? _sandbox;
+    MemoryCacheDirectory? _cache;
     string? _previousInvokingUser;
     string _root = null!;
 
@@ -23,6 +24,7 @@ public class ProgramWatchStartupTests
         _previousInvokingUser = Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable);
         Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, null);
         _sandbox = new LocalFilesSandbox();
+        _cache = new MemoryCacheDirectory(new FrozenCacheClock());
         _root = Path.Combine(_sandbox.Path, "search");
         Directory.CreateDirectory(_root);
     }
@@ -33,6 +35,8 @@ public class ProgramWatchStartupTests
         try
         {
             GitWizardLog.SilentMode = true;
+            _cache?.Dispose();
+            _cache = null;
             _sandbox?.Dispose();
             _sandbox = null;
         }
@@ -422,7 +426,7 @@ public class ProgramWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = async (request, root, token) =>
             {
-                var crawl = await EnumerationDiscovery.DiscoverAsync(request, root, token);
+                var crawl = await EnumerationDiscovery.DiscoverAsync(request, root, token, configureOptions: _cache!.Apply);
                 if (WatchPath.Parse(restored).IsUnderOrEqual(WatchPath.Parse(root)))
                 {
                     Assert.That(crawl.Paths, Does.Contain(expandedRestored).IgnoreCase);

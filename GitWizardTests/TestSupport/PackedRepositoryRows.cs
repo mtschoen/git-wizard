@@ -7,7 +7,7 @@ static class PackedRepositoryRows
 {
     /// <summary>Opens drive X over a block holding the root row (row 5) plus <paramref name="rows"/>.</summary>
     public static Task<FileIndex> OpenRowsAsync(PackedIndexFixture files, params SyntheticRow[] rows) =>
-        FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('X'),
             CacheMode = CacheMode.Disabled,
@@ -15,7 +15,7 @@ static class PackedRepositoryRows
             {
                 ScanTimestamp = PackedIndexFixture.CompletionTimestamp
             })
-        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
+        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
 
     public static SyntheticRow Directory(uint row, string name, uint parent) =>
         new(row, name, parent) { IsDirectory = true };

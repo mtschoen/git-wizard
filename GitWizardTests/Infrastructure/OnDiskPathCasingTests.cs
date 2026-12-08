@@ -79,8 +79,7 @@ public class OnDiskPathCasingTests
         var request = new DiscoveryRequest(
             new GitWizardConfiguration { IncludeTempDirectories = true }, DiscoveryPurpose.Ordinary, false, true, []);
 
-        var result = EnumerationDiscovery.DiscoverAsync(request, _storedRoot, CancellationToken.None)
-            .GetAwaiter().GetResult();
+        var result = EnumeratedDiscovery.Discover(request, _storedRoot);
 
         Assert.That(result.Paths, Is.EqualTo([repository]));
     }

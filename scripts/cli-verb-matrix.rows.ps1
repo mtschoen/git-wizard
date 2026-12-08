@@ -55,6 +55,11 @@ function New-MatrixScanPathCheck {
     }.GetNewClosure()
 }
 
+# --index-cache-status prints its heading on Windows and a platform notice elsewhere (MftIndexCacheStatusFormatter).
+function Get-IndexCacheStatusExpectedText([bool]$OnWindows) {
+    if ($OnWindows) { 'Index cache status' } else { 'not applicable on this platform' }
+}
+
 function Get-MatrixRows {
     $jsonSeparator = if ($IsWindows) { '\\' } else { '/' }
     $inventoryPaths = @('clean', 'dirty', 'prunable' | ForEach-Object { "repos$jsonSeparator$_" })
@@ -162,7 +167,7 @@ function Get-MatrixRows {
         @{ Name = 'prune-apply'; Arguments = @('prune', '--no-mft', '--paths', '{prunable}', '--branches', '--apply', '--base', 'main', '--minified'); Contains = @('"Applied":true'); Verify = { param($context, $result) $one = & (New-MatrixBranchCheck '{prunable}' 'done' $false) $context $result; $two = & (New-MatrixBranchCheck '{prunable}' 'open' $true) $context $result; if ($one) { $one } elseif ($two) { $two } } }
 
         @{ Name = 'db-size'; Arguments = @('--db-size'); Verify = { param($context, $result) if ($result.Output.Trim() -notmatch '^[\d.,]+ ?(B|bytes|KB|MB|GB)') { "unexpected size text: $($result.Output.Trim())" } } }
-        @{ Name = 'index-cache-status'; Arguments = @('--index-cache-status'); Contains = @('Index cache status') }
+        @{ Name = 'index-cache-status'; Arguments = @('--index-cache-status'); Contains = @(Get-IndexCacheStatusExpectedText $IsWindows) }
         @{ Name = 'index-cache-status-with-clear-refused'; Arguments = @('--index-cache-status', '--clear-cache'); ExitCode = 2; Contains = @('cannot be combined'); Probe = $true }
         @{ Name = 'clear-index-cache'; Arguments = @('--clear-index-cache'); Contains = @('Cache inspection') }
         @{ Name = 'clear-cache'; Arguments = @('--clear-cache', '--no-refresh', '--no-mft'); Verify = { param($context, $result) foreach ($name in 'repositories.txt', 'report.json') { if (Test-Path -LiteralPath (Join-Path $context.home $name)) { "$name survived --clear-cache" } } } }

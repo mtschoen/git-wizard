@@ -368,6 +368,12 @@ Options:
     Assert-True ($firstDiscovery.ContainsKey('Fatal') -and $firstDiscovery.Fatal) 'the first discovering row is the fatal sentinel check'
     Assert-True ($shipped[-1].ContainsKey('Terminal') -and $shipped[-1].Terminal) 'the last row is terminal'
 
+    # --index-cache-status prints the platform notice off Windows, so the shipped row must accept the text this platform prints (issue 878).
+    Assert-Equal 'Index cache status' (Get-IndexCacheStatusExpectedText $true) 'the Windows index-cache-status text'
+    Assert-Equal 'not applicable on this platform' (Get-IndexCacheStatusExpectedText $false) 'the non-Windows index-cache-status text'
+    $cacheStatusRow = $shipped | Where-Object { $_.Name -eq 'index-cache-status' }
+    Assert-Equal (Get-IndexCacheStatusExpectedText $IsWindows) ($cacheStatusRow.Contains -join '|') 'the shipped index-cache-status row expects this platform''s text'
+
     # The fixture builds three repositories with the shapes the rows expect, ignoring ambient Git
     # command-scope config overrides, repository/index routing and inherited templates.
     $gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

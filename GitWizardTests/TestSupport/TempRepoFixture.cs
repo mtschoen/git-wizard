@@ -113,10 +113,11 @@ sealed class TempRepoFixture : IDisposable
 
         using var repository = new Repository(Path);
         var branch = repository.Head;
-        var origin = repository.Network.Remotes.Add("origin", upstream.Path.Replace('\\', '/'));
+        using var origin = repository.Network.Remotes.Add("origin", upstream.Path.Replace('\\', '/'));
+        var remoteName = origin.Name;
         repository.Network.Push(origin, branch.CanonicalName, branch.CanonicalName);
         repository.Branches.Update(branch,
-            update => update.Remote = origin.Name,
+            update => update.Remote = remoteName,
             update => update.UpstreamBranch = branch.CanonicalName);
 
         using var bareRepository = new Repository(upstream.Path);

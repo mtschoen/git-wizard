@@ -97,8 +97,9 @@ sealed class HelperPipes : IAsyncDisposable
     {
         HelperInput = _stdin.Reader.AsStream();
         HelperOutput = _stdout.Writer.AsStream();
-        var clientInput = holdClientWrites ? new HeldWriteStream(_stdin.Writer.AsStream(), _releaseWrites.Task, _clientWriteStarted) : _stdin.Writer.AsStream();
-        ClientInput = new CloseNotifyingStream(clientInput, OnClientInputClosed);
+        ClientInput = new CloseNotifyingStream(
+            holdClientWrites ? new HeldWriteStream(_stdin.Writer.AsStream(), _releaseWrites.Task, _clientWriteStarted) : _stdin.Writer.AsStream(),
+            OnClientInputClosed);
         ClientOutput = _stdout.Reader.AsStream();
         Process = new LinuxWatchHelperProcess(ClientInput, ClientOutput, _stderr.Reader.AsStream(), _exit.Task, OnTerminate);
         _requests = new StreamReader(HelperInput, Encoding.UTF8);

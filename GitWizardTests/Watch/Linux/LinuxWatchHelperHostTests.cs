@@ -514,7 +514,7 @@ public class LinuxWatchHelperHostTests
     {
         using var root = new TempDirectory();
         await using var pipes = new HelperPipes();
-        var output = new BreakableWriteStream();
+        await using var output = new BreakableWriteStream();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -620,7 +620,7 @@ public class LinuxWatchHelperHostTests
     {
         await using var pipes = new HelperPipes();
         var source = new ReadinessVolumeChangeSource();
-        var output = new BreakableWriteStream { FailWritesAfterTheFirst = true };
+        await using var output = new BreakableWriteStream { FailWritesAfterTheFirst = true };
         var host = LinuxWatchHelperHost.RunAsync(pipes.HelperInput, output, TextWriter.Null, () => true, () => source);
         await output.FirstWrite.WaitAsync(TestTimeouts.ShortHangGuard);
 

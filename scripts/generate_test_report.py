@@ -10,6 +10,8 @@ from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
 from xml.etree import ElementTree
 
+ONE_OR_MORE = "+"
+
 
 def test_rows(path):
     root = ElementTree.parse(path).getroot()
@@ -176,6 +178,8 @@ def generate_report(arguments):
         raise ValueError("Missing inputs for Linux")
     if not arguments.windows_skipped and not arguments.windows_trx:
         raise ValueError("Missing inputs for Windows")
+    if arguments.windows_skipped and arguments.windows_cobertura:
+        raise ValueError("Skipped Windows results cannot have coverage")
     if arguments.windows_skipped and arguments.windows_reused_from:
         raise ValueError("Skipped Windows results cannot be reused results")
 
@@ -185,7 +189,8 @@ def generate_report(arguments):
         else platform_lines(
             "Windows",
             ordered_paths(arguments.windows_trx),
-            reused_from=arguments.windows_reused_from,
+            ordered_paths(arguments.windows_cobertura or ()),
+            arguments.windows_reused_from,
         )
     )
     lines = [
@@ -230,10 +235,11 @@ def main():
         )
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     windows = parser.add_mutually_exclusive_group(required=True)
-    windows.add_argument("--windows-trx", nargs="+")
+    windows.add_argument("--windows-trx", nargs=ONE_OR_MORE)
     windows.add_argument("--windows-skipped", action="store_true")
-    parser.add_argument("--linux-trx", nargs="+", required=True)
-    parser.add_argument("--linux-cobertura", nargs="+", required=True)
+    parser.add_argument("--windows-cobertura", nargs=ONE_OR_MORE)
+    parser.add_argument("--linux-trx", nargs=ONE_OR_MORE, required=True)
+    parser.add_argument("--linux-cobertura", nargs=ONE_OR_MORE, required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--generated-at", required=True)

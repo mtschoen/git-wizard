@@ -38,6 +38,10 @@ case "${1:?gate required}" in
     format) dotnet format git-wizard.slnx --verify-no-changes ;;
     inspect) pwsh -NoProfile -File ci/windows-gates.ps1 inspect ;;
     test)
+        # Main pushes drop coverage instrumentation (CI_COLLECT_COVERAGE=false); pull requests, merge-train
+        # pushes, the nightly run and local runs collect it.
+        collect=('--collect:XPlat Code Coverage')
+        if [[ "${CI_COLLECT_COVERAGE:-true}" == false ]]; then collect=(); fi
         results=${CI_RESULTS_DIRECTORY:-./TestResults}
         mkdir -p "$results"
         rm -f "$results/current-test-directory"
@@ -50,14 +54,24 @@ case "${1:?gate required}" in
         # MSYS otherwise converts the semicolon in the logger argument to a path list.
         VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000 MSYS2_ARG_CONV_EXCL='*' dotnet test GitWizardTests/GitWizardTests.csproj -c Release --no-build \
             --logger 'trx;LogFileName=TestResults.trx' --results-directory "$invocation" \
-            '--collect:XPlat Code Coverage'
+            ${collect[@]+"${collect[@]}"}
         ;;
-    coverage)
+    # Advisory summary for pull requests, merge-train pushes and local preflight: never fails on a low figure.
+    # coverage-gate is the nightly run's gate: it fails below the tracked threshold of this platform
+    # (ci/coverage-thresholds.json) and when the report is unreadable.
+    coverage|coverage-gate)
         results=${CI_RESULTS_DIRECTORY:-TestResults}
         invocation=$(cat "$results/current-test-directory")
         test -n "$invocation"
+        platform=linux
+        if $windows; then platform=windows; fi
+        if [[ "$1" == coverage-gate ]]; then
+            gate=(--gate-measurement "$platform")
+        else
+            gate=(--advisory)
+        fi
         "$python_command" ci/post-coverage-status.py --cobertura "$results/$invocation/**/coverage.cobertura.xml" \
-            --gate-line 90 --summary --skip-post
+            "${gate[@]}" --summary --skip-post
         ;;
     aislop)
         # aislop's jb inspectcode pass compiles git-wizard.slnx in Debug, so CopyMFTLibNativeWindows needs the Debug native library.

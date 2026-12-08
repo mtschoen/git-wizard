@@ -251,17 +251,21 @@ class PreflightTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            result = subprocess.run(
-                [BASH, "ci/gates.sh", "coverage"],
-                cwd=ROOT,
-                env=environment,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(
-                int(hits == "0"), result.returncode, result.stdout + result.stderr
-            )
+            for gate, expected in (
+                ("coverage", 0),
+                ("coverage-gate", int(hits == "0")),
+            ):
+                result = subprocess.run(
+                    [BASH, "ci/gates.sh", gate],
+                    cwd=ROOT,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    expected, result.returncode, result.stdout + result.stderr
+                )
 
     def test_missing_coverage_after_failed_test_is_skipped(self):
         for coverage_exists in (False, True):
@@ -462,9 +466,9 @@ class PreflightTests(unittest.TestCase):
         environment["HEARTBEAT_PROCESS_FILE"] = process_file.as_posix()
         sleeper = self.directory / "executables/sleep"
         sleeper.write_text(
-            '#!/usr/bin/env bash\n'
+            "#!/usr/bin/env bash\n"
             'echo "$$" > "$HEARTBEAT_PROCESS_FILE"\n'
-            'exec >/dev/null 2>&1\n'
+            "exec >/dev/null 2>&1\n"
             'exec node -e "setInterval(() => {}, 2147483647)"\n',
             newline="\n",
         )
@@ -472,21 +476,23 @@ class PreflightTests(unittest.TestCase):
         scanner = clone / "dist/cli.js"
         scanner.write_text(
             'const fs = require("fs");\n'
-            'function finish() {\n'
-            '  if (!fs.existsSync(process.env.HEARTBEAT_PROCESS_FILE)) {\n'
-            '    setImmediate(finish); return;\n'
-            '  }\n'
-            f'  console.log(JSON.stringify({json.dumps(passing_report())}));\n'
-            '}\nfinish();\n'
+            "function finish() {\n"
+            "  if (!fs.existsSync(process.env.HEARTBEAT_PROCESS_FILE)) {\n"
+            "    setImmediate(finish); return;\n"
+            "  }\n"
+            f"  console.log(JSON.stringify({json.dumps(passing_report())}));\n"
+            "}\nfinish();\n"
         )
         status, output = self.run_scanner(environment)
         self.assertEqual(0, status, output)
         # A surviving child is killed here so a red regression run stays owned.
         result = subprocess.run(
             [
-                BASH, "-c",
+                BASH,
+                "-c",
                 'if kill -0 "$1" 2>/dev/null; then kill "$1"; exit 1; fi',
-                "heartbeat-check", process_file.read_text().strip(),
+                "heartbeat-check",
+                process_file.read_text().strip(),
             ],
             capture_output=True,
             text=True,
@@ -515,12 +521,12 @@ class PreflightTests(unittest.TestCase):
                 scanner = clone / "dist/cli.js"
                 scanner.write_text(
                     'const assert = require("node:assert/strict");\n'
-                    'for (const [name, value] of Object.entries({\n'
+                    "for (const [name, value] of Object.entries({\n"
                     '  MSBUILDDISABLENODEREUSE: "1",\n'
                     '  DOTNET_CLI_USE_MSBUILD_SERVER: "0",\n'
                     '  MSBUILDUSESERVER: "0",\n'
                     '  UseSharedCompilation: "false"\n'
-                    '})) assert.equal(process.env[name], value, name);\n'
+                    "})) assert.equal(process.env[name], value, name);\n"
                     + scanner.read_text()
                 )
                 status, output = self.run_scanner(environment)
@@ -573,9 +579,15 @@ class PreflightTests(unittest.TestCase):
                 self.assertIn("aislop analyzer jb inspectcode: ran, 102.7s", output)
                 self.assertIn("5 analyzed projects", output)
                 for project in projects:
-                    self.assertIn(f"aislop analyzer jb inspectcode analyzed: {project}", output)
-                    self.assertIn(f"aislop analyzer roslynator analyzed: {project}", output)
-                self.assertIn("aislop findings by engine/severity: lint/warning=1", output)
+                    self.assertIn(
+                        f"aislop analyzer jb inspectcode analyzed: {project}", output
+                    )
+                    self.assertIn(
+                        f"aislop analyzer roslynator analyzed: {project}", output
+                    )
+                self.assertIn(
+                    "aislop findings by engine/severity: lint/warning=1", output
+                )
 
     def run_windows_gate(self, gate, **extra_environment):
         """Run one ci/gates.sh gate as a Windows host with logging pwsh and dotnet stubs."""

@@ -38,6 +38,10 @@ CLASSIFICATION = {
         LINUX,
         "pure Python over the classification table and workflow text",
     ),
+    "test_coverage_decrease": (
+        LINUX,
+        "report comparison and Bash publisher replay against a local Git remote",
+    ),
     "test_coverage_collection": (
         LINUX,
         "runs ci/gates.sh test with a stub dotnet under bash",

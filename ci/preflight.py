@@ -22,6 +22,8 @@ GATES = (
     "contracts",
     "aislop",
 )
+# Nightly-only gates: run by CI's scheduled run and selectable with --only, never part of --all.
+NIGHTLY_GATES = ("coverage-gate",)
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -34,7 +36,7 @@ def parse_arguments(arguments):
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--all", action="store_true")
     selection.add_argument("--changed-from", metavar="REF")
-    selection.add_argument("--only", action="append", choices=GATES)
+    selection.add_argument("--only", action="append", choices=GATES + NIGHTLY_GATES)
     return parser.parse_args(arguments)
 
 
@@ -121,7 +123,11 @@ def run(arguments):
                 flush=True,
             )
             continue
-        if gate == "coverage" and test_failed and not has_current_coverage(results):
+        if (
+            gate in ("coverage", "coverage-gate")
+            and test_failed
+            and not has_current_coverage(results)
+        ):
             print(
                 "SKIP coverage: test failed and coverage input is missing", flush=True
             )

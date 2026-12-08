@@ -1,8 +1,10 @@
 import contextlib
 import importlib.util
 import io
+import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -59,8 +61,8 @@ class PostCoverageStatusTests(unittest.TestCase):
         code, posts, errors = self.run_main(
             "--cobertura",
             missing,
-            "--gate-line",
-            "90",
+            "--gate-measurement",
+            "windows",
             "--context",
             "pr-crew/coverage-windows",
         )
@@ -78,18 +80,51 @@ class PostCoverageStatusTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("error", posts[0][1])
 
-    def test_gate_fails_below_the_threshold_and_passes_at_it(self):
-        failing, _, _ = self.run_main(
-            "--cobertura", self.pattern, "--gate-line", "50.01", "--skip-post"
+    def test_gate_fails_below_the_tracked_threshold_and_passes_at_it(self):
+        for threshold, expected in ((50.01, 1), (50, 0), (49.99, 0)):
+            with self.subTest(threshold=threshold):
+                with patch.object(
+                    STATUS, "_tracked_line_threshold", return_value=threshold
+                ):
+                    code, _, _ = self.run_main(
+                        "--cobertura",
+                        self.pattern,
+                        "--gate-measurement",
+                        "linux",
+                        "--skip-post",
+                    )
+                self.assertEqual(expected, code)
+
+    def test_each_measurement_has_its_own_tracked_threshold(self):
+        tracked = json.loads((ROOT / "ci/coverage-thresholds.json").read_text())
+        self.assertEqual({"linux", "windows"}, set(tracked))
+        for measurement, entry in tracked.items():
+            self.assertEqual(
+                float(entry["line"]), STATUS._tracked_line_threshold(measurement)
+            )
+
+    def test_advisory_never_fails_and_says_why_a_measurement_is_unavailable(self):
+        code, posts, _ = self.run_main("--cobertura", self.pattern, "--advisory")
+        self.assertEqual(
+            (0, [("pr-crew/coverage", "success", "50.0% line coverage")]), (code, posts)
         )
-        passing, _, _ = self.run_main(
-            "--cobertura", self.pattern, "--gate-line", "50", "--skip-post"
+        missing = (self.directory / "absent/**/coverage.cobertura.xml").as_posix()
+        code, posts, _ = self.run_main("--cobertura", missing, "--advisory")
+        self.assertEqual(0, code)
+        self.assertEqual("success", posts[0][1])
+        self.assertTrue(
+            posts[0][2].startswith("coverage unavailable: no Cobertura XML")
         )
-        self.assertEqual((1, 0), (failing, passing))
+
+    def test_advisory_cannot_be_combined_with_a_gate(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main(
+                "--cobertura", self.pattern, "--advisory", "--gate-measurement", "linux"
+            )
 
     def test_sources_under_external_do_not_count_toward_the_percent(self):
         vendored = (
-            '<coverage><packages><package><classes>'
+            "<coverage><packages><package><classes>"
             '<class filename="C:/work/external/MFTLib/Vendored.cs"><lines>'
             '<line number="1" hits="0"/><line number="2" hits="0"/>'
             '<line number="3" hits="0"/><line number="4" hits="0"/>'
@@ -106,9 +141,47 @@ class PostCoverageStatusTests(unittest.TestCase):
             [("pr-crew/coverage", "success", "50.0% line coverage")], posts
         )
 
-    def test_the_gates_recipe_enforces_ninety_percent(self):
+    def test_advisory_survives_status_post_http_errors_with_diagnostic(self):
+        error = urllib.error.HTTPError(
+            "https://example.invalid/statuses", 503, "Service Unavailable", {}, None
+        )
+        missing = (self.directory / "absent/**/coverage.cobertura.xml").as_posix()
+        for target in (self.pattern, missing):
+            with self.subTest(target=target):
+                stderr = io.StringIO()
+                with (
+                    patch.object(STATUS, "_post", side_effect=error),
+                    contextlib.redirect_stderr(stderr),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    code = STATUS.main(
+                        ["post-coverage-status.py", "--cobertura", target, "--advisory"]
+                    )
+                self.assertEqual(0, code)
+                self.assertIn("503", stderr.getvalue())
+        with (
+            patch.object(STATUS, "_post", side_effect=error),
+            self.assertRaises(urllib.error.HTTPError),
+        ):
+            STATUS.main(["post-coverage-status.py", "--cobertura", self.pattern])
+
+    def test_tracked_thresholds_have_valid_shape_and_range(self):
+        tracked = json.loads((ROOT / "ci/coverage-thresholds.json").read_text())
+        self.assertEqual({"linux", "windows"}, set(tracked))
+        for entry in tracked.values():
+            self.assertEqual({"line"}, set(entry))
+            value = entry["line"]
+            self.assertIsInstance(value, (int, float))
+            self.assertNotIsInstance(value, bool)
+            self.assertGreater(value, 0)
+            self.assertLessEqual(value, 100)
+
+    def test_the_gates_recipe_gates_by_platform_measurement_and_advisories_otherwise(
+        self,
+    ):
         recipe = (ROOT / "ci/gates.sh").read_text()
-        self.assertIn("--gate-line 90 ", recipe)
+        self.assertIn('gate=(--gate-measurement "$platform")', recipe)
+        self.assertIn("gate=(--advisory)", recipe)
 
 
 if __name__ == "__main__":

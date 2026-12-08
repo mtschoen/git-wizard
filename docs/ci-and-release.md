@@ -6,7 +6,8 @@ Run `bash tools/ci-preflight.sh --all` before pushing, or
 `bash tools/ci-preflight.sh --changed-from main`. The latter validates the ref
 and conservatively runs every host gate; it never guesses which gates a diff can skip.
 Use `--only format` (repeatable) for diagnosis. Scopes: `native`, `restore`,
-`format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`.
+`format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`; `coverage-gate`
+(the nightly's tracked-threshold gate) runs only with `--only coverage-gate`, never in `--all`.
 Every selected gate completes even after another fails; the final exit is nonzero
 on failure (2 for invalid arguments or unsupported platforms).
 
@@ -17,12 +18,12 @@ The protocol's fixed gate-set labels (`gates`, `node`, `python`, `test-delta`)
 identify a complete publication run, not this repository's scope names.
 
 Linux runs the native/managed MFTLib build, project restore/build and analyzer gate,
-solution format check, NUnit with coverage, the 90% coverage gate,
+solution format check, NUnit with coverage, the advisory coverage summary,
 preflight contracts, and pinned aislop. Windows (Git Bash + Python 3 + PowerShell 7)
-runs its native/full-solution build, format, NUnit with coverage, the 90% coverage gate,
+runs its native/full-solution build, format, NUnit with coverage, the advisory coverage summary,
 contracts, pinned aislop and InspectCode; provision `jb` on PATH with the runner's
-global naming configuration. Each platform gates its own Cobertura report at the same
-line threshold, and a missing or unreadable report fails that platform's gate.
+global naming configuration. The `coverage` gate never fails on a low figure; `--only coverage-gate`
+applies this platform's tracked threshold, and a missing or unreadable report fails it.
 Linux explicitly skips Windows InspectCode. Neither host proves the other host's platform-specific tests. macOS is
 refused because there is no matching CI job. Missing required tools fail their gate.
 In full scope (`CONTRACT_SCOPE=all`, used by local preflight, pushes to `main`, and the nightly), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests (and reports an explicit skip for the PyYAML workflow contract when PyYAML is absent), and Linux requires PyYAML for the workflow contract (and reports an explicit PowerShell skip when pwsh is absent).
@@ -59,7 +60,7 @@ or `${XDG_STATE_HOME:-$HOME/.local/state}` elsewhere, outside the scanned checko
 to an owned cache elsewhere. With populated tool/NuGet caches no network services
 or forge credentials are required for gate verdicts. Results use unique directories
 outside the checkout as described in [testing](testing.md). Set `CI_RESULTS_DIRECTORY` explicitly to
-reuse a results root, including separate `--only test` and `--only coverage` invocations.
+reuse a results root, including separate `--only test` and `--only coverage` (or `coverage-gate`) invocations.
 Each test invocation writes a fresh child directory and replaces the root's
 `current-test-directory` pointer. Coverage evaluates only that invocation's reports;
 older results remain available for diagnosis but never contribute to the verdict.
@@ -90,7 +91,7 @@ verify-windows; lack of a production caller is not grounds for deletion.
 
 The aislop gate disables MSBuild node reuse, MSBuild servers and shared compilation for its child builds, and reaps both its heartbeat shell and timer, so descendants cannot retain the runner's output pipes after the gate exits.
 
-Run evidence is not tracked in the repository: coverage verdicts live in the informational `pr-crew/coverage` commit status and the CI job summary, and attended verification passes are recorded as comments on the issue they verify.
+Run evidence is not tracked in the repository: coverage figures live in the informational `pr-crew/coverage` commit status and the CI job summary, and attended verification passes are recorded as comments on the issue they verify.
 
 ## CI infrastructure
 
@@ -155,18 +156,18 @@ in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and 
 `pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
 completed run of each commit counts. That run is reused only when it concluded `success` with both test
 jobs successful, it has exactly one unexpired `test-results-linux`, `coverage-cobertura`,
-`test-results-windows` and `coverage-cobertura-windows` artifact, and the newest completed `aislop.yml`
+`test-results-windows` and `coverage-cobertura-windows` artifact (pull request and merge-train runs collect coverage), and the newest completed `aislop.yml`
 run on the same commit succeeded with its `quality-gate` job. The lookup searches runs by commit, never
 a pull request's `head.sha`, which the pin-bump bot moves when it reuses a branch. A tree that differs
 anywhere, including only `TEST-REPORT.md`, is not a match.
 
-On reuse the test jobs skip build, format, analyzers, InspectCode, tests, the coverage gate,
+On reuse the test jobs skip build, format, analyzers, InspectCode, tests,
 the screenshot and the timings, and still succeed; contracts still run, and aislop skips every step
 after the lookup. Every caller validates all four archives before any reuse is allowed. Each test job
-extracts only its platform's two artifacts from the reused run into `TestResults/verified`, so the
-unchanged upload and status steps post `pr-crew/coverage` and `pr-crew/coverage-windows` on the main
-commit from the reused Cobertura reports and upload the same artifact names in the current run for
-`publish-report`. `init-verify`, the Windows clean-tree step and `publish-report` run as on every main push.
+extracts only its platform's test-results artifact from the reused run into `TestResults/verified`
+and uploads it again under the same name in the current run. Main pushes measure no coverage, so the
+coverage steps do not run for them and no coverage artifact is extracted.
+`init-verify` and the Windows clean-tree step run as on every main push.
 
 Any doubt runs every gate: an API, git, download or archive error, no match, a matched run that failed
 or did not succeed in a required job, a missing, duplicated, expired or content-less artifact, a missing
@@ -180,7 +181,11 @@ test recipes. Release, preview and screenshot builds also use
 
 - **Windows toolchain:** `windows-latest` is a host-mode runner; the .NET SDK is provisioned on the host, so Windows jobs in `ci.yml` carry no `actions/setup-dotnet` step under the runner provisioning policy (setup actions are permitted only in Linux containers; `preview.yml`, `release.yml`, and `screenshot.yml` still use setup-dotnet until updated).
 - **Runners:** `ci.yml` uses `ubuntu-latest` for cross-platform build and NUnit with coverage, and `windows-latest` for full-solution build and NUnit with coverage. Both runners run the suite and collect coverage.
-- **Coverage gate:** `ci/post-coverage-status.py` posts informational `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`), writes the summary table and enforces the 90% line threshold on each platform via `ci/gates.sh coverage`. A missing or unreadable report fails the gate and the error names the searched glob. Gating both platforms independently is an owner ruling (2026-11-08), recorded in the [issue 531 owner-ruling and reproduction record](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/531#issuecomment-166167). The test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the report publisher reads only the Linux artifact.
+- **Coverage:** pull requests and merge-train pushes collect Cobertura and post an advisory `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`) that is always success (`N% line coverage`, or `coverage unavailable: <cause>` for an unreadable report) with the line and branch table in the job summary; nothing fails on a figure. Main pushes run the suite without coverage instrumentation (`CI_COLLECT_COVERAGE=false` for `ci/gates.sh test`), post no coverage status and upload no Cobertura. The nightly run (04:53 UTC) and manual `workflow_dispatch` runs measure coverage and fail below the tracked line threshold of each platform through `ci/gates.sh coverage-gate`; the nightly's `pr-crew/coverage` status is posted as a measurement, `error` when unreadable. Owner ruling 2026-12-07 on [issue 829](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/829#issuecomment-212295), following MFTLib's arrangement ([MFTLib issue 1292](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1292)); it replaces the 2026-11-08 ruling that gated every run on both platforms ([issue 531 record](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/531#issuecomment-166167)).
+  - **Tracked thresholds:** `ci/coverage-thresholds.json` holds one line threshold per measurement (`linux`, `windows`), each starting at 90 percent, the previous gate value. Measured at the ruling (the `pr-crew/coverage` statuses on main commit `669af94d`): Linux 92.95 percent, Windows 90.87 percent. To ratchet one up, raise its number in that file in a pull request after the nightly has measured above it; `ci/test_post_coverage_status.py` pins the file's shape. A missing or unreadable report fails the nightly gate and the error names the searched glob.
+  - **Decrease comment:** after a nightly generates `TEST-REPORT.md`, the `Report any coverage decrease` step compares it with the report main carries (the previous nightly's) using `ci/coverage_decrease.py`. Any decrease in a platform's managed line or branch coverage, with no tolerance, is filed as the open issue "Nightly coverage decreased" or added to it as a comment (closed by hand). A decrease is advisory; a delivery failure stops publication so the previous report stays as the baseline. The step uses the job's `github.token`.
+  - **Collector note:** the test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the nightly report publisher reads both.
+  - **Dump-file tests:** this repository has none (they live in MFTLib's suite), so no test is tagged for the nightly; a slow test that should leave pull requests gets its own issue.
 - **Release identity:** the release workflow reads `CI_GITEA_TOKEN` for repository releases/assets. Provision a write collaborator and a repository-scoped token. Rotate by replacing the repository Actions secret, not by editing code.
 - **GitHub release mirror:** after a tag push creates the Gitea release and uploads all assets, `release.yml` creates the matching GitHub release and uploads the same zip files. The mirror is deliberately skipped by PR publish-smoke runs. PR smoke runs create a draft Gitea release (which produces no Git tag), upload the staged zip assets, and run an `always()` cleanup step that deletes the draft release (accepting HTTP 204 or already-absent 404), verifies HTTP 404 absence for the release ID, `/releases/tags/{tag}` and `/tags/{tag}`, and fails on remaining resources or unexpected HTTP/transport errors. A mirror failure fails the release job loudly; the Gitea release may already exist, so repair or remove the partial releases before rerunning the tag workflow.
 - **GitHub mirror secret:** store a GitHub PAT with `repo` scope for the configured mirror repository as `GITHUB_RELEASE_TOKEN`. The workflow validates that credential before creating the Gitea release, so a missing or revoked token fails without leaving a Gitea-only release. Before first release, use a throwaway branch/version/tag to verify both prerelease pages and assets, then remove the test releases/tag.
@@ -199,10 +204,12 @@ and no restore. `ci/test_ci_complete_job.py` parses the workflow YAML and fails 
 `TEST-REPORT.md`, including additions and deletions. The report is generated on main
 by CI, never edited in a PR or written by local coverage scripts.
 
-The `CI` workflow also runs nightly at 04:53 UTC. `publish-report` runs on
-`ubuntu-latest` only for main pushes and scheduled main runs with `NIGHTLY_CI`
-enabled. It requires `test-linux` to succeed and accepts a successful or skipped
-`test-windows` job. Failed or cancelled Windows jobs still block publication.
+The `CI` workflow also runs nightly at 04:53 UTC, and `workflow_dispatch` runs the same jobs by hand.
+`publish-report` runs on `ubuntu-latest` only for scheduled main runs with `NIGHTLY_CI`
+enabled and dispatches on main: the report carries coverage, which main pushes do not measure,
+so main pushes do not publish it. A readable below-threshold measurement can still trigger a decrease
+notification if only the coverage gate failed. This leaves the run red and does not replace the report.
+Committing the report requires `test-linux` to succeed and `test-windows` to succeed or be skipped.
 The shared early-exit check in `ci/checkout.py pin-only` skips the .NET tests
 and publication for report-only pushes, preventing a bot publication loop without
 workflow-level path filters. Nightly runs collect fresh results even when main has
@@ -210,10 +217,10 @@ not changed.
 
 The publisher downloads the current run's `test-results-linux` and `coverage-cobertura`
 artifacts with the pinned `ChristopherHX/gitea-download-artifact` action, paired with
-the upload pin. It also downloads `test-results-windows` when Windows succeeded.
+the upload pin. It also downloads `test-results-windows` and `coverage-cobertura-windows` when Windows was not skipped.
 Required artifacts must contain exactly one matching file each. If Windows was skipped,
 the report says Windows CI did not run. When a test job reused a verified run, the downloaded artifacts
-are that run's copies and the report names the reused run and its commit under the platform heading
+are that run's copies (reuse happens only on main pushes, which do not publish, so a nightly report currently names none) and the report names the reused run and its commit under the platform heading
 (`--linux-reused-from`, `--windows-reused-from`). The publisher runs `scripts/generate_test_report.py`
 with Python 3.11 or newer. The summary stays below 4096 UTF-8 bytes: per-project TRX Counters totals, passed, failed and
 skipped counts, managed Cobertura line and branch coverage, source commit and workflow
@@ -225,9 +232,9 @@ inputs produce identical bytes.
 Publication uses `CI_REPORT_TOKEN` (the `test-report-bot` account, a write collaborator
 scoped to `write:repository`, the only bot allowed to push to `main`) and commits as
 `test-report-bot` with `chore: regenerate TEST-REPORT.md from <run id>`. An identical file is not committed.
-A run whose source is no longer main's tip does not publish; a concurrent main update
-makes the ordinary non-force push fail safely. The first report is created by CI after
-this workflow reaches main.
+The report records the tested SHA, even if its commit lands on a newer fetched main tip.
+A run whose creation time predates the report on that tip skips both notification and publication.
+A concurrent main update makes the ordinary non-force push fail safely.
 
 Run the offline fixtures with `python3 scripts/generate_test_report.py` or through the
 `contracts` gate. To generate a local sample, supply `--windows-trx` (or `--windows-skipped`),

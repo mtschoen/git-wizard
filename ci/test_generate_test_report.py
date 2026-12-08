@@ -56,6 +56,7 @@ class GenerateTestReportTests(unittest.TestCase):
         values = {
             "windows_trx": [str(self.windows)],
             "windows_skipped": False,
+            "windows_cobertura": None,
             "linux_trx": [str(self.linux)],
             "linux_cobertura": [str(self.coverage)],
             "commit": COMMIT,
@@ -133,6 +134,23 @@ class GenerateTestReportTests(unittest.TestCase):
         self.assertNotIn("\u2014".encode(), first)
         self.assertNotRegex(first, rb"https?://|(?i:build[\\/]fixtures)")
         self.assertLess(len(first), 4096)
+
+    def test_windows_coverage_adds_a_managed_row_under_its_platform(self):
+        windows_coverage = self.directory / "windows" / "coverage.cobertura.xml"
+        windows_coverage.parent.mkdir()
+        windows_coverage.write_text(
+            '<coverage line-rate="0.9087" branch-rate="0.8"/>', encoding="utf-8"
+        )
+        report = self.report(windows_cobertura=[str(windows_coverage)]).decode()
+        windows, linux = report.split("## Linux")
+        self.assertIn("| coverage.cobertura.xml | 90.87% | 80.00% |", windows)
+        self.assertIn("| coverage.cobertura.xml | 89.90% | 85.04% |", linux)
+        with self.assertRaisesRegex(ValueError, "Skipped Windows results"):
+            self.report(
+                windows_trx=None,
+                windows_skipped=True,
+                windows_cobertura=[str(windows_coverage)],
+            )
 
     def test_windows_skip_is_explicit_and_leaves_linux_tables(self):
         report = self.report(windows_trx=None, windows_skipped=True)

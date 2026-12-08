@@ -285,11 +285,11 @@ class VerifiedTreeTests(unittest.TestCase):
         for source, command in (
             (
                 ci,
-                "python3 ci/verified_tree.py --download test-results-linux coverage-cobertura",
+                "python3 ci/verified_tree.py --download test-results-linux\n",
             ),
             (
                 ci,
-                "python ci/verified_tree.py --download test-results-windows coverage-cobertura-windows",
+                "python ci/verified_tree.py --download test-results-windows\n",
             ),
             (aislop, "python ci/verified_tree.py\n"),
         ):
@@ -315,12 +315,31 @@ class VerifiedTreeTests(unittest.TestCase):
         )
         for step in (
             "ci/gates.sh test",
-            "ci/gates.sh coverage",
             "ci/windows-gates.ps1 inspect",
         ):
             for block in ci.split("      - name: ")[1:]:
                 if step in block:
                     self.assertIn("steps.verified.outputs.run_id == ''", block, step)
+        # Main pushes measure no coverage, so every coverage step is off for them.
+        coverage_steps = [
+            block
+            for block in ci.split("      - name: ")[1:]
+            if "post-coverage-status.py" in block
+            or "path: TestResults/**/coverage.cobertura.xml" in block
+            or "ci/gates.sh ${{" in block
+        ]
+        self.assertEqual(6, len(coverage_steps))
+        for block in coverage_steps:
+            self.assertIn(
+                "(github.event_name != 'push' || github.ref != 'refs/heads/main')",
+                block,
+            )
+        self.assertEqual(
+            2,
+            ci.count(
+                "CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}"
+            ),
+        )
         self.assertIn(
             '--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT"', ci
         )

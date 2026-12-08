@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using GitWizard;
 using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -548,22 +549,23 @@ public class GitWizardLogTests
     }
 
     [Test]
-    public async Task CleanLogFolder_DeletesOldFiles()
+    public async Task CleanLogFolder_DeletesOnlyFilesOlderThanThirtyDays()
     {
         using var sandbox = new LocalFilesSandbox();
         var logFolder = GitWizardApi.GetLogFolderPath();
         Directory.CreateDirectory(logFolder);
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var now = clock.GetUtcNow().UtcDateTime;
 
         var oldFile = Path.Combine(logFolder, "old.log");
         await File.WriteAllTextAsync(oldFile, "old content");
-        File.SetCreationTimeUtc(oldFile, DateTime.UtcNow.AddDays(-31));
+        File.SetCreationTimeUtc(oldFile, now.AddDays(-31));
 
         var newFile = Path.Combine(logFolder, "new.log");
         await File.WriteAllTextAsync(newFile, "new content");
+        File.SetCreationTimeUtc(newFile, now.AddDays(-30));
 
-        GitWizardLog.CleanLogFolder();
-
-        await AsyncCondition.WaitUntilAsync(() => !File.Exists(oldFile));
+        GitWizardLog.CleanLogFolder(clock);
 
         using (Assert.EnterMultipleScope())
         {

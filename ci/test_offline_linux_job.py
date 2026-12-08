@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,50 @@ def linux_job_text():
 
 
 class OfflineLinuxJobTests(unittest.TestCase):
+    def test_test_project_rejects_wall_clock_calls(self):
+        project = ROOT / "GitWizardTests"
+        if sys.platform != "linux":
+            self.skipTest("the Linux CI job runs this compile contract")
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request" and not (
+            project / "bin/Release/net10.0/GitWizardTests.dll"
+        ).is_file():
+            self.skipTest("requires the Linux Release build; verified-tree CI reuses its results")
+
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            (scratch / "WallClockProbe.cs").write_text(
+                """namespace GitWizardTests;
+
+internal static class WallClockProbe
+{
+    internal static DateTime ReadClock() => DateTime.UtcNow;
+    internal static TimeProvider ReadProvider() => TimeProvider.System;
+    internal static Task Delay() => Task.Delay(TimeSpan.FromSeconds(1));
+    internal static NUnit.Framework.Constraints.DelayedConstraint DelayAssertion() => Is.True.After(5);
+}
+""",
+                encoding="utf-8",
+            )
+            targets = scratch / "WallClockProbe.targets"
+            targets.write_text(
+                '<Project><ItemGroup Condition="\'$(MSBuildProjectName)\' == \'GitWizardTests\'">'
+                '<Compile Include="$(MSBuildThisFileDirectory)WallClockProbe.cs" />'
+                '</ItemGroup></Project>',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [
+                    "dotnet", "build", str(project / "GitWizardTests.csproj"), "-c", "Release",
+                    "--no-restore", "-t:Compile", "-p:BuildProjectReferences=false",
+                    f"-p:CustomAfterMicrosoftCommonTargets={targets}",
+                ],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+        output = result.stdout + result.stderr
+        self.assertNotEqual(0, result.returncode, output)
+        errors = re.findall(r"WallClockProbe\.cs\((\d+),\d+\): error RS0030:", output)
+        self.assertEqual({"5", "6", "7", "8"}, set(errors), output)
+
     def test_linux_job_downloads_no_toolchain(self):
         job = linux_job_text()
         self.assertNotIn("setup-dotnet", job)

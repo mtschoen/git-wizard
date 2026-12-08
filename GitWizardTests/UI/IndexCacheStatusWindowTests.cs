@@ -107,8 +107,8 @@ public class IndexCacheStatusWindowTests
         try
         {
             var session = Guid.NewGuid();
-            var first = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", DateTimeOffset.UtcNow);
-            var second = new VolumeWatchTransition(session, "X", 2, "Recovering", null, DateTimeOffset.UtcNow);
+            var first = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", FixedTime.Offset);
+            var second = new VolumeWatchTransition(session, "X", 2, "Recovering", null, FixedTime.Offset);
             mainModel.LiveWatch.LiveWatchEvents.Add(first);
             mainModel.LiveWatch.LiveWatchEvents.Add(second);
 

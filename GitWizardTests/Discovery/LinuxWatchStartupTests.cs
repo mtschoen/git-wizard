@@ -301,7 +301,7 @@ public class LinuxWatchStartupTests
         async Task<RecursiveDiscovery> Crawl(DiscoveryRequest _, string __, CancellationToken token)
         {
             crawlEntered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            await CancellationWaits.UntilCancelledAsync(token);
             return new RecursiveDiscovery([], [], new Dictionary<string, string>());
         }
     }

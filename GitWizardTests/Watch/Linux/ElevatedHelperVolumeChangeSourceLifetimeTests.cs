@@ -3,6 +3,7 @@ using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.Watch.Linux;
 
@@ -24,7 +25,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
 
     static ElevatedHelperVolumeChangeSource CreateSource(HelperPipes pipes, TimeProvider? clock = null) =>
         new(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"), new RecordingLauncher(pipes).Launch,
-            clock ?? TimeProvider.System, TestTimeouts.ShortHangGuard, _ => false);
+            clock ?? new FakeTimeProvider(), TestTimeouts.ShortHangGuard, _ => false);
 
     [Test]
     public async Task CancelDuringRootValidation_DoesNotLaunchAfterTheProbeReturns()
@@ -44,7 +45,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         var arm = Task.Run(async () =>
         {
             await using var source = new ElevatedHelperVolumeChangeSource(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"),
-                launcher.Launch, TimeProvider.System, TestTimeouts.ShortHangGuard, Probe);
+                launcher.Launch, new FakeTimeProvider(), TestTimeouts.ShortHangGuard, Probe);
             await source.ArmAndCatchUpAsync(["/repos"], token);
         }, token);
         try

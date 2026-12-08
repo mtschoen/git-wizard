@@ -464,7 +464,7 @@ new Dictionary<string, string>());
         var liveLoss = FakeJournalSettingsSource.TrimmedLoss('X', 32L * 1024 * 1024, 136L * 1024 * 1024,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
         var ready = RootStatuses.CreateRootStatus('X', RootState.Ready,
-            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, DateTime.UtcNow),
+            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, FixedTime.Utc),
             watchSupported: true);
         var status = ready with { VolumeSerial = 12345u, Watch = ready.Watch with { FailureMessage = "watch reached a position the journal no longer holds", CheckpointLoss = liveLoss, State = WatchState.Faulted, IsRecoveryStopped = true } };
 
@@ -502,7 +502,7 @@ new Dictionary<string, string>());
         var liveLoss = FakeJournalSettingsSource.TrimmedLoss('X', 32L * 1024 * 1024, 136L * 1024 * 1024,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
         var recreated = RootStatuses.CreateRootStatus('X', RootState.Ready,
-            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, DateTime.UtcNow),
+            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, FixedTime.Utc),
             watchSupported: true);
         var status = recreated with { VolumeSerial = 12345u, Watch = recreated.Watch with { CheckpointLoss = liveLoss } };
 

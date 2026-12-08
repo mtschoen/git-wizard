@@ -221,7 +221,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
             yield return (WatchEntries, WatchCursor);
         }
 
-        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        await CancellationWaits.UntilCancelledAsync(cancellationToken).ConfigureAwait(false);
     }
 
     UsnJournalGrowthResult GrowJournal(VolumeKey drive, UsnJournalSettings target, bool allowAboveMaximumRecommendedSize) =>

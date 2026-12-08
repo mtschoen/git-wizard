@@ -61,7 +61,7 @@ sealed class TempDirectoryTests
         var handle = new FileStream(held, FileMode.Create, FileAccess.Write, FileShare.Read);
         var pauses = 0;
 
-        var failure = TempDirectoryCleanup.TryDelete(scratch.Path, 3, _ =>
+        var failure = TempDirectoryCleanup.TryDelete(scratch.Path, 3, () =>
         {
             pauses++;
             handle.Dispose();

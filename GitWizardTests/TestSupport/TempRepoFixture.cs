@@ -15,7 +15,7 @@ sealed class TempRepoFixture : IDisposable
 
     public string Path => _directory.Path;
 
-    static readonly Signature Author = new("Test", "test@example.com", DateTimeOffset.Now);
+    static readonly Signature Author = new("Test", "test@example.com", FixedTime.Offset);
 
     // Temp directories (upstream submodule sources) created alongside this fixture
     // that must also be deleted on dispose.

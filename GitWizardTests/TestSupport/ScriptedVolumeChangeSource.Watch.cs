@@ -16,7 +16,7 @@ sealed partial class ScriptedVolumeChangeSource
         }
         if (KeepWatching)
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            await CancellationWaits.UntilCancelledAsync(ct).ConfigureAwait(false);
         }
     }
 

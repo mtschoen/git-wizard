@@ -1,6 +1,7 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -37,13 +38,13 @@ public class GitWizardRepositoryRefreshTests
     [Test]
     public void Refresh_PopulatesDaysSinceLastCommit()
     {
-        var commitTime = DateTimeOffset.Now.AddDays(-5);
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var commitTime = clock.GetLocalNow().AddDays(-5);
         using var fixture = TempRepoFixture.CreateWithInitialCommit(commitTime);
-        var repository = new GitWizardRepository(fixture.Path);
+        var repository = new GitWizardRepository(fixture.Path) { RefreshClock = clock };
         repository.Refresh();
 
-        Assert.That(repository.DaysSinceLastCommit, Is.Not.Null);
-        Assert.That(repository.DaysSinceLastCommit, Is.GreaterThanOrEqualTo(4));
+        Assert.That(repository.DaysSinceLastCommit, Is.EqualTo(5));
     }
 
     [Test]

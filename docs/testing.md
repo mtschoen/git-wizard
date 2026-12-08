@@ -126,6 +126,43 @@ when a real broker scans through `BlockBrokerFixture` (broker sections are file-
 activates journal isolation; `GlobalTestSetup` independently redirects `GITWIZARD_HOME`.
 For cache and journal contracts, read MFTLib's [test isolation](../external/MFTLib/docs/test-isolation.md).
 
+## Wall-clock ban
+
+Real time in a test fails a correct run on a slow runner and lets a broken run pass on a fast
+one. `GitWizardTests` references `Microsoft.CodeAnalysis.BannedApiAnalyzers`, and
+`GitWizardTests/BannedSymbols.txt` lists the banned symbols as documentation comment IDs. The
+project raises RS0030 to an error through `WarningsAsErrors`, so a banned call fails the build.
+The ban has no suppressions, no `#pragma` exemptions and no baseline of grandfathered sites. A
+symbol joins the list once its last test use is converted, so the list grows as the remaining
+groups are converted (design: [issue 841](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/841);
+the same rule and mechanism as MFTLib's
+[wall-clock ban](../external/MFTLib/docs/test-isolation.md#wall-clock-ban)).
+
+The sanctioned replacement depends on what the test needs time for:
+
+| Purpose | Replacement |
+| --- | --- |
+| Reading the clock or measuring elapsed time (`TimeProvider.System` and `Stopwatch` too) | The production class takes a `TimeProvider`; the test passes a `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`) and reads it. `GitWizardRepository.RefreshClock` and the `ErrorLogViewModel` constructor are such seams. |
+| Timers, heartbeats, intervals, throttles | The test advances the `FakeTimeProvider` with `Advance`. |
+| Sleeping until something happens, or polling a condition | Await the event itself, or a `TaskCompletionSource` that the code under test or a test double completes. A double that parks until its operation is cancelled awaits `CancellationWaits.UntilCancelledAsync(token)`. |
+| A timestamp the code under test only records (observation times, commit signatures, file ages) | `FixedTime.Utc` or `FixedTime.Offset`. |
+| Asserting that something has not happened yet | Order the check against a gate the test controls; never against a delay. |
+| Bounding a wait so a broken test cannot hang | Keep the existing `TestTimeouts` guard until the test-host bound described in issue 841 lands; then the guards are deleted and their symbols banned. |
+
+Banned today: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
+`TimeProvider.System`), timers, `Task.Delay(TimeSpan)` and `Thread.Sleep`, plus the symbols no
+test uses (see the file). Not yet banned, because tests still use them: timed
+`WaitAsync`/`CancellationTokenSource`/`Task.Wait`/slim waits (hang guards awaiting the host
+bound), `Stopwatch` and the other `Task.Delay` overloads (`AsyncCondition` polling, the scripted
+volume sources' pacing), `SpinWait.SpinUntil` polls, `Process.WaitForExit(timeout)`, the two
+`WaitOne(0)` non-blocking state reads and `[CancelAfter]`. Cleanup in `TempDirectoryCleanup`
+retries without waiting and reports trees it cannot delete. Assembly teardown tries again
+and reports any remaining failure.
+
+After a Linux Release build, `bash ci/gates.sh contracts` compiles one scratch source in
+the real test project and requires an RS0030 error at each banned call. The probe needs
+the build outputs, so it does not run when CI reuses results without rebuilding the tree.
+
 ## Coverage collection
 
 The Coverlet collector (`coverlet.collector`) instruments the assemblies in the test output
@@ -183,7 +220,8 @@ Expected: no output and successful exit.
 
 Central test scaffolding lives in `GitWizardTests/TestSupport/` (`TempDirectory`, `LocalFilesSandbox`,
 `RecordingUpdateHandler`, `QueuedUiDispatcher`, `ThreadedUiDispatcher`, `TestViewModels`,
-`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`);
+`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`,
+`FixedTime`, `CancellationWaits`);
 the main doubles and fixtures are inventoried below.
 
 - `TempDirectory`: Owned temporary directory fixture providing disposable isolated filesystem trees and directory cleanup (`Path.GetTempPath()` is restricted to this fixture). Every instance lives under one unique per-process run root (`gw-run-*`) directly in the system temp folder. `Dispose` retries a failed delete, then reports the path and exception to `TestContext.Progress` (visible in TRX logs and `dotnet test --verbosity normal`; default console verbosity hides progress output for passing tests). `GlobalTestSetup` retries cleanup of the root and any remaining fixtures when the assembly finishes. An interrupted run can leave its root behind; later runs do not scan or delete earlier runs' roots.
@@ -196,6 +234,8 @@ the main doubles and fixtures are inventoried below.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
 - `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s).
+- `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
+- `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
 - `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
 - `RefreshOverlapProbe`: Deterministic phase-boundary overlap detector for outer and nested refresh concurrency tests.
 

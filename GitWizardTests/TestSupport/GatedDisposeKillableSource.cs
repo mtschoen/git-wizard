@@ -1,4 +1,5 @@
 using GitWizard.Watch;
+using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.UI;
 
@@ -47,7 +48,7 @@ sealed class GatedDisposeKillableSource : IVolumeChangeSource
     public async IAsyncEnumerable<VolumeChangeBatch> WatchAsync(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        await CancellationWaits.UntilCancelledAsync(ct);
         yield break;
     }
 

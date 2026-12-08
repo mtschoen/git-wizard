@@ -361,7 +361,7 @@ public class TagInventoryReportTests
             {
                 lookupStarted.SetResult();
                 return pendingLookup.Task;
-            }, waitForTimeout: token => Task.Delay(Timeout.InfiniteTimeSpan, token), cancellationToken: callerToken));
+            }, waitForTimeout: CancellationWaits.UntilCancelledAsync, cancellationToken: callerToken));
         await lookupStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
         await caller.CancelAsync();
 

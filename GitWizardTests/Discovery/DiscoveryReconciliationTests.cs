@@ -1,3 +1,4 @@
+using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Discovery;
 
@@ -69,7 +70,7 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.Indexed,
             Paths = [],
             RequestedNtfsDrives = ["C"],
-            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, DateTime.UtcNow, null)],
+            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, FixedTime.Utc, null)],
             RootStatuses = [],
             Errors = new Dictionary<string, string>(),
             WatchExcludedRoots = []
@@ -88,7 +89,7 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.Indexed,
             Paths = [@"C:\repos\new1", @"C:\repos\new2"],
             RequestedNtfsDrives = ["C"],
-            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, DateTime.UtcNow, null)],
+            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, FixedTime.Utc, null)],
             RootStatuses = [],
             Errors = new Dictionary<string, string>(),
             WatchExcludedRoots = []
@@ -127,7 +128,7 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.Indexed,
             Paths = [@"C:\repos\survived"],
             RequestedNtfsDrives = ["C"],
-            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, DateTime.UtcNow, null),
+            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, FixedTime.Utc, null),
              new RootObservation(@"C:\repos\sub", false, false, DiscoverySource.Scan, null, "access denied")],
             RootStatuses = [],
             Errors = new Dictionary<string, string> { [@"C:\repos\sub"] = "access denied" },
@@ -148,7 +149,7 @@ public class DiscoveryReconciliationTests
             Paths = [],
             RequestedNtfsDrives = ["C"],
             Observations = [new RootObservation(@"C:\repos", false, false, DiscoverySource.Scan, null, "access denied"),
-             new RootObservation(@"C:\repos\sub", false, true, DiscoverySource.Scan, DateTime.UtcNow, null)],
+             new RootObservation(@"C:\repos\sub", false, true, DiscoverySource.Scan, FixedTime.Utc, null)],
             RootStatuses = [],
             Errors = new Dictionary<string, string> { [@"C:\repos"] = "access denied" },
             WatchExcludedRoots = []
@@ -167,7 +168,7 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.Indexed,
             Paths = [@"C:\repos\found"],
             RequestedNtfsDrives = ["C"],
-            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Snapshot, DateTime.UtcNow.AddHours(-2), null)],
+            Observations = [new RootObservation(@"C:\repos", false, true, DiscoverySource.Snapshot, FixedTime.Utc.AddHours(-2), null)],
             RootStatuses = [],
             Errors = new Dictionary<string, string>(),
             WatchExcludedRoots = []
@@ -218,7 +219,7 @@ public class DiscoveryReconciliationTests
             Route = DiscoveryRoute.RecursiveOnly,
             Paths = ["/repos/MyRepo"],
             RequestedNtfsDrives = [],
-            Observations = [new RootObservation("/repos", false, true, DiscoverySource.Recursive, DateTime.UtcNow, null)],
+            Observations = [new RootObservation("/repos", false, true, DiscoverySource.Recursive, FixedTime.Utc, null)],
             RootStatuses = [],
             Errors = new Dictionary<string, string>(),
             WatchExcludedRoots = []
@@ -231,7 +232,7 @@ public class DiscoveryReconciliationTests
     [Test]
     public async Task ResultDisposal_ClosesSession_WhenNotDetached()
     {
-        await using var fixture = new TestSupport.IndexOwnerFixture();
+        await using var fixture = new IndexOwnerFixture();
         await fixture.StartAsync();
         var inventory = new DiscoveryInventory
         {
@@ -252,7 +253,7 @@ public class DiscoveryReconciliationTests
     [Test]
     public async Task ResultDetach_SurvivesResultDisposal()
     {
-        await using var fixture = new TestSupport.IndexOwnerFixture();
+        await using var fixture = new IndexOwnerFixture();
         await fixture.StartAsync();
         var inventory = new DiscoveryInventory
         {

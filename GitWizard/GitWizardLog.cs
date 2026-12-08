@@ -91,7 +91,7 @@ public static class GitWizardLog
 
     static GitWizardLog()
     {
-        CleanLogFolder();
+        new Thread(() => CleanLogFolder(TimeProvider.System)).Start();
         _writerTask = StartWriter();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushForProcessExit();
     }
@@ -393,24 +393,21 @@ public static class GitWizardLog
         }
     }
 
-    internal static void CleanLogFolder()
+    internal static void CleanLogFolder(TimeProvider clock)
     {
-        new Thread(() =>
+        var logFolder = GitWizardApi.GetLogFolderPath();
+        if (!Directory.Exists(logFolder))
         {
-            var logFolder = GitWizardApi.GetLogFolderPath();
-            if (!Directory.Exists(logFolder))
-            {
-                return;
-            }
+            return;
+        }
 
-            var now = DateTime.UtcNow;
-            Parallel.ForEach(Directory.EnumerateFiles(logFolder), path =>
+        var now = clock.GetUtcNow().UtcDateTime;
+        Parallel.ForEach(Directory.EnumerateFiles(logFolder), path =>
+        {
+            if (now - File.GetCreationTimeUtc(path) > LogFileLifetime)
             {
-                if (now - File.GetCreationTimeUtc(path) > LogFileLifetime)
-                {
-                    File.Delete(path);
-                }
-            });
-        }).Start();
+                File.Delete(path);
+            }
+        });
     }
 }

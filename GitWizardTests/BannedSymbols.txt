@@ -1,0 +1,80 @@
+// Real time in tests: banned in GitWizardTests (docs/testing.md, "Wall-clock ban").
+// A test that needs time takes an injected TimeProvider and advances a FakeTimeProvider; a test that waits for
+// something awaits the event or a TaskCompletionSource that signals it. No suppressions, no exemptions.
+// A symbol joins this list once its last use in GitWizardTests is converted.
+
+// Reading the clock: take an injected TimeProvider; tests pass a FakeTimeProvider (Microsoft.Extensions.Time.Testing), or a fixed timestamp when the value is only recorded.
+P:System.DateTime.Now;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.DateTime.UtcNow;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.DateTime.Today;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.DateTimeOffset.Now;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.DateTimeOffset.UtcNow;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.Environment.TickCount;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.Environment.TickCount64;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+P:System.TimeProvider.System;Read time from an injected TimeProvider (FakeTimeProvider in tests), or use a fixed timestamp (GitWizardTests.TestSupport.FixedTime)
+
+// Real timers.
+T:System.Threading.Timer;Create timers through an injected TimeProvider and advance a FakeTimeProvider
+T:System.Timers.Timer;Create timers through an injected TimeProvider and advance a FakeTimeProvider
+M:System.Threading.PeriodicTimer.#ctor(System.TimeSpan);Pass a FakeTimeProvider to PeriodicTimer(TimeSpan, TimeProvider)
+
+// Sleeping.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Await the event or a TaskCompletionSource instead of sleeping
+M:System.Threading.Thread.Sleep(System.Int32);Wait for the event or a TaskCompletionSource instead of sleeping
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait for the event or a TaskCompletionSource instead of sleeping
+
+// Timed cancellation: cancel from the test, or create the source with a FakeTimeProvider.
+M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider
+M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider
+
+// Bounded waits: await the event or a TaskCompletionSource that signals it instead.
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Await the task without a timeout
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.TimeProvider);Await the task without a timeout
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);Await the task without a timeout
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.TimeProvider);Await the task without a timeout
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);Await the task without a timeout
+M:System.Threading.Tasks.Task.Wait(System.Int32);Await the task without a timeout
+M:System.Threading.Tasks.Task.Wait(System.Int32,System.Threading.CancellationToken);Await the task without a timeout
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32);Await Task.WhenAll without a timeout
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.TimeSpan);Await Task.WhenAll without a timeout
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);Await Task.WhenAll without a timeout
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32);Await Task.WhenAny without a timeout
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.TimeSpan);Await Task.WhenAny without a timeout
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);Await Task.WhenAny without a timeout
+M:System.Threading.WaitHandle.WaitOne(System.Int32,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitOne(System.TimeSpan,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.Int32);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeSpan);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.Int32);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.TimeSpan);Wait for the signal without a timeout
+M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.Int32);Await the signal instead of spinning on a condition
+M:System.Threading.ManualResetEventSlim.Wait(System.Int32,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.ManualResetEventSlim.Wait(System.TimeSpan,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.SemaphoreSlim.Wait(System.Int32);Wait for the signal without a timeout
+M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan);Wait for the signal without a timeout
+M:System.Threading.SemaphoreSlim.Wait(System.Int32,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32);Await the signal without a timeout
+M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan);Await the signal without a timeout
+M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32,System.Threading.CancellationToken);Await the signal without a timeout
+M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Await the signal without a timeout
+M:System.Threading.CountdownEvent.Wait(System.Int32);Wait for the signal without a timeout
+M:System.Threading.CountdownEvent.Wait(System.TimeSpan);Wait for the signal without a timeout
+M:System.Threading.Monitor.Wait(System.Object,System.Int32);Wait for the signal without a timeout
+M:System.Threading.Monitor.Wait(System.Object,System.TimeSpan);Wait for the signal without a timeout
+M:System.Threading.Thread.Join(System.Int32);Join without a timeout
+M:System.Diagnostics.Process.WaitForExit(System.TimeSpan);Await WaitForExitAsync with the test's cancellation token
+M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.Int32,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeSpan,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.Int32,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.TimeSpan,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.CountdownEvent.Wait(System.Int32,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.CountdownEvent.Wait(System.TimeSpan,System.Threading.CancellationToken);Wait for the signal without a timeout
+M:System.Threading.Monitor.Wait(System.Object,System.Int32,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.Monitor.Wait(System.Object,System.TimeSpan,System.Boolean);Wait for the signal without a timeout
+
+// Framework timeouts and delayed constraints.
+T:NUnit.Framework.TimeoutAttribute;Framework timeout
+T:NUnit.Framework.MaxTimeAttribute;Framework timeout
+M:NUnit.Framework.Constraints.Constraint.After(System.Int32);Delayed constraint
+M:NUnit.Framework.Constraints.Constraint.After(System.Int32,System.Int32);Delayed constraint

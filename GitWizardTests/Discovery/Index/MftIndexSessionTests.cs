@@ -124,7 +124,7 @@ public class MftIndexSessionTests
         broker.MidScanAsync = async hostToken =>
         {
             midWriteReached.SetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, hostToken).ContinueWith(_ => { },
+            await CancellationWaits.UntilCancelledAsync(hostToken).ContinueWith(_ => { },
                 CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         };
         var drive = broker.Drive('X');

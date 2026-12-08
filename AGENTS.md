@@ -55,17 +55,16 @@ $results = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("Gi
 dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo --results-directory "$results"
 ```
 
-Preserve failed TRX paths; never overwrite a run or assume uploads succeeded.
 Isolated runs set writable scratch `GITWIZARD_HOME` and `TEMP`; without `GITWIZARD_HOME`, setup uses the profile. The controller runs outside read-only sandboxes.
 
-[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Select `RespawnLimit_Stress` by qualified name;
-a pass does not prove historical reproduction. Preserve AsyncCondition's
+[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Preserve AsyncCondition's
 first-exception failure and stack/expression/poll/elapsed diagnostics.
 
-Tests supply owned cache directories and synthetic journal windows.
-`GitWizardTests` activates `JournalIsolation.ForbidLiveJournalReads()` in its module
-initializer; `GlobalTestSetup` redirects `GITWIZARD_HOME` independently. Follow
-MFTLib's linked test-isolation contract.
+Tests supply owned cache directories and synthetic journal windows; `GlobalTestSetup`
+redirects `GITWIZARD_HOME`. [Wall-clock ban](docs/testing.md#wall-clock-ban):
+`GitWizardTests/BannedSymbols.txt` makes real time build error RS0030. Inject `TimeProvider`,
+advance a `FakeTimeProvider`, await signals. Never suppress RS0030 or exempt a site; a symbol
+joins the list once its last use is converted.
 
 `AgentInstructionsTests` guards this file below 15000 characters, every
 blank-line-delimited block below 3000, linked docs, documented CLI flags and

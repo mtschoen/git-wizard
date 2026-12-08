@@ -409,7 +409,7 @@ public class MainViewModelLiveStartupTests
             RequestedNtfsDrives = ["C", "D"],
             Observations =
             [
-                new RootObservation("C:/observed", false, true, DiscoverySource.Scan, DateTime.UtcNow, null),
+                new RootObservation("C:/observed", false, true, DiscoverySource.Scan, FixedTime.Utc, null),
                 new RootObservation("D:/failed", false, false, DiscoverySource.Scan, null, "offline")
             ],
             RootStatuses = [],

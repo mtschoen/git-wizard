@@ -147,7 +147,7 @@ public class InventoryWalkTests
             var readme = Path.Combine(firstClonePath, "README.md");
             await File.WriteAllTextAsync(readme, "first clone").ConfigureAwait(false);
             Commands.Stage(repo, "README.md");
-            var sig = new Signature("Test", "test@example.com", DateTimeOffset.Now);
+            var sig = new Signature("Test", "test@example.com", FixedTime.Offset);
             repo.Commit("initial", sig, sig);
         }
 

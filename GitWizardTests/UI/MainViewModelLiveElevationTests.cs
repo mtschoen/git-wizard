@@ -2,6 +2,7 @@ using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.UI;
 
@@ -47,7 +48,7 @@ public class MainViewModelLiveElevationTests
         CandidateExists = (_, _) => false,
         CreateLinuxSource = () => new ElevatedHelperVolumeChangeSource(
             LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"),
-            _ => Launch(playHelper), TimeProvider.System, TestTimeouts.ShortHangGuard, _ => false)
+            _ => Launch(playHelper), new FakeTimeProvider(), TestTimeouts.ShortHangGuard, _ => false)
     });
 
     static DiscoveryRequest WatchRequest(string root) =>

@@ -26,10 +26,13 @@ CONTRACT_INPUT_PREFIXES = (
 CONTRACT_INPUT_FILES = frozenset(
     {
         "agents.md",
+        ".editorconfig",
         ".gitignore",
         "test-report.md",
         "directory.build.props",
+        "directory.build.targets",
         "git-wizard.slnx",
+        "gitwizardtests/bannedsymbols.txt",
         "global.json",
     }
 )

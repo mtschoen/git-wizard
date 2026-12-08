@@ -333,10 +333,10 @@ public class RepositoryWatchServiceReadinessTests
     {
         await using var source = new ReadinessVolumeChangeSource();
         var session = Guid.NewGuid();
-        var transition1 = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", DateTimeOffset.UtcNow);
-        var transition2 = new VolumeWatchTransition(session, "X", 2, "Recovering", null, DateTimeOffset.UtcNow);
-        var transition3 = new VolumeWatchTransition(session, "X", 3, "CatchingUp", null, DateTimeOffset.UtcNow);
-        var transition4 = new VolumeWatchTransition(session, "X", 4, "CaughtUp", null, DateTimeOffset.UtcNow);
+        var transition1 = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", FixedTime.Offset);
+        var transition2 = new VolumeWatchTransition(session, "X", 2, "Recovering", null, FixedTime.Offset);
+        var transition3 = new VolumeWatchTransition(session, "X", 3, "CatchingUp", null, FixedTime.Offset);
+        var transition4 = new VolumeWatchTransition(session, "X", 4, "CaughtUp", null, FixedTime.Offset);
         var snapshot = VolumeReadinessSnapshot.Empty
             .WithTransition(transition1)
             .WithTransition(transition2)

@@ -717,7 +717,7 @@ public class LinuxWatchHelperHostTests
             () => true, () => source, () =>
             {
                 deadlineStarted.TrySetResult();
-                return Task.Delay(Timeout.Infinite);
+                return new TaskCompletionSource().Task;
             });
         try
         {

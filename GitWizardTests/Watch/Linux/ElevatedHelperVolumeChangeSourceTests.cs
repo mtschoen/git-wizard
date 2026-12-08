@@ -3,6 +3,7 @@ using System.Diagnostics;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.Watch.Linux;
 
@@ -22,7 +23,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
     static ElevatedHelperVolumeChangeSource CreateSource(LinuxWatchHelperLauncher launcher, TimeProvider? clock = null) =>
         new(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"), launcher,
-            clock ?? TimeProvider.System, TestTimeouts.ShortHangGuard, _ => false);
+            clock ?? new FakeTimeProvider(), TestTimeouts.ShortHangGuard, _ => false);
 
     // Plays the helper's side of a successful arm and returns the roots the client requested.
     static async Task<IReadOnlyList<string>> AnswerArmAsync(HelperPipes pipes, IReadOnlyDictionary<string, string>? errors = null,
@@ -100,7 +101,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         await File.WriteAllTextAsync(file, "not a directory");
         await using var source = new ElevatedHelperVolumeChangeSource(
             LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"),
-            _ => throw new AssertionException("A watch that cannot start must not prompt."), TimeProvider.System,
+            _ => throw new AssertionException("A watch that cannot start must not prompt."), new FakeTimeProvider(),
             TestTimeouts.ShortHangGuard);
 
         var result = await source.ArmAndCatchUpAsync([missing, file], CancellationToken.None);
@@ -414,7 +415,7 @@ public class ElevatedHelperVolumeChangeSourceTests
     public async Task UnknownExecutable_ReportsItInWords()
     {
         await using var source = new ElevatedHelperVolumeChangeSource(LinuxWatchHelperLaunch.CreatePkexecStartInfo(null),
-            _ => throw new AssertionException("No executable means no launch."), TimeProvider.System, TestTimeouts.ShortHangGuard,
+            _ => throw new AssertionException("No executable means no launch."), new FakeTimeProvider(), TestTimeouts.ShortHangGuard,
             _ => false);
 
         var result = await source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);

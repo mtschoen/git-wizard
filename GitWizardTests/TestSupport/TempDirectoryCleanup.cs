@@ -2,13 +2,13 @@ namespace GitWizardTests.TestSupport;
 
 /// <summary>
 /// Deletion for <see cref="TempDirectory"/> trees: clears read-only attributes (git writes read-only
-/// object files), retries because Windows releases directory and file handles shortly after their
-/// owner disposes, and reports what still could not be deleted to the test output.
+/// object files), retries because a handle can be released between attempts, and reports what still
+/// could not be deleted to the test output. The retries do not wait: a tree that stays locked is
+/// reported. At assembly teardown the run-root cleanup tries again and reports any remaining failure.
 /// </summary>
 static class TempDirectoryCleanup
 {
     internal const int DeleteAttempts = 5;
-    static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(100);
 
     internal static void ClearReadOnly(string directory)
     {
@@ -52,9 +52,9 @@ static class TempDirectoryCleanup
 
     /// <summary>
     /// Deletes <paramref name="directory"/>, retrying up to <paramref name="attempts"/> times and calling
-    /// <paramref name="pause"/> between attempts. Returns the last exception, or null once the tree is gone.
+    /// <paramref name="afterFailedAttempt"/> between attempts. Returns the last exception, or null once the tree is gone.
     /// </summary>
-    internal static Exception? TryDelete(string directory, int attempts, Action<TimeSpan> pause)
+    internal static Exception? TryDelete(string directory, int attempts, Action afterFailedAttempt)
     {
         Exception? last = null;
         for (var attempt = 1; attempt <= attempts; attempt++)
@@ -74,7 +74,7 @@ static class TempDirectoryCleanup
                 last = exception;
                 if (attempt < attempts)
                 {
-                    pause(RetryDelay * attempt);
+                    afterFailedAttempt();
                 }
             }
         }
@@ -85,7 +85,7 @@ static class TempDirectoryCleanup
     /// <summary>Deletes with the default retry policy and writes any remaining failure to the test output.</summary>
     internal static void DeleteOrReport(string directory, TextWriter? output = null)
     {
-        var failure = TryDelete(directory, DeleteAttempts, Thread.Sleep);
+        var failure = TryDelete(directory, DeleteAttempts, static () => { });
         if (failure is not null)
         {
             (output ?? TestContext.Progress).WriteLine($"TempDirectory could not delete {directory}: {failure.GetType().Name}: {failure.Message}");

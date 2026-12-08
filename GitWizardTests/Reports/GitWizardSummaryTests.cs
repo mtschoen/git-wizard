@@ -1,4 +1,6 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -112,8 +114,9 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_StaleRepo_CountsItAsStale()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit(DateTimeOffset.Now.AddDays(-60));
-        var repository = new GitWizardRepository(fixture.Path);
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        using var fixture = TempRepoFixture.CreateWithInitialCommit(clock.GetLocalNow().AddDays(-60));
+        var repository = new GitWizardRepository(fixture.Path) { RefreshClock = clock };
         repository.Refresh();
 
         var report = new GitWizardReport();

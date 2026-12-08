@@ -218,7 +218,7 @@ public partial class GitWizardRepository
 
             if (fetchRemotes && FetchAllRemotes(WorkingDirectory))
             {
-                LastFetchTime = DateTimeOffset.Now;
+                LastFetchTime = RefreshClock.GetLocalNow();
             }
 
             GitWizardLog.Log($"Refreshing {WorkingDirectory}");
@@ -366,7 +366,7 @@ public partial class GitWizardRepository
         LastCommitDate = repository.Head.Tip?.Author.When;
         if (LastCommitDate.HasValue)
         {
-            DaysSinceLastCommit = (int)(DateTimeOffset.Now - LastCommitDate.Value).TotalDays;
+            DaysSinceLastCommit = (int)(RefreshClock.GetLocalNow() - LastCommitDate.Value).TotalDays;
         }
     }
 

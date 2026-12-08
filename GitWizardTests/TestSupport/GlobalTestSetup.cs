@@ -48,6 +48,8 @@ public class GlobalTestSetup
     [OneTimeSetUp]
     public void RedirectDataDirForWholeAssembly()
     {
+        TempDirectory.EnsureWindowsTempPathBudget();
+
         var explicitIsolatedHome = Environment.GetEnvironmentVariable("GITWIZARD_HOME");
         UsesExplicitIsolation = !string.IsNullOrEmpty(explicitIsolatedHome);
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

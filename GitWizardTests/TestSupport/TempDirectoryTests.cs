@@ -18,9 +18,10 @@ sealed class TempDirectoryTests
     }
 
     [Test]
-    public void EveryDirectoryLivesUnderTheProcessRunRoot()
+    public void FixtureNamesLeaveRoomForLinkedWorktreeMetadata()
     {
-        using var owned = new TempDirectory();
+        using var owned = new TempDirectory("gw-scenario-wt-");
+        using var reserved = new TempDirectory("gw-scenario-wt-", create: false);
         var rootName = Path.GetFileName(TempDirectory.RunRoot);
 
         using (Assert.EnterMultipleScope())
@@ -28,6 +29,26 @@ sealed class TempDirectoryTests
             Assert.That(Path.GetDirectoryName(owned.Path), Is.EqualTo(TempDirectory.RunRoot));
             Assert.That(Path.GetDirectoryName(TempDirectory.RunRoot), Is.EqualTo(Path.TrimEndingDirectorySeparator(TempDirectory.SystemTempPath)));
             Assert.That(rootName, Does.StartWith(TempDirectory.RunRootPrefix));
+            // A linked worktree uses fixture names twice, in <repo>/.git/worktrees/<checkout>.
+            Assert.That(Path.GetFileName(owned.Path), Has.Length.LessThanOrEqualTo(24));
+            Assert.That(reserved.Path, Is.Not.EqualTo(owned.Path));
+            Assert.That(Directory.Exists(reserved.Path), Is.False);
+        }
+    }
+
+    [Test]
+    public void EnsureWindowsTempPathBudget_RejectsOverBudgetWindowsRootOnly()
+    {
+        var atLimit = @"C:\" + new string('a', TempDirectory.WindowsMaxTempRootLength - 3);
+        var overLimit = @"C:\" + new string('a', TempDirectory.WindowsMaxTempRootLength + 12);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => TempDirectory.EnsureWindowsTempPathBudget(atLimit, isWindows: true), Throws.Nothing);
+            Assert.That(() => TempDirectory.EnsureWindowsTempPathBudget(overLimit, isWindows: false), Throws.Nothing);
+            Assert.That(
+                () => TempDirectory.EnsureWindowsTempPathBudget(overLimit, isWindows: true),
+                Throws.InvalidOperationException.With.Message.Contains("shorter TEMP/TMP root"));
         }
     }
 

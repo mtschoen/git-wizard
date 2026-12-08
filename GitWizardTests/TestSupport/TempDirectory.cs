@@ -8,7 +8,9 @@ namespace GitWizardTests.TestSupport;
 sealed class TempDirectory : IDisposable
 {
     internal const string RunRootPrefix = "gw-run-";
+    internal const int WindowsMaxTempRootLength = 100;
     static readonly Lazy<string> RunRootPath = new(() => Directory.CreateTempSubdirectory(RunRootPrefix).FullName);
+    static int _nextDirectoryNumber;
     readonly TextWriter? _cleanupOutput;
 
     public static string SystemTempPath => System.IO.Path.GetTempPath();
@@ -16,12 +18,33 @@ sealed class TempDirectory : IDisposable
     /// <summary>The directory that holds every <see cref="TempDirectory"/> of this test process.</summary>
     public static string RunRoot => RunRootPath.Value;
 
+    internal static void EnsureWindowsTempPathBudget() =>
+        EnsureWindowsTempPathBudget(SystemTempPath, OperatingSystem.IsWindows());
+
+    internal static void EnsureWindowsTempPathBudget(string tempPath, bool isWindows)
+    {
+        if (!isWindows)
+        {
+            return;
+        }
+
+        var normalized = System.IO.Path.TrimEndingDirectorySeparator(tempPath);
+        if (normalized.Length > WindowsMaxTempRootLength)
+        {
+            throw new InvalidOperationException(
+                $"Windows TEMP root '{normalized}' is {normalized.Length} characters, exceeding the {WindowsMaxTempRootLength}-character budget for linked-worktree test fixtures. Select a shorter TEMP/TMP root before running GitWizardTests.");
+        }
+    }
+
     public string Path { get; }
 
     public TempDirectory(string prefix = "gw-test-", bool create = true, TextWriter? cleanupOutput = null)
     {
         _cleanupOutput = cleanupOutput;
-        Path = System.IO.Path.Combine(RunRoot, prefix + Guid.NewGuid().ToString("N"));
+        // The run root already isolates processes. Keep child names short because Git
+        // embeds both the repository and checkout names in linked-worktree metadata paths.
+        var directoryNumber = Interlocked.Increment(ref _nextDirectoryNumber);
+        Path = System.IO.Path.Combine(RunRoot, $"{prefix}{directoryNumber:x8}");
         if (create)
         {
             Directory.CreateDirectory(Path);

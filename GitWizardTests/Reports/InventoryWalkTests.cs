@@ -228,8 +228,8 @@ public class InventoryWalkTests
     {
         using var source = TempRepoFixture.CreateWithInitialCommit();
         TempRepoFixture.RunGit(source.Path, "branch", "linked-branch");
-        var bareRepoPath = Path.Combine(_tempRoot!, "bare-parent.git");
-        var worktreePath = Path.Combine(_tempRoot!, "bare-linked-worktree");
+        var bareRepoPath = Path.Combine(_tempRoot!, "bare.git");
+        var worktreePath = Path.Combine(_tempRoot!, "wt");
         TempRepoFixture.RunGit(_tempRoot!, "clone", "--bare", source.Path, bareRepoPath);
         TempRepoFixture.RunGit(bareRepoPath, "worktree", "add", worktreePath, "linked-branch");
 

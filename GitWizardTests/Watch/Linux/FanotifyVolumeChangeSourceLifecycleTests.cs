@@ -33,7 +33,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
         // MoveNextAsync only queues PumpEventsAsync onto a pool thread (Task.Run); that queueing
         // alone is not the same as the pump having actually begun reading. PumpStarted must still
         // complete promptly once the queued work actually runs, with no batch required to prove it.
-        await source.PumpStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.PumpStarted.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
 
         await cts.CancelAsync();
         try

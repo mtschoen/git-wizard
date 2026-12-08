@@ -157,6 +157,10 @@ public partial class GitWizardReport : IAsyncDisposable
         {
             jsonText = await File.ReadAllTextAsync(reportPath, cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             GitWizardLog.LogException(exception, "Failed to get cached report.");

@@ -17,7 +17,7 @@ public class RepositoryWatchServiceCapacityTests
         int[] notifications = [0];
         service.ScanWarningsChanged += () => Interlocked.Increment(ref notifications[0]);
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         try
         {

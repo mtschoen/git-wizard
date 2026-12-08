@@ -535,7 +535,7 @@ public class ReportCliOutputTests
         GitWizardLog.TypedLogMethod = null;
         await using var stdout = new StringWriter();
         await using var stderr = new StringWriter();
-        using var legacyLock = cache.ApplyLegacyOutcome(outcome);
+        await using var legacyLock = cache.ApplyLegacyOutcome(outcome);
         try
         {
             var exitCode = await Program.RunCommandCoreAsync(

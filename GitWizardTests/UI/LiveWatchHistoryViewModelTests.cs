@@ -23,7 +23,7 @@ public class LiveWatchHistoryViewModelTests
         public void Dispose() => IsDisposed = true;
         public ValueTask DisposeAsync()
         {
-            Dispose();
+            IsDisposed = true;
             return ValueTask.CompletedTask;
         }
     }

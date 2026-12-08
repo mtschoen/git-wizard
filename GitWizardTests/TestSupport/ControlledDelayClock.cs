@@ -54,7 +54,7 @@ sealed class ControlledDelayClock : TimeProvider
 
         public ValueTask DisposeAsync()
         {
-            Dispose();
+            IsDisposed = true;
             return ValueTask.CompletedTask;
         }
     }

@@ -66,8 +66,8 @@ public class FanotifyWatchRoutingContractTests
     static async Task<RepositoryChangeEvent> FirstEventAsync(RepositoryWatchService service)
     {
         using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var enumerator = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
-        Assert.That(await enumerator.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard), Is.True);
+        await using var enumerator = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
+        Assert.That(await enumerator.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken), Is.True);
         return enumerator.Current;
     }
 

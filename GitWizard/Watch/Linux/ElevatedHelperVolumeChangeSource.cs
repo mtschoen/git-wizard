@@ -190,7 +190,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         _roots = roots;
         ct.ThrowIfCancellationRequested();
         Connecting?.Invoke();
-        using var onCancel = ct.Register(TerminateBeforeHello);
+        await using var onCancel = ct.Register(TerminateBeforeHello);
         if (LaunchUnlessStopped(ct) is { } launchFailure)
         {
             ExcludeAll(errors, roots, launchFailure);
@@ -276,7 +276,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
             try
             {
                 await Task.WhenAll(process.Exited, _readTask ?? Task.CompletedTask)
-                    .WaitAsync(_exitWait, _timeProvider).ConfigureAwait(false);
+                    .WaitAsync(_exitWait, _timeProvider, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -347,8 +347,8 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         }
 
         _process = process;
-        _readTask = Task.Run(() => ReadMessagesAsync(process));
-        _ = Task.Run(() => DrainErrorAsync(process.Error));
+        _readTask = Task.Run(() => ReadMessagesAsync(process), CancellationToken.None);
+        _ = Task.Run(() => DrainErrorAsync(process.Error), CancellationToken.None);
         return null;
     }
 

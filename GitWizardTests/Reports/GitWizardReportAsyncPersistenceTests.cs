@@ -109,7 +109,7 @@ public class GitWizardReportAsyncPersistenceTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(report.SchemaVersion, Is.EqualTo("0.0"));
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
 
@@ -144,7 +144,7 @@ public class GitWizardReportAsyncPersistenceTests
         {
             Assert.That(tempPath, Is.Not.Null);
             Assert.That(File.Exists(tempPath), Is.False);
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
     }
@@ -174,7 +174,7 @@ public class GitWizardReportAsyncPersistenceTests
         {
             Assert.That(tempPath, Is.Not.Null);
             Assert.That(File.Exists(tempPath), Is.False);
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
     }
@@ -271,6 +271,6 @@ public class GitWizardReportAsyncPersistenceTests
         Assert.ThrowsAsync<OperationCanceledException>(async () => await GitWizardReport.MergeIntoFileAsync(
             savePath, GitWizardConfiguration.CreateDefaultConfiguration(), [], cancellationToken: cancellation.Token));
 
-        Assert.That(await File.ReadAllTextAsync(savePath), Is.EqualTo(OldContent));
+        Assert.That(await File.ReadAllTextAsync(savePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
     }
 }

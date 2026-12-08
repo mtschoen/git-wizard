@@ -24,7 +24,7 @@ public class RepositoryWatchServiceDiagnosticsTests
         var updates = new List<IReadOnlyDictionary<string, string>>();
         service.ScanErrorsChanged += () => updates.Add(service.ScanErrors);
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
@@ -80,11 +80,11 @@ public class RepositoryWatchServiceDiagnosticsTests
         source.ArmErrors["/srv/repos"] = "Directory does not exist: /srv/repos";
         var service = new RepositoryWatchService(source, ["/srv/healthy/repo"], [], TimeSpan.Zero);
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
-            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard);
+            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(source.Started.IsCompleted, Is.True, "The run must reach Started.");
@@ -112,11 +112,11 @@ public class RepositoryWatchServiceDiagnosticsTests
         source.ArmErrors["X"] = "arm failed";
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
-            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard);
+            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
             Assert.That(source.Started.IsCompleted, Is.True, "The run must reach Started.");
             source.FailDrive("x", "watch failed");
             using (Assert.EnterMultipleScope())
@@ -149,7 +149,7 @@ public class RepositoryWatchServiceDiagnosticsTests
         var notifications = 0;
         service.ScanWarningsChanged += () => notifications++;
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
@@ -245,14 +245,14 @@ public class RepositoryWatchServiceDiagnosticsTests
         }
 
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
-        var publisherTask = Task.Run(() => source.RaiseJournalWarning(refreshedWarning));
+        var publisherTask = Task.Run(() => source.RaiseJournalWarning(refreshedWarning), TestContext.CurrentContext.CancellationToken);
         var startupTask = reader.MoveNextAsync().AsTask();
 
         try
         {
-            await Task.WhenAll(publisherTask, source.Started).WaitAsync(TestTimeouts.ShortHangGuard);
+            await Task.WhenAll(publisherTask, source.Started).WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
 
             AssertRefreshedWarning(service.ScanWarnings, refreshedWarning);
         }

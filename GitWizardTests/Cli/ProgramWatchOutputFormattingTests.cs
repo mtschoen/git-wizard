@@ -56,7 +56,7 @@ public class ProgramWatchOutputFormattingTests
             }
         }, _ => { }, cancellation.Token,
             verbose: true, clock: new FrozenCacheClock());
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.SetVolume(VolumeWatchStatus.CatchingUp("Y", VolumeBlockOrigin.Cold));
         source.SetVolume(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
@@ -162,7 +162,7 @@ public class ProgramWatchOutputFormattingTests
                 lines.Add(line);
             }
         }, _ => { }, cancellation.Token);
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.KillThenSettle("broker died", VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
         Assert.That(await loop, Is.True);

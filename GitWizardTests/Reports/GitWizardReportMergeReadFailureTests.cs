@@ -43,7 +43,7 @@ public class GitWizardReportMergeReadFailureTests
         var savePath = Path.Combine(directory.Path, "report.json");
         await File.WriteAllTextAsync(savePath, ExistingContent);
 
-        using (new FileStream(savePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        await using (new FileStream(savePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             Assert.ThrowsAsync<IOException>(async () => await GitWizardReport.MergeIntoFileAsync(savePath,
                 GitWizardConfiguration.CreateDefaultConfiguration(), []));

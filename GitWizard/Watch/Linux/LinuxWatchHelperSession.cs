@@ -196,14 +196,16 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
         Finish(LinuxWatchHelperHost.ExitCodeSourceEnded);
     }
 
+    // RunAsync cancels _stop before the terminal frame is drained, so the writer ends only when
+    // _outbound completes or the pipe fails.
     async Task WriteOutboundAsync()
     {
         try
         {
-            await foreach (var bytes in _outbound.Reader.ReadAllAsync().ConfigureAwait(false))
+            await foreach (var bytes in _outbound.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                await output.WriteAsync(bytes).ConfigureAwait(false);
-                await output.FlushAsync().ConfigureAwait(false);
+                await output.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+                await output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
                 Interlocked.Add(ref _queuedOutputBytes, -bytes.Length);
             }
         }

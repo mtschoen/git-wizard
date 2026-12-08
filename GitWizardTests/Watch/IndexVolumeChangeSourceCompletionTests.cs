@@ -242,7 +242,7 @@ public class IndexVolumeChangeSourceCompletionTests
         await using var sourceLifetime = source;
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
         await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
@@ -250,7 +250,7 @@ public class IndexVolumeChangeSourceCompletionTests
         release.SetResult();
 
         // The reconciliation batch is delivered
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Does.Contain(new VolumeChangeEntry(@"X:\newrepo\.git", VolumeEntryKind.Created)));

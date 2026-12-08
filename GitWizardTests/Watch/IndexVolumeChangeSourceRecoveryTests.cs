@@ -50,7 +50,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         files.AddMarker("newrepo");
         release.SetResult();
 
-        await recoveredCaughtUp.Task.WaitAsync(TestTimeouts.HangGuard);
+        await recoveredCaughtUp.Task.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         await WaitUntilAsync(() =>
         {
             lock (events)
@@ -136,21 +136,21 @@ public class IndexVolumeChangeSourceRecoveryTests
         };
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
         await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
         files.AddMarker("newrepo");
         release.SetResult();
 
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Is.EqualTo([
             new VolumeChangeEntry(@"X:\newrepo\.git", VolumeEntryKind.Created)
         ]), "The reconciliation read the block before the deletion, so it is delivered first.");
 
-        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         Assert.That(deleted, Is.True);
         var deletionEntries = reader.Current.Entries;
         Assert.That(deletionEntries, Is.EqualTo([

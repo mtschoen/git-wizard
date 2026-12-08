@@ -256,7 +256,7 @@ public class IndexVolumeChangeSourceFaultTests
         try
         {
             var rescan = harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(cancellationToken);
-            Assert.That(async () => await rescan.WaitAsync(TestTimeouts.HangGuard),
+            Assert.That(async () => await rescan.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken),
                 Throws.InstanceOf<OperationCanceledException>());
         }
         finally
@@ -266,7 +266,7 @@ public class IndexVolumeChangeSourceFaultTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact))
+            Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
                     .Select(entry => entry.Parent!.Value.Name), Is.EqualTo(["repo"]));
             Assert.That(harness.Scripted.WatchFor('X'), Is.SameAs(originalWatch));
             Assert.That(harness.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp));
@@ -274,9 +274,9 @@ public class IndexVolumeChangeSourceFaultTests
             Assert.That(harness.Deaths, Is.Empty);
         }
 
-        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
-        Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact))
+        Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
             .Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["repo", "after-cancellation"]));
     }
 
@@ -447,7 +447,7 @@ public class IndexVolumeChangeSourceFaultTests
             var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
             var harness = new FaultHarness(files, scripted, owner, source);
             await source.ArmAndCatchUpAsync(names, CancellationToken.None);
-            harness._reader = source.WatchAsync(harness._cancellation.Token).GetAsyncEnumerator();
+            harness._reader = source.WatchAsync(harness._cancellation.Token).GetAsyncEnumerator(harness._cancellation.Token);
             harness.PendingRead = harness._reader.MoveNextAsync().AsTask();
             return harness;
         }
@@ -480,7 +480,7 @@ public class IndexVolumeChangeSourceFaultTests
             }
 
             _pendingReadConsumed = true;
-            return PendingRead.WaitAsync(TestTimeouts.HangGuard);
+            return PendingRead.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
         }
 
         public RootStatus StatusOf(char drive) => Owner.Indices.Select(owned => owned.Status).Single(status => status.Root == new VolumeKey(drive));
@@ -509,7 +509,7 @@ public class IndexVolumeChangeSourceFaultTests
                     await _cancellation.CancelAsync();
                     try
                     {
-                        await PendingRead.WaitAsync(TestTimeouts.HangGuard);
+                        await PendingRead.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
                     }
                     catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException)
                     {

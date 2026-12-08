@@ -253,12 +253,13 @@ public static class GitWizardLog
     // The caller may be on a UI synchronization context that is no longer pumped at shutdown;
     // starting on the thread pool keeps every writer continuation off that context. The reader
     // and token are captured here, under the caller's lock or the static constructor, so a
-    // later channel swap cannot hand this writer a different channel.
+    // later channel swap cannot hand this writer a different channel. The task itself is never
+    // cancelled before it starts: the writer observes the token and runs its flush in its finally.
     static Task StartWriter()
     {
         var reader = _logChannel.Reader;
         var token = _writerCts.Token;
-        return Task.Run(() => WriteLogToFileAsync(reader, token));
+        return Task.Run(() => WriteLogToFileAsync(reader, token), CancellationToken.None);
     }
 
     static async Task WriteLogToFileAsync(ChannelReader<string> reader, CancellationToken token)

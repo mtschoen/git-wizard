@@ -62,7 +62,7 @@ static class WatchFailureAssertions
             }
 
             using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
             var pending = reader.MoveNextAsync().AsTask();
             if (scenario is "arm" or "started")
             {
@@ -116,7 +116,7 @@ static class WatchFailureAssertions
         };
         var service = new RepositoryWatchService(source, [], []);
         using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         await source.Started.WaitAsync(cancellation.Token);
         source.ArmErrors["Y"] = "mutated after arming";
@@ -126,7 +126,7 @@ static class WatchFailureAssertions
         Assert.That(await pending, Is.False);
         source.Arming = null;
         source.ArmErrors.Clear();
-        await using var restarted = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var restarted = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var restartedHasEntries = await restarted.MoveNextAsync();
         using (Assert.EnterMultipleScope())
         {
@@ -158,7 +158,7 @@ static class WatchFailureAssertions
             };
             service.Stopped += deaths.Add;
             using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
             var pending = reader.MoveNextAsync().AsTask();
             await Task.WhenAll(scripted.WaitForStartAsync('X', 1, cancellation.Token),
                 scripted.WaitForStartAsync('Y', 1, cancellation.Token));
@@ -169,7 +169,7 @@ static class WatchFailureAssertions
                 Assert.That(service.ScanErrors["X"], Is.EqualTo("X watch failed"));
                 Assert.That(indices[1].Status.State, Is.EqualTo(RootState.Ready));
             }
-            var markers = set.Search(new SearchQuery(".git", NameMatchMode.Exact)).ToArray();
+            var markers = set.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken).ToArray();
             Assert.That(markers, Has.Length.EqualTo(2), "Both the failed and healthy drive remain queryable.");
             using (Assert.EnterMultipleScope())
             {

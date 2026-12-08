@@ -300,6 +300,27 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
+    public async Task GetGlobalConfigurationAsync_WhenFirstReadCanceled_DoesNotCacheDefaults()
+    {
+        var savedSearchRoot = Path.Combine(_tempRoot!, "saved-search-root");
+        var saved = new GitWizardConfiguration();
+        saved.SearchPaths.Add(savedSearchRoot);
+        await saved.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath(), TestContext.CurrentContext.CancellationToken);
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var cancellationToken = cts.Token;
+
+        Assert.That(
+            async () => await GitWizardConfiguration.GetGlobalConfigurationAsync(cancellationToken),
+            Throws.InstanceOf<OperationCanceledException>());
+
+        var loaded = await GitWizardConfiguration.GetGlobalConfigurationAsync(TestContext.CurrentContext.CancellationToken);
+        Assert.That(loaded.SearchPaths, Is.EqualTo([savedSearchRoot]),
+            "A canceled first read must not memoize default configuration in place of the saved file.");
+    }
+
+    [Test]
     public void GetGlobalConfigurationPath_ReturnsNonEmpty()
     {
         var path = GitWizardConfiguration.GetGlobalConfigurationPath();

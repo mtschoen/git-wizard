@@ -112,6 +112,10 @@ public class GitWizardConfiguration
             var jsonText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Deserialize<GitWizardConfiguration>(jsonText);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             GitWizardLog.LogException(exception, $"Failed to read configuration at {path}.");

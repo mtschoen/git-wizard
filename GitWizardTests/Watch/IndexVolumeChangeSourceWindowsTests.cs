@@ -120,24 +120,20 @@ public class IndexVolumeChangeSourceWindowsTests
         using var tempDir = new TempDirectory("gw-gap-");
         var temporaryPath = Path.Combine(tempDir.Path, "git-wizard-gap.tmp");
         var drive = GetFixtureDrive(temporaryPath);
-        await using var source = new IndexVolumeChangeSource((drives, progress, cancellationToken) =>
-            GitWizard.MftIndexSession.OpenWindowsAsync(drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken));
+        var (source, session) = CreateRealBrokerSource();
+        await using var _ = source;
         using var armCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var armResult = await source.ArmAndCatchUpAsync([drive], armCancellation.Token);
         Assert.That(armResult.Errors, Does.Not.ContainKey(drive));
 
-        using var watchCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        try
-        {
-            // Creating after the cold scan and before enumeration requires armed-cursor replay.
-            await File.WriteAllTextAsync(temporaryPath, "gap replay test", watchCancellation.Token);
-            Assert.That(await ObservePathAsync(source, temporaryPath, watchCancellation.Token), Is.True,
-                "The watch ended without replaying the file created between scan and watch.");
-        }
-        finally
-        {
-            await watchCancellation.CancelAsync();
-        }
+        await using var observation = new OwnWriteObservation(session(), temporaryPath);
+        // The output reader has not started, but the underlying watch is already caught up.
+        await File.WriteAllTextAsync(temporaryPath, "gap replay test");
+
+        // The window starts after the write and includes draining any earlier queued changes.
+        using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        observation.StartReading(source);
+        await observation.WaitForPathAsync(window.Token);
     }
 
     [Test]
@@ -149,25 +145,34 @@ public class IndexVolumeChangeSourceWindowsTests
         using var tempDir = new TempDirectory("gw-watch-");
         var temporaryPath = Path.Combine(tempDir.Path, "git-wizard-watch.tmp");
         var drive = GetFixtureDrive(temporaryPath);
-        await using var source = new IndexVolumeChangeSource((drives, progress, cancellationToken) =>
-            GitWizard.MftIndexSession.OpenWindowsAsync(drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken));
+        var (source, session) = CreateRealBrokerSource();
+        await using var _ = source;
         using var armCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var armResult = await source.ArmAndCatchUpAsync([drive], armCancellation.Token);
         Assert.That(armResult.Errors, Does.Not.ContainKey(drive));
 
-        using var watchCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var observedTask = ObservePathAsync(source, temporaryPath, watchCancellation.Token);
-        try
+        await using var observation = new OwnWriteObservation(session(), temporaryPath);
+        // Reading starts before the write so the volume's backlog drains ahead of it; replay covers
+        // pump startup races, and starting observation is not a catch-up fence.
+        observation.StartReading(source);
+        await File.WriteAllTextAsync(temporaryPath, "watch test");
+
+        using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await observation.WaitForPathAsync(window.Token);
+    }
+
+    // The session is created by the source's own arm, so it is read back through the returned accessor.
+    [SupportedOSPlatform("windows")]
+    static (IndexVolumeChangeSource Source, Func<GitWizard.MftIndexSession> Session) CreateRealBrokerSource()
+    {
+        GitWizard.MftIndexSession? opened = null;
+        var source = new IndexVolumeChangeSource(async (drives, progress, cancellationToken) =>
         {
-            // Replay covers pump startup races; starting observation is not a catch-up fence.
-            await File.WriteAllTextAsync(temporaryPath, "watch test", watchCancellation.Token);
-            Assert.That(await observedTask, Is.True,
-                "The watch ended without reporting the deliberately created file.");
-        }
-        finally
-        {
-            await watchCancellation.CancelAsync();
-        }
+            opened = await GitWizard.MftIndexSession.OpenWindowsAsync(
+                drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken);
+            return opened;
+        });
+        return (source, () => opened ?? throw new InvalidOperationException("The broker session was not opened."));
     }
 
     static string GetFixtureDrive(string fixturePath)
@@ -176,28 +181,4 @@ public class IndexVolumeChangeSourceWindowsTests
             ?? throw new InvalidOperationException("Could not determine the fixture drive.");
         return root.TrimEnd(':', '\\', '/').ToUpperInvariant();
     }
-
-    [SupportedOSPlatform("windows")]
-    static async Task<bool> ObservePathAsync(
-        IndexVolumeChangeSource source, string expectedPath, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await foreach (var batch in source.WatchAsync(cancellationToken))
-            {
-                if (batch.Entries.Any(entry =>
-                    entry.FullPath.Equals(expectedPath, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return true;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Assert.Fail($"The watch timed out before reporting the deliberately created file: {expectedPath}");
-        }
-
-        return false;
-    }
-
 }

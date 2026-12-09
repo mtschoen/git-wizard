@@ -74,6 +74,66 @@ public class IndexVolumeChangeSourceRecoveryTests
     }
 
     [Test]
+    public async Task OwnWriteObservation_FindsPlainFileAfterRecoveryAlreadyInFlight()
+    {
+        using var files = new PackedIndexFixture();
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanStarted = HoldRecoveryScan(files, release.Task);
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await using var observation = new OwnWriteObservation(owner, Path.Combine(files.TreePath, "HEAD"));
+        await File.WriteAllTextAsync(Path.Combine(files.TreePath, "HEAD"), "ref: refs/heads/main");
+        release.SetResult();
+        using var window = new CancellationTokenSource(TestTimeouts.HangGuard);
+
+        await observation.WaitForPathAsync(window.Token);
+    }
+
+    [Test]
+    public async Task OwnWriteObservation_DoesNotCreditRecoveryThatFinishedBeforeWrite()
+    {
+        using var files = new PackedIndexFixture();
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var index = await files.OpenMftIndexAsync(scripted, 'X');
+        var owner = PackedIndexFixture.Owner(index, "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+        var path = Path.Combine(files.TreePath, "HEAD");
+        await using var observation = new OwnWriteObservation(owner, path);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanStarted = HoldRecoveryScan(files, release.Task);
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        release.SetResult();
+        await WaitForRecoveredWorkAsync(source, index);
+        Assert.That(index.Find(path), Is.Null);
+
+        await File.WriteAllTextAsync(path, "ref: refs/heads/main");
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(6, 5, "HEAD", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        Assert.That(index.Find(path), Is.Not.Null);
+
+        // No reader consumes the buffered live event. The recovery alone must not satisfy the wait.
+        using var window = new CancellationTokenSource(TestTimeouts.HangGuard);
+        await Assert.ThatAsync(async () => await WaitThenCancelAsync(observation, window),
+            Throws.TypeOf<AssertionException>());
+    }
+
+    static async Task WaitThenCancelAsync(OwnWriteObservation observation, CancellationTokenSource window)
+    {
+        var wait = observation.WaitForPathAsync(window.Token);
+        await window.CancelAsync();
+        await wait;
+    }
+
+    [Test]
     public async Task RecoveryReconciliation_IsDeliveredBeforeTheDriveReadsCaughtUp()
     {
         using var files = new PackedIndexFixture();

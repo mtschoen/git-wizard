@@ -29,17 +29,25 @@ engines:
 # projectEvaluation is ON (issue 381): with it false, the pinned fork gates both
 # build-backed C# passes (jb inspectcode, roslynator) on this flag and the lint
 # engine reported a skipped C# pass as "done, 0 issues", so the gate's zero was
-# unproven. With it true, aislop runs jb inspectcode (WARNING floor, bundled
-# settings that suppress only InconsistentNaming) on git-wizard.slnx and
-# roslynator on every restored project, and aislop itself reports a skipped or
-# incomplete C# pass instead of a clean zero. ci.yml keeps its own
-# compiler/analyzer/format/InspectCode gates.
+# unproven. With it true, aislop runs jb inspectcode (WARNING floor, the
+# effective severity from .editorconfig, InconsistentNaming included because
+# jbExcludeTypes is empty) on git-wizard.slnx and roslynator on every restored
+# project, and aislop itself reports a skipped or incomplete C# pass instead of
+# a clean zero. The format engine runs dotnet format whitespace, style and
+# analyzers, replacing ci.yml's separate Linux format step (issue 817).
+# ci.yml keeps the build analyzer gate and the Windows InspectCode wrapper.
+# Retiring the wrapper is separate work (issue 817).
 lint:
   # Time limit in ms for one jb inspectcode run (default 600000). The Linux preflight
   # on a CPU-saturated host needs about 560 s cold, so the default left no margin (issue 877).
   jbTimeout: 1200000
   csharp:
     projectEvaluation: true
+    jbExcludeTypes: []
+
+format:
+  csharp:
+    subcommands: [whitespace, style, analyzers]
 
 quality:
   maxFunctionLoc: 80

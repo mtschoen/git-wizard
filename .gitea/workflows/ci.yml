@@ -104,13 +104,6 @@ jobs:
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh restore
 
-      - name: Format check (dotnet format --verify-no-changes)
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
-        # Same tool as the on-save hook, in check mode: fails on any whitespace/
-        # style drift from .editorconfig. MFTLib (outside this repo) fails to load
-        # on Linux and is skipped; the git-wizard projects are still verified.
-        run: bash ci/gates.sh format
-
       - name: Build (cross-platform projects)
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) makes this the analyzer
@@ -129,7 +122,7 @@ jobs:
         if: github.event_name != 'pull_request' || (steps.changed-files.outputs.skip_gates != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         run: bash ci/gates.sh contracts
         env:
-          CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
+          CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}
 
       - name: Upload test results
         if: always() && steps.changed-files.outputs.skip_gates != 'true'
@@ -258,7 +251,7 @@ jobs:
         shell: bash
         run: bash ci/gates.sh contracts
         env:
-          CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}
+          CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}
 
       - name: Build MFTLib (native + managed)
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''

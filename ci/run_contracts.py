@@ -1,9 +1,10 @@
 """Run the Python contract tests selected for the current platform.
 
---scope all runs every test (local preflight, pushes, nightly, or unset scope).
+--scope all runs every test (local preflight, nightly, manual dispatch, or unset scope).
 --scope platform runs the tests classified for this platform plus test IDs with no
-matching module or dotted prefix in CLASSIFICATION, which is how a pull request
-splits the suite across the Linux and Windows jobs (see contract_platforms.py).
+matching module or dotted prefix in CLASSIFICATION. Pull requests and pushes to
+main or the merge train use this split across the Linux and Windows jobs (see
+contract_platforms.py).
 """
 
 import argparse

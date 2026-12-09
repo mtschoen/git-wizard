@@ -72,11 +72,11 @@ class ContractPlatformTests(unittest.TestCase):
         selected = {platform: {test.id() for test in run_contracts.select(tests, "platform", platform)} for platform in contract_platforms.PLATFORMS}
         self.assertEqual({test.id() for test in tests}, set.union(*selected.values()))
 
-    def test_gate_and_both_pull_request_steps_wire_the_scope(self):
+    def test_gate_and_both_contract_steps_wire_the_scope(self):
         gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
         self.assertIn('ci/run_contracts.py --scope "${CONTRACT_SCOPE:-all}"', gates)
         lines = (ROOT / ".gitea/workflows/ci.yml").read_text(encoding="utf-8").splitlines()
-        scope = "          CONTRACT_SCOPE: ${{ github.event_name == 'pull_request' && 'platform' || 'all' }}"
+        scope = "          CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}"
         steps = [index for index, line in enumerate(lines) if line == "      - name: Preflight contract tests"]
         self.assertEqual(2, len(steps))
         for index in steps:

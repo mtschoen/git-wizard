@@ -29,8 +29,10 @@ name: aislop
 # and every project targets net10.0, so both operating systems analyze the
 # same projects with the same pinned jb, roslynator and aislop and report the
 # same findings (MFTLib issue 1205 spike); the OS-specific steps below only
-# prepare the workspace. ci.yml keeps its own compiler,
-# analyzer, format and InspectCode gates.
+# prepare the workspace. This gate replaces ci.yml's separate Linux format
+# step (issue 817). ci.yml keeps its compiler and analyzer build gate and its
+# Windows InspectCode wrapper; retiring the wrapper is separate work (issue 817).
+# The nightly runs this same job.
 on:
   pull_request:
   push:
@@ -39,6 +41,10 @@ on:
     # Deliberately exempt bot-generated TEST-REPORT.md output on report-only pushes.
     # The pull_request trigger stays unfiltered so the scanner runs on every PR.
     paths-ignore: ['TEST-REPORT.md']
+  schedule:
+    # Scheduled runs skip every job while the repository variable NIGHTLY_CI is "off" (unset runs them).
+    # An hour after ci.yml's nightly so the two do not queue on the shared Windows runner.
+    - cron: '53 5 * * *'
   workflow_dispatch:
 
 # A newer commit on a pull request supersedes the run in flight. Every other run gets
@@ -52,6 +58,7 @@ jobs:
   quality-gate:
     # No WINDOWS_CI guard: the gate is not a Windows job, so switching Windows CI
     # off must not switch the gate off with it.
+    if: github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off'
     runs-on: platform-agnostic-light
     timeout-minutes: 45
     steps:

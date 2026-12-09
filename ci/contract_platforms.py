@@ -18,6 +18,10 @@ WINDOWS = "windows"
 PLATFORMS = (LINUX, WINDOWS)
 
 CLASSIFICATION = {
+    "test_aislop_workflow": (
+        LINUX,
+        "reads the workflow and config text",
+    ),
     "test_aislop_report_summary": (
         LINUX,
         "runs ci/aislop-report-summary.js under node over a JSON fixture",

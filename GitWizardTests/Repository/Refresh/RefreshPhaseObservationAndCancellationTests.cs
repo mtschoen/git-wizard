@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -33,27 +34,17 @@ public class RefreshPhaseObservationAndCancellationTests
             var report = new GitWizardReport(configuration);
             var reachedPhase1 = new ConcurrentBag<string>();
 
-            // Pre-seed repositories with the phase observer hook to simulate a slow phase 0
-            // and verify that every repository reaches phase 1 without thread-pool starvation.
+            // Pre-seed repositories with the phase observer hook and verify that every repository
+            // reaches phase 1 without thread-pool starvation.
             foreach (var path in paths)
             {
                 var repository = new GitWizardRepository(path);
                 var capturedPath = path;
                 repository.PhaseObserverForTesting = phaseIndex =>
                 {
-                    switch (phaseIndex)
+                    if (phaseIndex == 1)
                     {
-                        case 0:
-                            {
-                                // Deliberate scheduling nudge so workers spend time in phase 0 rather than
-                                // completing instantly, widening any thread-pool scheduling contention.
-                                using var delayEvt = new ManualResetEventSlim(false);
-                                delayEvt.Wait(5);
-                                break;
-                            }
-                        case 1:
-                            reachedPhase1.Add(capturedPath);
-                            break;
+                        reachedPhase1.Add(capturedPath);
                     }
                 };
                 report.Repositories[path] = repository;
@@ -178,37 +169,30 @@ public class RefreshPhaseObservationAndCancellationTests
     public void Refresh_TimedOutViaRefreshTimeout_MarksRefreshFailed()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var previousTimeout = GitWizardReport.RefreshTimeout;
-
-        try
+        // The refresh timeout runs on the repository's clock: the first phase moves it past the
+        // timeout, so the refresh observes the expired token at its next phase boundary.
+        var clock = new FakeTimeProvider();
+        var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
+        var report = new GitWizardReport(configuration);
+        var repository = new GitWizardRepository(fixture.Path)
         {
-            // Configure a small timeout so the token cancels during refresh
-            GitWizardReport.RefreshTimeout = TimeSpan.FromMilliseconds(1);
-
-            var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
-            var report = new GitWizardReport(configuration);
-            var repository = new GitWizardRepository(fixture.Path)
+            RefreshClock = clock,
+            PhaseObserverForTesting = phaseIndex =>
             {
-                PhaseObserverForTesting = _ =>
+                if (phaseIndex == 0)
                 {
-                    // Give the 1ms timer time to expire
-                    using var delayEvt = new ManualResetEventSlim(false);
-                    delayEvt.Wait(10);
+                    clock.Advance(GitWizardReport.RefreshTimeout);
                 }
-            };
-
-            report.Repositories[fixture.Path] = repository;
-            report.Refresh(new SortedSet<string> { fixture.Path });
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(repository.RefreshError, Is.EqualTo("Timed out"));
-                Assert.That(repository.IsRefreshing, Is.False);
             }
-        }
-        finally
+        };
+
+        report.Repositories[fixture.Path] = repository;
+        report.Refresh(new SortedSet<string> { fixture.Path });
+
+        using (Assert.EnterMultipleScope())
         {
-            GitWizardReport.RefreshTimeout = previousTimeout;
+            Assert.That(repository.RefreshError, Is.EqualTo("Timed out"));
+            Assert.That(repository.IsRefreshing, Is.False);
         }
     }
 

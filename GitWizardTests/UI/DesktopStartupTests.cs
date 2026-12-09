@@ -47,7 +47,8 @@ public class DesktopStartupTests
     {
         var name = UniqueName();
         using var owner = DesktopInstance.CreateMutex(name);
-        Assert.That(owner.WaitOne(0), Is.True);
+        // A fresh uniquely named mutex is free, so this untimed wait acquires it at once.
+        Assert.That(owner.WaitOne(), Is.True);
         try
         {
             string? message = null;
@@ -99,7 +100,7 @@ public class DesktopStartupTests
 
     static int AcquireOnOtherThread(Mutex mutex) => OnOtherThread(() =>
     {
-        Assert.That(mutex.WaitOne(0), Is.True);
+        Assert.That(mutex.WaitOne(), Is.True);
         return 0;
     });
 

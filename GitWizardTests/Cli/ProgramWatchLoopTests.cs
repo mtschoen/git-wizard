@@ -275,16 +275,23 @@ public class ProgramWatchLoopTests
         [
             new VolumeChangeEntry(@"C:\repo\a\file.txt", VolumeEntryKind.Modified),
         ]);
-        var source = new ThrowingWatchVolumeChangeSource(batch, "pipe broken unexpectedly");
+        var changedWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new ThrowingWatchVolumeChangeSource(batch, "pipe broken unexpectedly", changedWritten.Task);
         var service = new RepositoryWatchService(
             source,
             trackedRoots: [@"C:\repo\a"],
             searchRoots: [],
-            debounce: TimeSpan.FromMilliseconds(10));
+            debounce: TimeSpan.Zero);
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource();
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, line =>
+        {
+            lines.Add(line);
+            if (line == @"changed: C:\repo\a")
+            {
+                changedWritten.TrySetResult();
+            }
+        }, NoExit, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(stopped, Is.True);
         using (Assert.EnterMultipleScope())

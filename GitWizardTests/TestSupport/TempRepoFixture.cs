@@ -456,7 +456,7 @@ sealed class TempRepoFixture : IDisposable
         };
         process.BeginErrorReadLine();
         process.BeginOutputReadLine();
-        process.WaitForExit(60000);
+        ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(

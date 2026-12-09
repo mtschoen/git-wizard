@@ -26,6 +26,12 @@ public sealed partial class RepositoryWatchService
     readonly WatchFilterScope _filterScope;
     readonly TimeSpan _debounce;
 
+    /// <summary>
+    /// The clock the debounce window runs on, like <see cref="GitWizardRepository.RefreshClock"/>;
+    /// tests set a FakeTimeProvider and advance it.
+    /// </summary>
+    internal TimeProvider DebounceClock { get; init; } = TimeProvider.System;
+
     readonly Lock _errorsLock = new();
     FrozenDictionary<string, string> _scanErrors = FrozenDictionary<string, string>.Empty;
     FrozenSet<JournalWarning> _scanWarnings = [];

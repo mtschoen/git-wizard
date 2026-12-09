@@ -59,10 +59,10 @@ static class CliProcess
                             ?? throw new InvalidOperationException($"Could not start CLI at {executablePath}.");
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        // No timeout of its own: the test's token, cancelled with the run, bounds the child.
         try
         {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            await process.WaitForExitAsync(TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

@@ -90,7 +90,7 @@ public partial class GitWizardReport
             repository.OfferIndexedSizes(indexedSizes, path);
         }
 
-        using var cancellationTokenSource = new CancellationTokenSource(RefreshTimeout);
+        using var cancellationTokenSource = new CancellationTokenSource(RefreshTimeout, repository.RefreshClock);
         var refreshOutcome = repository.RefreshWithOutcome(context.UpdateHandler, context.FetchRemotes,
             context.DeepRefresh, context.AllBranches, context.ComputeLocalCommitCount,
             new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token));

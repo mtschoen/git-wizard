@@ -23,18 +23,19 @@ public class HangBoundRunSettingsTests
         var settings = XDocument.Load(TestProjectPath(settingsFile));
 
         var blameLogger = settings.Descendants("Logger")
-            .Where(logger => (string?)logger.Attribute("friendlyName") == "blame");
-        var enabledBlameCollectors = settings.Descendants("DataCollector")
-            .Where(collector => (string?)collector.Attribute("friendlyName") == "blame" && IsEnabled(collector))
+            .Where(logger => (string?)logger.Attribute("friendlyName") == "blame")
             .ToList();
-        var hangConfiguration = enabledBlameCollectors
+        var blameCollector = settings.Descendants("DataCollector")
+            .Where(collector => (string?)collector.Attribute("friendlyName") == "blame")
+            .ToList();
+        var hangConfiguration = blameCollector.Where(IsEnabled)
             .SelectMany(collector => collector.Descendants("CollectDumpOnTestSessionHang"))
             .ToList();
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(blameLogger.Count(IsEnabled), Is.EqualTo(1), "enabled blame logger");
-            Assert.That(enabledBlameCollectors, Has.Count.EqualTo(1), "enabled blame data collector");
+            Assert.That(blameCollector.Count(IsEnabled), Is.EqualTo(1), "enabled blame data collector");
             Assert.That(hangConfiguration, Has.Count.EqualTo(1), "hang collector configuration");
             Assert.That((string?)hangConfiguration.SingleOrDefault()?.Attribute("TestTimeout"), Is.EqualTo("10m"));
             Assert.That((string?)hangConfiguration.SingleOrDefault()?.Attribute("HangDumpType"), Is.EqualTo("Full"));
@@ -48,7 +49,8 @@ public class HangBoundRunSettingsTests
 
         var selections = project.Descendants("RunSettingsFilePath")
             .Select(selection => (Path: selection.Value.Replace('\\', '/'),
-                Condition: (string?)selection.Attribute("Condition")));
+                Condition: selection.Attribute("Condition")?.Value))
+            .ToList();
 
         (string Path, string? Condition)[] expected =
         [

@@ -243,22 +243,29 @@ public class RepositoryWatchServiceMembershipTests
         var volume = WatchPath.Parse(repoPath).Volume!;
         var batches = new[]
         {
-                new VolumeChangeBatch(volume, [
+                (Batch: new VolumeChangeBatch(volume, [
                     new VolumeChangeEntry(gitPath, VolumeEntryKind.Created),
                     new VolumeChangeEntry(repoPath, VolumeEntryKind.Deleted),
                     new VolumeChangeEntry(repoPath, VolumeEntryKind.MovedIn),
-                ]),
-                new VolumeChangeBatch(volume, [
+                ]), EventCount: 3),
+                (Batch: new VolumeChangeBatch(volume, [
                     new VolumeChangeEntry(Path.Combine(repoPath, "file.txt"), VolumeEntryKind.Modified),
-                ]),
+                ]), EventCount: 1),
             };
+        var clock = new TimerSignalingClock();
+        var source = new PacedVolumeChangeSource();
         var service = new RepositoryWatchService(
-            new DelayedVolumeChangeSource(batches, TimeSpan.FromMilliseconds(60)),
+            source,
             trackedRoots: [],
             searchRoots: [searchRoot],
-            debounce: TimeSpan.FromMilliseconds(10));
+            debounce: TimeSpan.FromMilliseconds(10))
+        {
+            DebounceClock = clock
+        };
 
-        var events = await DrainAsync(service);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var events = await source.DeliverEachInItsOwnWindowAsync(
+            clock, service.RunAsync(token), batches, token);
 
         Assert.That(events, Is.EqualTo([
                 new RepositoryChangeEvent(repoPath, RepositoryChangeKind.Created),

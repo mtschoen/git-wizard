@@ -184,7 +184,8 @@ public class GitWizardReportOwnershipTests
         {
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (process.WaitForExit(30000) && process.ExitCode == 0)
+            ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
+            if (process.ExitCode == 0)
             {
                 return true;
             }

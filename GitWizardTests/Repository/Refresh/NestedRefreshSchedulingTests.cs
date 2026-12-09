@@ -12,7 +12,7 @@ public class NestedRefreshSchedulingTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule("sub-one");
         fixture.AddInitializedSubmodule("sub-two");
-        using var probe = new RefreshOverlapProbe();
+        var probe = new RefreshOverlapProbe();
         var onPhase = probe.OnPhase;
         var handler = new RecordingUpdateHandler
         {
@@ -22,8 +22,14 @@ public class NestedRefreshSchedulingTests
 
         repository.Refresh(handler);
 
-        Assert.That(probe.MaximumActive, Is.EqualTo(1),
-            "Nested submodule refreshes multiplied concurrency beyond the outer refresh worker.");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(probe.EntryThreadIds, Has.Count.EqualTo(2));
+            Assert.That(probe.EntryThreadIds, Has.All.EqualTo(Environment.CurrentManagedThreadId),
+                "Nested submodule refreshes left the outer refresh worker.");
+            Assert.That(probe.MaximumActive, Is.EqualTo(1),
+                "Nested submodule refreshes multiplied concurrency beyond the outer refresh worker.");
+        }
     }
 
     [Test]
@@ -32,7 +38,7 @@ public class NestedRefreshSchedulingTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddWorktree("worktree-one");
         fixture.AddWorktree("worktree-two");
-        using var probe = new RefreshOverlapProbe();
+        var probe = new RefreshOverlapProbe();
         var onPhase = probe.OnPhase;
         var handler = new RecordingUpdateHandler
         {
@@ -42,7 +48,13 @@ public class NestedRefreshSchedulingTests
 
         repository.Refresh(handler);
 
-        Assert.That(probe.MaximumActive, Is.EqualTo(1),
-            "Nested worktree refreshes multiplied concurrency beyond the outer refresh worker.");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(probe.EntryThreadIds, Has.Count.EqualTo(2));
+            Assert.That(probe.EntryThreadIds, Has.All.EqualTo(Environment.CurrentManagedThreadId),
+                "Nested worktree refreshes left the outer refresh worker.");
+            Assert.That(probe.MaximumActive, Is.EqualTo(1),
+                "Nested worktree refreshes multiplied concurrency beyond the outer refresh worker.");
+        }
     }
 }

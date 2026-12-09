@@ -28,7 +28,7 @@ sealed class DiagnosticVolumeChangeSource : IVolumeChangeSource, IVolumeChangeDi
     {
         get
         {
-            HandoffBarrier?.SignalAndWait(TestTimeouts.ShortHangGuard);
+            HandoffBarrier?.SignalAndWait(TestContext.CurrentContext.CancellationToken);
             lock (_warningLock)
             {
                 return (JournalWarning[])[.. CurrentWarnings];
@@ -105,7 +105,7 @@ sealed class DiagnosticVolumeChangeSource : IVolumeChangeSource, IVolumeChangeDi
         {
             CurrentWarnings.RemoveAll(w => string.Equals(w.DriveLetter, warning.DriveLetter, StringComparison.OrdinalIgnoreCase));
             CurrentWarnings.Add(warning);
-            HandoffBarrier?.SignalAndWait(TestTimeouts.ShortHangGuard);
+            HandoffBarrier?.SignalAndWait(TestContext.CurrentContext.CancellationToken);
             JournalWarningDetected?.Invoke(warning);
         }
     }

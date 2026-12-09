@@ -7,9 +7,8 @@ namespace GitWizardTests.TestSupport;
 /// <summary>
 /// Observes one file a real-broker watch test wrote itself, on a live volume other processes also
 /// change. Only entries naming <c>path</c> count, so unrelated activity can neither satisfy nor
-/// confuse the test. The caller starts its deadline after its own write, not when the watch
-/// started. A recovery that swaps in a freshly scanned block mid-test raises no change events for
-/// plain files, so the path must be present when the recovered watch reports CaughtUp.
+/// confuse the test. A recovery that swaps in a freshly scanned block mid-test raises no change
+/// events for plain files, so the path must be present when the recovered watch reports CaughtUp.
 /// </summary>
 sealed class OwnWriteObservation : IAsyncDisposable
 {

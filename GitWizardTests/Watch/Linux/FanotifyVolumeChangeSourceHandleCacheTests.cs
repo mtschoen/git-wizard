@@ -122,7 +122,20 @@ public class FanotifyVolumeChangeSourceHandleCacheTests
         try
         {
             var handle = ")*+,"u8.ToArray();
-            var native = new FakeFanotifyNative { InitializeResult = new FanotifyNativeCallResult(7, 0) };
+            // The pump polls again once it has written every batch from the queued buffer; an empty
+            // queue at that poll means any repeated delivery is already in the channel.
+            var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var native = new FakeFanotifyNative
+            {
+                InitializeResult = new FanotifyNativeCallResult(7, 0)
+            };
+            native.OnPoll = () =>
+            {
+                if (native.ReadQueue.Count == 0)
+                {
+                    drained.TrySetResult();
+                }
+            };
             native.MapHandle(0L, GetFullHandleBytes(handle), 320, tempSub);
             native.ReadQueue.Enqueue(CreateSyntheticEventBuffer(FanotifyConstants.Create, handle, "once.txt"));
 
@@ -138,12 +151,13 @@ public class FanotifyVolumeChangeSourceHandleCacheTests
                 await foreach (var batch in source.WatchAsync(cts.Token))
                 {
                     batches.Add(batch);
-                    cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+                    await drained.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+                    await cts.CancelAsync();
                 }
             }
             catch (OperationCanceledException)
             {
-                // Expected: the watch is cancelled after the queued event had time to repeat.
+                // Expected: the watch is cancelled once the pump drained the queued buffer.
             }
 
             using (Assert.EnterMultipleScope())

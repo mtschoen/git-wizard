@@ -169,20 +169,20 @@ NUnit's `[Timeout]` and the runsettings `DefaultTimeout` cannot abort a test on 
 hang-guard symbols are banned.
 
 Banned today: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
-`TimeProvider.System`), timers, `Task.Delay(TimeSpan)`, `Thread.Sleep`, the timed
-`WaitAsync`/`Task.Wait`/`Thread.Join` hang guards and the framework timeout attributes
-(`[Timeout]`, `[MaxTime]`, `[CancelAfter]`), plus the symbols no test uses (see the file).
+`TimeProvider.System`), timers, `Task.Delay` without a `TimeProvider` (except `Task.Delay(int)`),
+`Thread.Sleep`, timed cancellation (`CancellationTokenSource(TimeSpan)`, `CancelAfter`), every
+timed wait (`WaitAsync`, `Task.Wait`, `Thread.Join`, `WaitHandle.WaitOne`,
+`ManualResetEventSlim.Wait`, `Barrier.SignalAndWait`, `Process.WaitForExit`) and the framework
+timeout attributes (`[Timeout]`, `[MaxTime]`, `[CancelAfter]`), plus the symbols no test uses
+(see the file). A debounce test passes a `TimerSignalingClock` (a `FakeTimeProvider` that reports
+each timer it creates) to `RepositoryWatchService` and writes batches through
+`PacedVolumeChangeSource`, so it expires each window by advancing the clock. A real child
+process waits through `ChildProcessWaits.WaitForExit` or `WaitForExitAsync` with the test's
+cancellation token, which kills the child when the run is cancelled.
 Not yet banned, because tests still use them: `Stopwatch` and the `Task.Delay(int)` poll inside
-`AsyncCondition` and the scripted volume sources' pacing delays, `SpinWait.SpinUntil` polls,
-`Process.WaitForExit(timeout)` and the `TestTimeouts`-bounded mutex wait in
-`CliDiscoveryFixture`, the two `WaitOne(0)` non-blocking state reads, the
-`Barrier.SignalAndWait` handoffs in `DiagnosticVolumeChangeSource`, the race-widening
-`delayEvt.Wait(5|10)` sleeps and the `RefreshOverlapProbe` overlap-detection window
-(`ManualResetEventSlim.Wait(TimeSpan)`: the first refresh holds phase 0 for the window so a
-buggy nested refresh can overlap and signal; a correct gate never signals) in the Refresh
-tests, the live-broker and real-process `CancellationTokenSource(TimeSpan)` bounds
-(`IndexVolumeChangeSourceWindowsTests`, `CliProcess`) and the 300 ms `CancelAfter` overlap
-window in `FanotifyVolumeChangeSourceHandleCacheTests`.
+`AsyncCondition`, and the four `SpinWait.SpinUntil(Func<bool>, TimeSpan)` polls in the
+index-source completion and recovery tests. Those polls run inside MFTLib delivery hooks and wait
+for library state that has no event of its own.
 Cleanup in `TempDirectoryCleanup` retries without waiting and reports trees it cannot delete.
 Assembly teardown tries again and reports any remaining failure.
 
@@ -260,11 +260,13 @@ the main doubles and fixtures are inventoried below.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
-- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time sites (`AsyncCondition` polling, `SpinWait.SpinUntil` polls, the `CliDiscoveryFixture` process and mutex waits, the `DiagnosticVolumeChangeSource` barrier handoffs, the `RefreshOverlapProbe` overlap-detection window) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
+- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time sites (`AsyncCondition` polling, `SpinWait.SpinUntil` polls) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
 - `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
 - `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
 - `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
-- `RefreshOverlapProbe`: Deterministic phase-boundary overlap detector for outer and nested refresh concurrency tests.
+- `RefreshOverlapProbe`: Records the thread and concurrency of each nested refresh's phase 0, so a test asserts nested refreshes ran inline on the outer refresh's worker.
+- `TimerSignalingClock` / `PacedVolumeChangeSource`: A `FakeTimeProvider` that reports each timer it creates, and a volume source whose batches the test writes one at a time; together they drive `RepositoryWatchService` debounce windows without real time.
+- `ChildProcessWaits`: Untimed `WaitForExit` for a real child process; cancelling the test's token kills the process tree.
 
 ### Scaffolding regression checks
 

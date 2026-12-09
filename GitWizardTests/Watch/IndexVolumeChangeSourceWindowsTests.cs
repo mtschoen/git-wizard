@@ -44,8 +44,8 @@ public class IndexVolumeChangeSourceWindowsTests
                 launches++;
                 return UiBrokerLauncher.LaunchUiBroker(arguments);
             }, null, progress, cancellationToken));
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        var arm = await source.ArmAndCatchUpAsync([drive], cancellation.Token);
+        var testToken = TestContext.CurrentContext.CancellationToken;
+        var arm = await source.ArmAndCatchUpAsync([drive], testToken);
         Assert.That(arm.Errors, Does.Not.ContainKey(drive));
         var before = source.QueryUsnJournalSettings(drive[0]);
         Assert.That(before.MaximumSize, Is.Positive);
@@ -60,7 +60,7 @@ public class IndexVolumeChangeSourceWindowsTests
         var requested = checked(before.MaximumSize + before.AllocationDelta);
 
         var grown = await source.GrowUsnJournalAsync(
-            drive[0], new UsnJournalSettings { MaximumSize = requested, AllocationDelta = before.AllocationDelta }, cancellation.Token);
+            drive[0], new UsnJournalSettings { MaximumSize = requested, AllocationDelta = before.AllocationDelta }, testToken);
         var after = grown.JournalSettings;
 
         using (Assert.EnterMultipleScope())
@@ -71,7 +71,7 @@ public class IndexVolumeChangeSourceWindowsTests
         var queriedAfterGrowth = source.QueryUsnJournalSettings(drive[0]);
         Assert.That(queriedAfterGrowth.MaximumSize, Is.EqualTo(after.MaximumSize));
         var unchanged = await source.GrowUsnJournalAsync(
-            drive[0], before, cancellation.Token);
+            drive[0], before, testToken);
         Assert.That(unchanged.Outcome, Is.EqualTo(UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget));
         var afterRejectedShrink = source.QueryUsnJournalSettings(drive[0]);
         Assert.That(afterRejectedShrink.MaximumSize, Is.EqualTo(after.MaximumSize));
@@ -93,9 +93,9 @@ public class IndexVolumeChangeSourceWindowsTests
                 drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken);
             return session;
         });
-        using var armCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        var armToken = TestContext.CurrentContext.CancellationToken;
 
-        var armResult = await source.ArmAndCatchUpAsync([drive], armCancellation.Token);
+        var armResult = await source.ArmAndCatchUpAsync([drive], armToken);
 
         Assert.That(armResult.Errors, Does.Not.ContainKey(drive));
         var capturedSession = session;
@@ -113,7 +113,7 @@ public class IndexVolumeChangeSourceWindowsTests
 
     [Test]
     [SupportedOSPlatform("windows")]
-    public async Task WatchAsync_RealBroker_ReplaysFileCreatedBetweenScanAndWatch()
+    public async Task WatchAsync_RealBroker_ObservesFileWrittenAfterArmBeforeReading()
     {
         if (!ElevationUtilities.DefaultProvider.IsElevated()) { Assert.Inconclusive("Requires admin"); return; }
 
@@ -122,18 +122,15 @@ public class IndexVolumeChangeSourceWindowsTests
         var drive = GetFixtureDrive(temporaryPath);
         var (source, session) = CreateRealBrokerSource();
         await using var _ = source;
-        using var armCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        var armResult = await source.ArmAndCatchUpAsync([drive], armCancellation.Token);
+        var testToken = TestContext.CurrentContext.CancellationToken;
+        var armResult = await source.ArmAndCatchUpAsync([drive], testToken);
         Assert.That(armResult.Errors, Does.Not.ContainKey(drive));
 
         await using var observation = new OwnWriteObservation(session(), temporaryPath);
-        // The output reader has not started, but the underlying watch is already caught up.
-        await File.WriteAllTextAsync(temporaryPath, "gap replay test", TestContext.CurrentContext.CancellationToken);
-
-        // The window starts after the write and includes draining any earlier queued changes.
-        using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        // The armed watch can buffer live changes before the output reader starts.
+        await File.WriteAllTextAsync(temporaryPath, "buffered watch test", testToken);
         observation.StartReading(source);
-        await observation.WaitForPathAsync(window.Token);
+        await observation.WaitForPathAsync(testToken);
     }
 
     [Test]
@@ -147,18 +144,15 @@ public class IndexVolumeChangeSourceWindowsTests
         var drive = GetFixtureDrive(temporaryPath);
         var (source, session) = CreateRealBrokerSource();
         await using var _ = source;
-        using var armCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        var armResult = await source.ArmAndCatchUpAsync([drive], armCancellation.Token);
+        var testToken = TestContext.CurrentContext.CancellationToken;
+        var armResult = await source.ArmAndCatchUpAsync([drive], testToken);
         Assert.That(armResult.Errors, Does.Not.ContainKey(drive));
 
         await using var observation = new OwnWriteObservation(session(), temporaryPath);
-        // Reading starts before the write so the volume's backlog drains ahead of it; replay covers
-        // pump startup races, and starting observation is not a catch-up fence.
+        // Start draining queued changes before writing the file.
         observation.StartReading(source);
-        await File.WriteAllTextAsync(temporaryPath, "watch test", TestContext.CurrentContext.CancellationToken);
-
-        using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await observation.WaitForPathAsync(window.Token);
+        await File.WriteAllTextAsync(temporaryPath, "watch test", testToken);
+        await observation.WaitForPathAsync(testToken);
     }
 
     // The session is created by the source's own arm, so it is read back through the returned accessor.

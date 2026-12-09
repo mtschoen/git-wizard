@@ -22,10 +22,14 @@ M:System.Threading.PeriodicTimer.#ctor(System.TimeSpan);Pass a FakeTimeProvider 
 M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Await the event or a TaskCompletionSource instead of sleeping
 M:System.Threading.Thread.Sleep(System.Int32);Wait for the event or a TaskCompletionSource instead of sleeping
 M:System.Threading.Thread.Sleep(System.TimeSpan);Wait for the event or a TaskCompletionSource instead of sleeping
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Await the event or a TaskCompletionSource instead of sleeping, or delay on an injected TimeProvider
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Await the event or a TaskCompletionSource instead of sleeping, or delay on an injected TimeProvider
 
 // Timed cancellation: cancel from the test, or create the source with a FakeTimeProvider.
 M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider
 M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider
+M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider, or the test's cancellation token
+M:System.Threading.CancellationTokenSource.CancelAfter(System.TimeSpan);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider, or cancel from the test
 
 // Bounded waits: await the event or a TaskCompletionSource that signals it instead.
 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan);Await the task without a timeout
@@ -46,6 +50,8 @@ M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32
 M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32);Await Task.WhenAny without a timeout
 M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.TimeSpan);Await Task.WhenAny without a timeout
 M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);Await Task.WhenAny without a timeout
+M:System.Threading.WaitHandle.WaitOne(System.Int32);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.WaitOne(System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitOne(System.Int32,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitOne(System.TimeSpan,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.Int32);Wait for the signal without a timeout
@@ -53,6 +59,8 @@ M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeS
 M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.Int32);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.Int32);Await the signal instead of spinning on a condition
+M:System.Threading.ManualResetEventSlim.Wait(System.Int32);Wait for the signal without a timeout
+M:System.Threading.ManualResetEventSlim.Wait(System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.ManualResetEventSlim.Wait(System.Int32,System.Threading.CancellationToken);Wait for the signal without a timeout
 M:System.Threading.ManualResetEventSlim.Wait(System.TimeSpan,System.Threading.CancellationToken);Wait for the signal without a timeout
 M:System.Threading.SemaphoreSlim.Wait(System.Int32);Wait for the signal without a timeout
@@ -69,7 +77,14 @@ M:System.Threading.Monitor.Wait(System.Object,System.Int32);Wait for the signal 
 M:System.Threading.Monitor.Wait(System.Object,System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.Thread.Join(System.Int32);Join without a timeout
 M:System.Threading.Thread.Join(System.TimeSpan);Join without a timeout
-M:System.Diagnostics.Process.WaitForExit(System.TimeSpan);Await WaitForExitAsync with the test's cancellation token
+M:System.Diagnostics.Process.WaitForExit(System.Int32);Await WaitForExitAsync with the test's cancellation token, or use ChildProcessWaits.WaitForExit
+M:System.Diagnostics.Process.WaitForExit(System.TimeSpan);Await WaitForExitAsync with the test's cancellation token, or use ChildProcessWaits.WaitForExit
+M:System.Threading.Barrier.SignalAndWait(System.Int32);Wait for the other participants without a timeout
+M:System.Threading.Barrier.SignalAndWait(System.TimeSpan);Wait for the other participants without a timeout
+M:System.Threading.Barrier.SignalAndWait(System.Int32,System.Threading.CancellationToken);Wait for the other participants without a timeout
+M:System.Threading.Barrier.SignalAndWait(System.TimeSpan,System.Threading.CancellationToken);Wait for the other participants without a timeout
+M:System.Threading.WaitHandle.SignalAndWait(System.Threading.WaitHandle,System.Threading.WaitHandle,System.Int32,System.Boolean);Wait for the signal without a timeout
+M:System.Threading.WaitHandle.SignalAndWait(System.Threading.WaitHandle,System.Threading.WaitHandle,System.TimeSpan,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.Int32,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeSpan,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.Int32,System.Boolean);Wait for the signal without a timeout

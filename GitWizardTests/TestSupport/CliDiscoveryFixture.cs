@@ -150,16 +150,11 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
         {
             try
             {
-                acquired = mutex.WaitOne(TestTimeouts.HangGuard);
+                acquired = mutex.WaitOne();
             }
             catch (AbandonedMutexException)
             {
                 acquired = true;
-            }
-
-            if (!acquired)
-            {
-                throw new TimeoutException($"Timed out waiting for subst mutex while {operationDescription}.");
             }
 
             var startInfo = new ProcessStartInfo("subst", arguments)
@@ -173,13 +168,7 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
                 throw new InvalidOperationException($"Could not start subst while {operationDescription}.");
             }
 
-            if (!process.WaitForExit((int)TestTimeouts.HangGuard.TotalMilliseconds))
-            {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit();
-                throw new TimeoutException($"Timed out while {operationDescription} with subst.");
-            }
-
+            ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
             return process.ExitCode;
         }
         finally

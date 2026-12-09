@@ -153,19 +153,46 @@ public class RepositoryWatchServiceTests
     [Test]
     public async Task ContinuousUnrelatedDriveActivity_DoesNotStarveRelevantChange()
     {
+        // One relevant change, then unrelated drive activity throughout the window. A global
+        // idle-based debounce would restart its window on every batch and never flush; the fixed
+        // relevant-change window starts once and expires on schedule.
+        var token = TestContext.CurrentContext.CancellationToken;
+        var clock = new TimerSignalingClock();
+        var source = new PacedVolumeChangeSource();
         var svc = new RepositoryWatchService(
-            new BusyVolumeChangeSource(),
+            source,
             trackedRoots: [@"C:\repo\a"],
             searchRoots: [@"C:\repo"],
-            debounce: TimeSpan.FromMilliseconds(20));
-        using var cts = new CancellationTokenSource();
+            debounce: TimeSpan.FromMilliseconds(20))
+        {
+            DebounceClock = clock
+        };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         await using var enumerator = svc.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        var nextEvent = enumerator.MoveNextAsync().AsTask();
+        var noise = new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\unrelated\noise.tmp", VolumeEntryKind.Modified)]);
 
-        var hasEvent = await enumerator.MoveNextAsync();
+        await source.Batches.WriteAsync(new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\repo\a\test.txt", VolumeEntryKind.Created)]), token);
+        _ = await source.NextConsumedAsync(token);
+        var window = await clock.NextTimerAsync(token);
+        for (var step = 0; step < 4; step++)
+        {
+            await source.Batches.WriteAsync(noise, token);
+            _ = await source.NextConsumedAsync(token);
+            clock.Advance(window / 4);
+        }
 
-        Assert.That(hasEvent, Is.True);
-        var current = enumerator.Current;
-        Assert.That(current, Is.EqualTo(new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));
+        // Checked before awaiting the event: a restarted window never flushes, so awaiting first
+        // would leave a regression to the test host's hang bound.
+        Assert.That(clock.CreatedTimerCount, Is.EqualTo(1), "Unrelated batches restarted the debounce window.");
+        var hasEvent = await nextEvent;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(hasEvent, Is.True);
+            Assert.That(enumerator.Current, Is.EqualTo(new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));
+        }
         await cts.CancelAsync();
     }
 
@@ -174,20 +201,27 @@ public class RepositoryWatchServiceTests
     {
         var batches = new[]
         {
-                new VolumeChangeBatch("C", [
+                (Batch: new VolumeChangeBatch("C", [
                     new VolumeChangeEntry(@"C:\repo\a\one.txt", VolumeEntryKind.Modified)
-                ]),
-                new VolumeChangeBatch("C", [
+                ]), EventCount: 1),
+                (Batch: new VolumeChangeBatch("C", [
                     new VolumeChangeEntry(@"C:\repo\a\two.txt", VolumeEntryKind.Modified)
-                ]),
+                ]), EventCount: 1),
             };
+        var clock = new TimerSignalingClock();
+        var source = new PacedVolumeChangeSource();
         var svc = new RepositoryWatchService(
-            new DelayedVolumeChangeSource(batches, TimeSpan.FromMilliseconds(60)),
+            source,
             trackedRoots: [@"C:\repo\a"],
             searchRoots: [@"C:\repo"],
-            debounce: TimeSpan.FromMilliseconds(10));
+            debounce: TimeSpan.FromMilliseconds(10))
+        {
+            DebounceClock = clock
+        };
 
-        var events = await DrainAsync(svc);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var events = await source.DeliverEachInItsOwnWindowAsync(
+            clock, svc.RunAsync(token), batches, token);
 
         Assert.That(events, Has.Count.EqualTo(2));
         Assert.That(events, Has.All.EqualTo(new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));

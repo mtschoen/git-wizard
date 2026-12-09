@@ -1,0 +1,6 @@
+JetBrains Inspect Code 2026.2
+Running inspections
+Roslyn error ProviderInstantiation: Microsoft.CodeAnalysis.CSharp.NetAnalyzers:CSharpAvoidDuplicateAcceleratorsFixer
+--- EXCEPTION #1/1 [LoggerException]
+ClassName = JetBrains.Util.LoggerException
+Inspection report was written

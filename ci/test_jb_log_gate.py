@@ -167,6 +167,15 @@ class JbLogGateTests(unittest.TestCase):
         result = run_log_gate(FIXTURES / "jb-log-clean.txt")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_crashed_builtin_inspection_logged_as_logger_exception_passes(self):
+        result = run_log_gate(FIXTURES / "jb-log-builtin-crash.txt")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_load_failure_that_also_prints_logger_exception_still_fails(self):
+        result = run_log_gate(FIXTURES / "jb-log-load-failure-logger-exception.txt")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Roslyn error ProviderInstantiation", result.stdout + result.stderr)
+
     def _assert_mixed_install_view(self, state, dotnet_root, results):
         self.assertIsNotNone(state)
         self.assertEqual(

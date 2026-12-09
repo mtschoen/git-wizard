@@ -1,0 +1,7 @@
+JetBrains Inspect Code 2026.2
+Running inspections
+Analyzer 'JetBrains.ReSharper.Daemon.CSharp.Stages.Analysis.RedundantSpreadElementProblemAnalyzer' threw the following exception: Sequence contains more than one element
+  at System.Linq.Enumerable.SingleOrDefault[TSource](IEnumerable`1 source)
+--- EXCEPTION #2/2 [LoggerException]
+ClassName = JetBrains.Util.LoggerException
+Inspection report was written

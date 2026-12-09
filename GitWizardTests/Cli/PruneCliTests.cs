@@ -7,6 +7,7 @@ using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
 
+[Category("Slow")]
 [TestFixture]
 [NonParallelizable]
 public class PruneCliTests

@@ -9,6 +9,7 @@ namespace GitWizardTests;
 /// Refresh-time merge detection (cheap tiers only, against the remote-first base), stash counts
 /// and the local-only branch count on <see cref="GitWizardRepository"/>.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 public class GitWizardRepositoryMergedByTests
 {

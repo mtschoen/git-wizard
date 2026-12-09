@@ -31,6 +31,7 @@ public class ProgramReportCommandTests
         _sandbox = null;
     }
 
+    [Category("Slow")]
     [TestCase(false, TestName = "Prune_DryRun_ListsTheSquashMergedBranchAndKeepsIt")]
     [TestCase(true, TestName = "Prune_Apply_DeletesTheSquashMergedBranchAndPrintsTheRestoreHint")]
     public async Task Prune_RunsInProcess(bool apply)

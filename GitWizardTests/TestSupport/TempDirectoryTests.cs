@@ -75,6 +75,7 @@ sealed class TempDirectoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     [Platform("Win")]
     public void Dispose_ReportsPathAndExceptionWhenHandleStaysOpen()
@@ -114,6 +115,7 @@ sealed class TempDirectoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void GitFixtures_LeaveNothingBehindAfterDispose()
     {

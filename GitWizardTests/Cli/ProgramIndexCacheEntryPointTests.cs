@@ -139,6 +139,7 @@ public class ProgramIndexCacheEntryPointTests
         }
     }
 
+    [Category("Slow")]
     [Test, NonParallelizable, Platform("Win")]
     public async Task IndexCacheStatusDoesNotClaimAnUnidentifiedLockHolder()
     {

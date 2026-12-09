@@ -7,6 +7,7 @@ namespace GitWizardTests;
 /// <summary>
 /// Each <see cref="MergeDetector"/> tier against real repositories built with the git CLI.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 public class MergeDetectorTests
 {

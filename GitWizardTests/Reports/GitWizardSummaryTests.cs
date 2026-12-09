@@ -49,6 +49,7 @@ public class GitWizardSummaryTests
         Assert.That(attention.Reasons, Contains.Item("merged-branches"));
     }
 
+    [Category("Slow")]
     [Test]
     public void FromReport_BehindRemote_CountsItAndRecordsTheReason()
     {

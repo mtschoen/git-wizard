@@ -35,6 +35,7 @@ public class GitWizardReportDiscoveryProgressTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     [Repeat(50)]
     public async Task GetRepositoryPaths_ParallelProgress_ReachesTotal()

@@ -22,6 +22,7 @@ public class RepositorySizeCalculatorLimitTests
         TestName = "UnknownSize_Issue485_ExactlyAtTheLimit_CompletesFromTheIndex")]
     [TestCase(3, 0, 0, "1 walked (1 more unknown-size files than the 2 read limit (3 file(s)))",
         TestName = "UnknownSize_Issue485_AboveTheLimit_LeavesTheRepositoryToWalk")]
+    [Category("Slow")]
     [NonParallelizable]
     public async Task UnknownSize_LimitBoundary(int unknownFileCount, int expectedCount, long expectedSize,
         string expectedLog)

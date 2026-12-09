@@ -251,6 +251,7 @@ public class PartialDiscoveryCommandTests
         }
     }
 
+    [Category("Slow")]
     [TestCase("--sweep", 3)]
     [TestCase("--scan-only", 1)]
     public async Task DeniedSubtreeWalkWithoutConfirmedRepositoriesOrHealthyRoot_RemainsUnusable(
@@ -376,6 +377,7 @@ public class PartialDiscoveryCommandTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public async Task PruneDryRun_PartialDiscovery_ReportsCandidateWithoutDeletingAndExits5()
     {
@@ -397,6 +399,7 @@ public class PartialDiscoveryCommandTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public async Task PruneApply_ExplicitPathsWithMissingConfiguredSearchPath_DeletesMergedBranchAndExitsZero()
     {

@@ -34,6 +34,7 @@ public class InventoryWalkTests
         _tempDirectory?.Dispose();
     }
 
+    [Category("Slow")]
     [Test]
     public void ExpandAllClonePaths_IncludesRootRepoAndSubmoduleCheckout()
     {
@@ -64,6 +65,7 @@ public class InventoryWalkTests
         Assert.That(expanded, Does.Contain(normalizedWt));
     }
 
+    [Category("Slow")]
     [Test]
     public void ExpandAllClonePaths_DeduplicatesOverlappingPaths()
     {
@@ -212,6 +214,7 @@ public class InventoryWalkTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void ExpandAllClonePaths_UninitializedSubmodule_IsNotACloneYet()
     {

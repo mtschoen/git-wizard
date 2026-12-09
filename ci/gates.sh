@@ -47,6 +47,14 @@ case "${1:?gate required}" in
         rm -f "$results/current-test-directory"
         invocation=$(mktemp -d "$results/test-XXXXXXXX")
         basename "$invocation" > "$results/current-test-directory"
+        # Fast excludes the Slow category (single tests of one second or more in the parallel CI run, docs/testing.md);
+        # pull requests, main pushes, merge-train pushes and local runs use it. The nightly run and manual dispatches
+        # set CI_TEST_SELECTION=full to run everything.
+        case "${CI_TEST_SELECTION:-fast}" in
+            fast) selection=(--filter 'Category!=Slow') ;;
+            full) selection=() ;;
+            *) echo "CI_TEST_SELECTION must be fast or full, not ${CI_TEST_SELECTION}" >&2; exit 2 ;;
+        esac
         # vstest.console kills the testhost 100 ms after ending the session, before the
         # Coverlet collector reads the hits files; a module flushed at process exit is cut
         # short (docs/testing.md, Coverage collection). The wait is an upper bound: a
@@ -54,7 +62,7 @@ case "${1:?gate required}" in
         # MSYS otherwise converts the semicolon in the logger argument to a path list.
         VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000 MSYS2_ARG_CONV_EXCL='*' dotnet test GitWizardTests/GitWizardTests.csproj -c Release --no-build \
             --logger 'trx;LogFileName=TestResults.trx' --results-directory "$invocation" \
-            ${collect[@]+"${collect[@]}"}
+            ${selection[@]+"${selection[@]}"} ${collect[@]+"${collect[@]}"}
         ;;
     # Advisory summary for pull requests, merge-train pushes and local preflight: never fails on a low figure.
     # coverage-gate is the nightly run's gate: it fails below the tracked threshold of this platform

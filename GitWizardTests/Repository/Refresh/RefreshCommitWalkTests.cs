@@ -112,6 +112,7 @@ public class RefreshCommitWalkTests
         Assert.That(repository.AuthorEmails, Has.Count.EqualTo(1));
     }
 
+    [Category("Slow")]
     [Test]
     public void FusedWalk_LongHistoryKeepsNewestTwoHundredAuthorsAndTenCommits()
     {

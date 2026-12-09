@@ -97,6 +97,7 @@ public class MftIndexCacheInspectionTests
         Assert.That(Create().Capture(files.DirectoryPath).Succeeded, Is.False);
     }
 
+    [Category("Slow")]
     [Test]
     public async Task AvailableInvalidAndInUseAreDifferentAndContentIsUnchanged()
     {

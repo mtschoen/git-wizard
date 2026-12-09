@@ -102,6 +102,7 @@ public class GitWizardRepositoryTests
         Assert.That(repo, Is.Not.Null);
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_WithSubmodule_PopulatesSubmodules()
     {
@@ -145,6 +146,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_FlagsUninitializedSubmodule()
     {
@@ -159,6 +161,7 @@ public class GitWizardRepositoryTests
         Assert.That(health.Status, Is.EqualTo(SubmoduleHealthStatus.Uninitialized));
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_FlagsSubmoduleAtWrongRef()
     {
@@ -194,6 +197,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_DetectsStaleUpstreamSubmodule()
     {
@@ -219,6 +223,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_DetectsStaleUpstreamSubmodule_WhenRemoteIsNotOrigin()
     {
@@ -238,6 +243,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_WrongRefSubmoduleAtDefaultBranchTip_HasZeroBehindUpstream()
     {
@@ -256,6 +262,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void IsPublishReady_StaleSubmodule_IsFalse()
     {
@@ -269,6 +276,7 @@ public class GitWizardRepositoryTests
             "A superproject with a stale submodule pointer must not be publish-ready.");
     }
 
+    [Category("Slow")]
     [Test]
     public void IsPublishReady_HealthySubmodule_IsTrue()
     {

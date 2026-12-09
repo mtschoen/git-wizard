@@ -7,6 +7,7 @@ namespace GitWizardTests;
 /// <see cref="BranchInventoryReport"/> tiered merge detection, remote-first base resolution,
 /// stash listing and the <c>--local-only</c> filter.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 public class BranchInventoryLocalOnlyTests
 {

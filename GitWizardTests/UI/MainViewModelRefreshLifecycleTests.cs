@@ -8,6 +8,7 @@ namespace GitWizardTests;
 
 // Refresh tests are split by concern because the combined fixture exceeds 500 lines.
 // Covers RefreshCoordinator.cs (RefreshAsync, HardRefreshAsync) and StatusHeaderViewModel.cs.
+[Category("Slow")]
 [NonParallelizable]
 public class MainViewModelRefreshLifecycleTests
 {

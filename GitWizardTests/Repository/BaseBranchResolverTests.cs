@@ -4,6 +4,7 @@ using LibGit2Sharp;
 
 namespace GitWizardTests;
 
+[Category("Slow")]
 [TestFixture]
 public class BaseBranchResolverTests
 {

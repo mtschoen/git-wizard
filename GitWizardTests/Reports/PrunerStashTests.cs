@@ -8,6 +8,7 @@ namespace GitWizardTests;
 /// <see cref="Pruner"/> stash dropping through archive refs, including injected races, overlapping
 /// prunes, interruptions and failures, against throwaway repositories.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 public class PrunerStashTests
 {

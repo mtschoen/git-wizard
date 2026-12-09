@@ -8,6 +8,7 @@ namespace GitWizardTests;
 /// <see cref="Pruner"/> dry-run and apply behavior and branch deletion safety guards, against
 /// throwaway repositories. Stash dropping through archive refs is in <see cref="PrunerStashTests"/>.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 [NonParallelizable]
 public class PrunerTests

@@ -10,6 +10,7 @@ namespace GitWizardTests;
 /// base tip SHA), cache invalidation on each key component, shallow-repository bypass, branch
 /// deletion pruning, and JSON persistence round-tripping across report refreshes.
 /// </summary>
+[Category("Slow")]
 [TestFixture]
 [NonParallelizable]
 public class GitWizardRepositoryBranchDivergenceCacheTests

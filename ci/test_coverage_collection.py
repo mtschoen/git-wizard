@@ -64,6 +64,52 @@ class CoverageCollectionTests(unittest.TestCase):
                     REQUIRED_TIMEOUT, (directory / "timeout").read_text().strip()
                 )
 
+    def test_test_gate_selects_the_fast_tests_unless_the_run_is_full(self):
+        scratch = ROOT / "artifacts"
+        scratch.mkdir(exist_ok=True)
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
+        fakes = fake_executables.install(
+            directory / "executables",
+            {"dotnet": RECORDING_DOTNET},
+            bash=BASH,
+            ceiling=directory,
+        )
+        cases = (
+            (None, 0, True),
+            ("fast", 0, True),
+            ("full", 0, False),
+            ("everything", 2, False),
+        )
+        for selection, expected_exit, filtered in cases:
+            with self.subTest(selection=selection):
+                environment = dict(
+                    fakes,
+                    RECORD_DIRECTORY=str(directory),
+                    CI_RESULTS_DIRECTORY=str(directory / "results"),
+                )
+                environment.pop("CI_TEST_SELECTION", None)
+                if selection is not None:
+                    environment["CI_TEST_SELECTION"] = selection
+                (directory / "arguments").unlink(missing_ok=True)
+                result = subprocess.run(
+                    [BASH, "ci/gates.sh", "test"],
+                    cwd=ROOT,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(expected_exit, result.returncode, result.stdout + result.stderr)
+                if expected_exit != 0:
+                    self.assertFalse((directory / "arguments").exists())
+                    continue
+                arguments = (directory / "arguments").read_text().splitlines()
+                self.assertEqual(filtered, "--filter" in arguments)
+                if filtered:
+                    self.assertEqual(
+                        "Category!=Slow", arguments[arguments.index("--filter") + 1]
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

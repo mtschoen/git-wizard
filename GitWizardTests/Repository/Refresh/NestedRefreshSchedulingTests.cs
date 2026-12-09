@@ -3,6 +3,7 @@ using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
+[Category("Slow")]
 public class NestedRefreshSchedulingTests
 {
     [Test]

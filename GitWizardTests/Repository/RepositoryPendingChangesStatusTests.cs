@@ -269,6 +269,7 @@ public class RepositoryPendingChangesStatusTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     [NonParallelizable]
     public void Refresh_TwoArgumentCallAtDefaultThreshold_Issue476UsesCliStatus()

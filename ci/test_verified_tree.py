@@ -340,6 +340,13 @@ class VerifiedTreeTests(unittest.TestCase):
                 "CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}"
             ),
         )
+        # Only the nightly run and manual dispatches run the Slow category.
+        self.assertEqual(
+            2,
+            ci.count(
+                "CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}"
+            ),
+        )
         self.assertIn(
             '--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT"', ci
         )

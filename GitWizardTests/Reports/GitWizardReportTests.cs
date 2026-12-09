@@ -260,6 +260,7 @@ public class GitWizardReportTests
     }
 
 
+    [Category("Slow")]
     [Test]
     [Repeat(20)]
     public void Refresh_ConcurrentCallsOnOneReport_DoNotCorruptRepositories()

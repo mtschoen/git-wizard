@@ -221,6 +221,7 @@ public class RefreshPhaseObservationAndCancellationTests
     /// Verifies both the parent and the newly created submodule repository observe the
     /// cancellation and stop.
     /// </summary>
+    [Category("Slow")]
     [Test]
     public void Refresh_CancelledInsideSubmoduleLoop_StopsParentAndChild()
     {

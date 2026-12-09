@@ -148,6 +148,7 @@ public class RepositoryPruneViewModelTests
         return scenario;
     }
 
+    [Category("Slow")]
     [Test]
     public async Task Clean_Confirmed_DeletesEveryListedCandidateIncludingSquashMerges()
     {
@@ -192,6 +193,7 @@ public class RepositoryPruneViewModelTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public async Task Clean_Cancelled_DeletesNothing()
     {
@@ -227,6 +229,7 @@ public class RepositoryPruneViewModelTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Pruner_OnlyShas_SkipsUnconfirmedCandidatesWithoutDeleting()
     {

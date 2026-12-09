@@ -370,6 +370,7 @@ public class TagInventoryReportTests
                 .With.Property(nameof(OperationCanceledException.CancellationToken)).EqualTo(callerToken));
     }
 
+    [Category("Slow")]
     [Test]
     public async Task FetchRemoteTagsAsync_AlreadyCancelled_SignalsCancellationInsteadOfEmptySet()
     {

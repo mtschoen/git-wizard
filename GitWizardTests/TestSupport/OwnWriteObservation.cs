@@ -17,6 +17,7 @@ sealed class OwnWriteObservation : IAsyncDisposable
     readonly FileIndex _index;
     readonly TaskCompletionSource _observed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly CancellationTokenSource _readerStop = new();
+    readonly CancellationToken _readerStopToken;
     readonly long _initialVersion;
     Task _reader = Task.CompletedTask;
 
@@ -24,6 +25,7 @@ sealed class OwnWriteObservation : IAsyncDisposable
     {
         _path = path;
         _index = session.Indices.Single();
+        _readerStopToken = _readerStop.Token;
         _initialVersion = _index.Status.Watch.StateVersion;
         _index.WatchStateChanged += OnWatchStateChanged;
     }
@@ -86,10 +88,14 @@ sealed class OwnWriteObservation : IAsyncDisposable
         try
         {
             // Query inside the notification, before this pump can apply later live batches.
-            if (!_observed.Task.IsCompleted && _index.Find(_path) is not null)
+            if (!_observed.Task.IsCompleted && _index.Find(_path, _readerStopToken) is not null)
             {
                 _observed.TrySetResult();
             }
+        }
+        catch (OperationCanceledException) when (_readerStopToken.IsCancellationRequested)
+        {
+            _observed.TrySetCanceled(_readerStopToken);
         }
         catch (Exception exception)
         {

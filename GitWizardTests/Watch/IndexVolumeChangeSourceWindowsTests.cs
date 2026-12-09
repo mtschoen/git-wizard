@@ -128,7 +128,7 @@ public class IndexVolumeChangeSourceWindowsTests
 
         await using var observation = new OwnWriteObservation(session(), temporaryPath);
         // The output reader has not started, but the underlying watch is already caught up.
-        await File.WriteAllTextAsync(temporaryPath, "gap replay test");
+        await File.WriteAllTextAsync(temporaryPath, "gap replay test", TestContext.CurrentContext.CancellationToken);
 
         // The window starts after the write and includes draining any earlier queued changes.
         using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -155,7 +155,7 @@ public class IndexVolumeChangeSourceWindowsTests
         // Reading starts before the write so the volume's backlog drains ahead of it; replay covers
         // pump startup races, and starting observation is not a catch-up fence.
         observation.StartReading(source);
-        await File.WriteAllTextAsync(temporaryPath, "watch test");
+        await File.WriteAllTextAsync(temporaryPath, "watch test", TestContext.CurrentContext.CancellationToken);
 
         using var window = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await observation.WaitForPathAsync(window.Token);

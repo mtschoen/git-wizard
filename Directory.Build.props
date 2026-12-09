@@ -25,6 +25,14 @@
     <NuGetLockFilePath Condition="'$(OS)' == 'Windows_NT'">$(MSBuildProjectDirectory)\obj\packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
+  <!-- MFTLibTestExtensions is built by -p:Platform=x64 and is AMD64, so the project that references it targets x64
+       explicitly. A plain `dotnet format` workspace open passes no Platform and would otherwise evaluate it as MSIL,
+       which triggers MSBuild warning MSB3270 that the fail-closed aislop format engine misclassifies as a project-load
+       failure (aislop issue 272). -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(MSBuildProjectName)' == 'GitWizardTests'">
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Roslynator rules are disabled by default. .editorconfig enables a curated,
          explicitly pinned subset (RCS1001, RCS1003, RCS1161, RCS1168, RCS1238, RCS1249) so package upgrades

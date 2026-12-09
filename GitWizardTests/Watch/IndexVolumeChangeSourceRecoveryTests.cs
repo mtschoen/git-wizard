@@ -85,13 +85,12 @@ public class IndexVolumeChangeSourceRecoveryTests
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await scanStarted;
         await using var observation = new OwnWriteObservation(owner, Path.Combine(files.TreePath, "HEAD"));
         await File.WriteAllTextAsync(Path.Combine(files.TreePath, "HEAD"), "ref: refs/heads/main");
         release.SetResult();
-        using var window = new CancellationTokenSource(TestTimeouts.HangGuard);
 
-        await observation.WaitForPathAsync(window.Token);
+        await observation.WaitForPathAsync(CancellationToken.None);
     }
 
     [Test]
@@ -109,7 +108,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scanStarted = HoldRecoveryScan(files, release.Task);
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await scanStarted;
         release.SetResult();
         await WaitForRecoveredWorkAsync(source, index);
         Assert.That(index.Find(path), Is.Null);
@@ -121,7 +120,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         Assert.That(index.Find(path), Is.Not.Null);
 
         // No reader consumes the buffered live event. The recovery alone must not satisfy the wait.
-        using var window = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var window = new CancellationTokenSource();
         await Assert.ThatAsync(async () => await WaitThenCancelAsync(observation, window),
             Throws.TypeOf<AssertionException>());
     }

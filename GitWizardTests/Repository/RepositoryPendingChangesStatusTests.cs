@@ -301,7 +301,7 @@ public class RepositoryPendingChangesStatusTests
                 Assert.That(File.Exists(tracePath), Is.True, "The default call must start git status.");
             }
 
-            Assert.That(File.ReadAllText(tracePath), Does.Contain("--porcelain=v2"));
+            Assert.That(GitTraceFile.ReadAllText(tracePath), Does.Contain("--porcelain=v2"));
         }
         finally
         {
@@ -342,7 +342,7 @@ public class RepositoryPendingChangesStatusTests
                 Assert.That(File.Exists(tracePath), Is.True, "Cached slow status routing must start git status.");
             }
 
-            Assert.That(await File.ReadAllTextAsync(tracePath), Does.Contain("--porcelain=v2"));
+            Assert.That(await GitTraceFile.ReadAllTextAsync(tracePath), Does.Contain("--porcelain=v2"));
         }
         finally
         {

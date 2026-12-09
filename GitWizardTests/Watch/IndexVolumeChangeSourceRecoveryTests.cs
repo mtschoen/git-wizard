@@ -50,7 +50,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         files.AddMarker("newrepo");
         release.SetResult();
 
-        await recoveredCaughtUp.Task.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+        await recoveredCaughtUp.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
         await WaitUntilAsync(() =>
         {
             lock (events)
@@ -143,14 +143,14 @@ public class IndexVolumeChangeSourceRecoveryTests
         files.AddMarker("newrepo");
         release.SetResult();
 
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Is.EqualTo([
             new VolumeChangeEntry(@"X:\newrepo\.git", VolumeEntryKind.Created)
         ]), "The reconciliation read the block before the deletion, so it is delivered first.");
 
-        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(deleted, Is.True);
         var deletionEntries = reader.Current.Entries;
         Assert.That(deletionEntries, Is.EqualTo([

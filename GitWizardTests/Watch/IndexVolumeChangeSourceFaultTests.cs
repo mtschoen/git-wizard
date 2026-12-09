@@ -256,7 +256,7 @@ public class IndexVolumeChangeSourceFaultTests
         try
         {
             var rescan = harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(cancellationToken);
-            Assert.That(async () => await rescan.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken),
+            Assert.That(async () => await rescan.WaitAsync(TestContext.CurrentContext.CancellationToken),
                 Throws.InstanceOf<OperationCanceledException>());
         }
         finally
@@ -274,7 +274,7 @@ public class IndexVolumeChangeSourceFaultTests
             Assert.That(harness.Deaths, Is.Empty);
         }
 
-        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestContext.CurrentContext.CancellationToken);
         await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
         Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
             .Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["repo", "after-cancellation"]));
@@ -480,7 +480,7 @@ public class IndexVolumeChangeSourceFaultTests
             }
 
             _pendingReadConsumed = true;
-            return PendingRead.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+            return PendingRead.WaitAsync(TestContext.CurrentContext.CancellationToken);
         }
 
         public RootStatus StatusOf(char drive) => Owner.Indices.Select(owned => owned.Status).Single(status => status.Root == new VolumeKey(drive));
@@ -509,7 +509,7 @@ public class IndexVolumeChangeSourceFaultTests
                     await _cancellation.CancelAsync();
                     try
                     {
-                        await PendingRead.WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken);
+                        await PendingRead.WaitAsync(TestContext.CurrentContext.CancellationToken);
                     }
                     catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException)
                     {

@@ -229,7 +229,7 @@ public class IndexVolumeChangeSourceFaultTests
         }
         finally
         {
-            await harness.DisposeAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+            await harness.DisposeAsync().AsTask();
         }
 
         using (Assert.EnterMultipleScope())
@@ -296,8 +296,7 @@ public class IndexVolumeChangeSourceFaultTests
         var failures = new ConcurrentQueue<(string Drive, string Message)>();
         source.DriveFailed += (drive, message) => failures.Enqueue((drive, message));
 
-        var result = await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None)
-            .WaitAsync(TestTimeouts.HangGuard);
+        var result = await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {
@@ -332,12 +331,12 @@ public class IndexVolumeChangeSourceFaultTests
         source.DriveFailed += (drive, _) => failures.Add(drive);
 
         var arming = source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         scripted.WatchFor('X').FailVolume(new IOException("X failed during catch-up"));
-        await scripted.WaitForStartAsync('X', 2, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 2, CancellationToken.None);
         await scripted.WatchFor('X').PublishCaughtUpAsync();
 
-        var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+        var result = await arming;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Errors, Is.Empty);
@@ -352,7 +351,7 @@ public class IndexVolumeChangeSourceFaultTests
 
     internal sealed class FaultHarness : IAsyncDisposable
     {
-        readonly CancellationTokenSource _cancellation = new(TestTimeouts.HangGuard);
+        readonly CancellationTokenSource _cancellation = new();
         readonly List<VolumeReadinessSnapshot> _snapshots = [];
         IAsyncEnumerator<VolumeChangeBatch>? _reader;
 

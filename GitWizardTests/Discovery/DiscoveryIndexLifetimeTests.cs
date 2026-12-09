@@ -108,11 +108,11 @@ public class DiscoveryIndexLifetimeTests
         RepositoryDiscoveryResult? result = null;
         try
         {
-            await sizeStarted.Task.WaitAsync(TestTimeouts.HangGuard);
-            result = await discoveryTask.WaitAsync(TestTimeouts.HangGuard);
+            await sizeStarted.Task;
+            result = await discoveryTask;
             var disposalTask = result.DisposeAsync().AsTask();
-            await sizeFinished.Task.WaitAsync(TestTimeouts.HangGuard);
-            await disposalTask.WaitAsync(TestTimeouts.HangGuard);
+            await sizeFinished.Task;
+            await disposalTask;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(disposalsAtSizeCompletion, Is.Zero);
@@ -122,7 +122,7 @@ public class DiscoveryIndexLifetimeTests
         finally
         {
             releaseSize.TrySetResult();
-            result ??= await discoveryTask.WaitAsync(TestTimeouts.HangGuard);
+            result ??= await discoveryTask;
             await result.DisposeAsync();
         }
     }

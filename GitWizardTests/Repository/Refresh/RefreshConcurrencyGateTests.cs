@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using GitWizard;
-using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
@@ -91,7 +90,7 @@ public class RefreshConcurrencyGateTests
         repository.PhaseObserverForTesting = coordinator.OnPhase;
 
         var first = Task.Run(coordinator.RunRefresh);
-        Assert.That(coordinator.WaitForFirst(), Is.True);
+        coordinator.WaitForFirst();
         var second = Task.Run(coordinator.RunRefresh);
         coordinator.ReleaseFirst();
         var outcomes = await Task.WhenAll(first, second);
@@ -117,11 +116,11 @@ public class RefreshConcurrencyGateTests
             }
 
             _firstStarted.Set();
-            _releaseFirst.Wait(TestTimeouts.ShortHangGuard);
+            _releaseFirst.Wait();
             throw new InvalidOperationException("transient failure");
         }
 
-        public bool WaitForFirst() => _firstStarted.Wait(TestTimeouts.ShortHangGuard);
+        public void WaitForFirst() => _firstStarted.Wait();
 
         public void ReleaseFirst() => _releaseFirst.Set();
 
@@ -157,7 +156,7 @@ public class RefreshConcurrencyGateTests
                 // Hold the first call inside its refresh until the second has been started, so an
                 // unguarded Refresh would overlap the two. The second signals before it calls
                 // Refresh, so a correct gate cannot deadlock here.
-                _ = _secondStarted.Wait(TestTimeouts.ShortHangGuard);
+                _secondStarted.Wait();
                 Thread.Yield();
             }
         }

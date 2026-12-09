@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <!-- The single real-time bound owned by the test host (issue 841). NUnit's [Timeout] and the
+       runsettings DefaultTimeout cannot abort a test on .NET 5+, so the bound is the VSTest blame
+       hang collector: after 10 minutes without any test event it writes a testhost dump, names
+       the running tests and ends the run. Waits in test code are untimed; the timed hang-guard
+       symbols are banned in BannedSymbols.txt. -->
+  <LoggerRunSettings>
+    <Loggers>
+      <Logger friendlyName="blame" enabled="True" />
+    </Loggers>
+  </LoggerRunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="blame" enabled="True">
+        <Configuration>
+          <CollectDumpOnTestSessionHang TestTimeout="10m" HangDumpType="Full" />
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

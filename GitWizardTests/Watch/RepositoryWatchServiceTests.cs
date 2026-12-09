@@ -30,7 +30,7 @@ public class RepositoryWatchServiceTests
             startupBatches: startupBatches);
         var service = new RepositoryWatchService(startup, debounce: TimeSpan.Zero);
         var events = new List<RepositoryChangeEvent>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         await foreach (var changeEvent in service.RunAsync(cancellation.Token))
         {
             events.Add(changeEvent);
@@ -158,7 +158,7 @@ public class RepositoryWatchServiceTests
             trackedRoots: [@"C:\repo\a"],
             searchRoots: [@"C:\repo"],
             debounce: TimeSpan.FromMilliseconds(20));
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource();
         await using var enumerator = svc.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
 
         var hasEvent = await enumerator.MoveNextAsync();

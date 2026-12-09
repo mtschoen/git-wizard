@@ -27,7 +27,7 @@ public class IndexVolumeChangeSourceCompletionTests
         var arming = scenario.StartArming(["X"]);
         try
         {
-            await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+            await scenario.SecondFaultInjected;
             var productionsBefore = scenario.ProductionsAtSecondFault;
             await WaitUntilAsync(() => scenario.Productions > productionsBefore);
 
@@ -46,7 +46,7 @@ public class IndexVolumeChangeSourceCompletionTests
             scenario.ReleaseHeldRescan();
             Assert.That(armWasCompleteAtRelease, Is.False,
                 $"The arm was already complete when sampled before release.{Environment.NewLine}{scenario.FormatStartupDiagnostics()}");
-            var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+            var result = await arming;
             scenario.RecordArmStatus("completed-assertion", arming);
             var completedDiagnostics = scenario.FormatStartupDiagnostics();
             using (Assert.EnterMultipleScope())
@@ -71,7 +71,7 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+        await scenario.SecondFaultInjected;
         var productionsBefore = scenario.ProductionsAtSecondFault;
         await WaitUntilAsync(() => scenario.Productions > productionsBefore);
 
@@ -99,11 +99,11 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+        await scenario.SecondFaultInjected;
         await WaitUntilAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.Excluded);
         // Neither signal above means the in-flight reconciliation has returned: settle the queued
         // catch-up work so a stale CaughtUp publication cannot land after the negative assertions.
-        await scenario.Source.WaitForCatchUpWorkForTestAsync().WaitAsync(TestTimeouts.HangGuard);
+        await scenario.Source.WaitForCatchUpWorkForTestAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -122,7 +122,7 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+        await scenario.SecondFaultInjected;
         await WaitUntilAsync(() => scenario.ReadinessOf('X') == expected);
         Assert.That(scenario.StateOf('X'), Is.Not.EqualTo(WatchState.CaughtUp));
     }
@@ -241,7 +241,7 @@ public class IndexVolumeChangeSourceCompletionTests
         };
         await using var sourceLifetime = source;
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));

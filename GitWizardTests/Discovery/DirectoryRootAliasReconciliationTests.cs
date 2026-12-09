@@ -69,7 +69,7 @@ public class DirectoryRootAliasReconciliationTests
         var failedRoot = Directory.CreateDirectory(Path.Combine(files.DirectoryPath, "Y")).FullName;
         var stale = Path.Combine(files.TreePath, "gone");
         var failedRootEntry = Path.Combine(failedRoot, "kept");
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var cancellationToken = cancellation.Token;
         var failedRootExcluded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scripted = new ScriptedWatchSource

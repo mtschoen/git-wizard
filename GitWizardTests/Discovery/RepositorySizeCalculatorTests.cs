@@ -458,15 +458,15 @@ public class RepositorySizeCalculatorTests
         GitWizardReport report;
         try
         {
-            await sizeStarted.Task.WaitAsync(TestTimeouts.HangGuard);
-            await repositoryCreated.Task.WaitAsync(TestTimeouts.HangGuard);
+            await sizeStarted.Task;
+            await repositoryCreated.Task;
             Assert.That(reportTask.IsCompleted, Is.False);
             WriteFile(Path.Combine("repo", "written-after-discovery.bin"), 5000);
         }
         finally
         {
             releaseSize.TrySetResult();
-            report = await reportTask.WaitAsync(TestTimeouts.HangGuard);
+            report = await reportTask;
         }
 
         await using (report)

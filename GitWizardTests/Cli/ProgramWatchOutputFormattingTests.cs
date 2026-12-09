@@ -47,7 +47,7 @@ public class ProgramWatchOutputFormattingTests
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         var lines = new List<string>();
         var sink = new Lock();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var loop = Program.RunWatchLoopAsync(service, line =>
         {
             lock (sink)
@@ -56,7 +56,7 @@ public class ProgramWatchOutputFormattingTests
             }
         }, _ => { }, cancellation.Token,
             verbose: true, clock: new FrozenCacheClock());
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
+        await source.Started.WaitAsync(TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.SetVolume(VolumeWatchStatus.CatchingUp("Y", VolumeBlockOrigin.Cold));
         source.SetVolume(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
@@ -116,7 +116,7 @@ public class ProgramWatchOutputFormattingTests
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var lines = new List<string>();
         var sink = new Lock();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var loop = Program.RunWatchLoopAsync(service, line =>
         {
             lock (sink)
@@ -154,7 +154,7 @@ public class ProgramWatchOutputFormattingTests
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var lines = new List<string>();
         var sink = new Lock();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var loop = Program.RunWatchLoopAsync(service, line =>
         {
             lock (sink)
@@ -162,7 +162,7 @@ public class ProgramWatchOutputFormattingTests
                 lines.Add(line);
             }
         }, _ => { }, cancellation.Token);
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
+        await source.Started.WaitAsync(TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.KillThenSettle("broker died", VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
         Assert.That(await loop, Is.True);

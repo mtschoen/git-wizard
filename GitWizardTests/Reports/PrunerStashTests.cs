@@ -201,10 +201,7 @@ public class PrunerStashTests
             BeforeDelete = _ =>
             {
                 otherPruneAtDrop.SetResult();
-                if (!firstPruneFinished.Task.Wait(TestTimeouts.HangGuard))
-                {
-                    throw new TimeoutException("The first prune did not finish.");
-                }
+                firstPruneFinished.Task.Wait();
             },
             AfterStashDrop = _ => throw new InvalidOperationException("Interrupted after the stash drop")
         };
@@ -213,10 +210,7 @@ public class PrunerStashTests
             BeforeDelete = _ =>
             {
                 otherPrune = Task.Run(() => Pruner.Run([scenarioPath], otherOptions, TextWriter.Null));
-                if (!otherPruneAtDrop.Task.Wait(TestTimeouts.HangGuard))
-                {
-                    throw new TimeoutException("The other prune did not reach its drop.");
-                }
+                otherPruneAtDrop.Task.Wait();
             }
         };
 
@@ -226,7 +220,7 @@ public class PrunerStashTests
         PushStash(scenario.Path, "pushed after the first prune", "late push");
         firstPruneFinished.SetResult();
         Assert.That(otherPrune, Is.Not.Null);
-        var otherReport = await otherPrune!.WaitAsync(TestTimeouts.HangGuard);
+        var otherReport = await otherPrune!;
         scenario.Git("gc", "-q", "--prune=now");
 
         using (Assert.EnterMultipleScope())

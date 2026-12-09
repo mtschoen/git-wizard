@@ -150,7 +150,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
             // The scan fails only once the client has seen its process end, so the failure the
             // client observes is the crash, never an ordinary scan error.
             _handle!.Crash();
-            Shutdown.Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+            Shutdown.Wait();
             throw new IOException("The broker host crashed during the scan.");
         }
         if (_scanError != null && (FailedDrive == null || FailedDrive == scan.Volume.ToString()))
@@ -163,7 +163,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
             scan.ReportParsed(sample.RecordsParsed, sample.TotalRecords);
         }
 
-        AfterParseProgressAsync?.Invoke(scan.CancellationToken).Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+        AfterParseProgressAsync?.Invoke(scan.CancellationToken).Wait();
         return YieldRecords(scan.CancellationToken);
     }
 
@@ -173,7 +173,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
         yield return [Directory(5, ".", 5)];
         if (MidScanAsync is { } midScan)
         {
-            midScan(cancellationToken).Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+            midScan(cancellationToken).Wait(cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();

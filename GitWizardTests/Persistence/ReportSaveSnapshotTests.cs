@@ -147,7 +147,7 @@ public class ReportSaveSnapshotTests
         public async Task<bool> RunConcurrentRefreshAndSaveAsync()
         {
             var refreshTask = Task.Run(RefreshRepository);
-            Assert.That(_midRefresh.Wait(TestTimeouts.ShortHangGuard), Is.True);
+            _midRefresh.Wait();
 
             var saveThread = new Thread(RunSave) { IsBackground = true };
             saveThread.Start();
@@ -161,7 +161,7 @@ public class ReportSaveSnapshotTests
             var existedWhileRefreshPaused = File.Exists(_savePath);
             _releaseRefresh.Set();
             await refreshTask;
-            Assert.That(saveThread.Join(TestTimeouts.ShortHangGuard), Is.True);
+            saveThread.Join();
             if (_saveException is not null)
             {
                 throw new AssertionException("Save threw unexpectedly.", _saveException);
@@ -180,7 +180,7 @@ public class ReportSaveSnapshotTests
             if (phaseIndex == 4)
             {
                 _midRefresh.Set();
-                Assert.That(_releaseRefresh.Wait(TestTimeouts.ShortHangGuard), Is.True);
+                _releaseRefresh.Wait();
             }
         }
 

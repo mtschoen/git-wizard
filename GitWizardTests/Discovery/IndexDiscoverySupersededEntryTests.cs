@@ -22,7 +22,7 @@ public class IndexDiscoverySupersededEntryTests
         var scripted = new ScriptedWatchSource();
         await using var index = await files.OpenMftIndexAsync(scripted, 'X');
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         var marker = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false).Single();
         var directory = marker.Parent!.Value;
         Assert.That(directory.Name, Is.EqualTo("repository"));

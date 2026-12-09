@@ -32,7 +32,7 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.ArmStarted;
 
         // Arming runs inside the startup prepare, before the service subscribes scan progress,
         // so the starting state shows without progress.
@@ -82,7 +82,7 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.ArmStarted;
         armGate.SetResult();
         await startTask;
 
@@ -117,7 +117,7 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.ArmStarted;
         await WaitUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
 
         using (Assert.EnterMultipleScope())

@@ -21,10 +21,7 @@ public class CliDiscoveryRoutingTests
         }
 
         ownEntered.Set();
-        if (!peerEntered.Wait(TestTimeouts.HangGuard))
-        {
-            throw new TimeoutException("Timed out waiting for peer drive enumeration.");
-        }
+        peerEntered.Wait();
 
         return initialSnapshot;
     }
@@ -176,17 +173,17 @@ public class CliDiscoveryRoutingTests
             var secondThread = StartMappingWorker(
                 secondDirectory.Path, initialSnapshot, secondEntered, firstEntered, out getSecondResult);
 
-            var firstJoined = firstThread.Join(TestTimeouts.HangGuard);
-            secondEntered.Set();
-            var secondJoined = secondThread.Join(TestTimeouts.HangGuard);
-            firstEntered.Set();
+            // Each worker signals its own entered event before waiting on its peer's, so the
+            // untimed joins complete once both workers reach enumeration; the test host's blame
+            // hang collector bounds a broken choreography (issue 841).
+            firstThread.Join();
+            secondThread.Join();
 
             var (firstMapped, firstFailure) = getFirstResult();
             var (secondMapped, secondFailure) = getSecondResult();
             firstDrive = firstMapped;
             secondDrive = secondMapped;
 
-            Assert.That(firstJoined && secondJoined, Is.True, "Concurrent mapping workers timed out.");
             var failures = new[] { firstFailure, secondFailure }.OfType<Exception>().ToArray();
             if (failures.Length == 1)
             {

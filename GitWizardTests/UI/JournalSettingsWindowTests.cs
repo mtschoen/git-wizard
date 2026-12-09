@@ -59,7 +59,7 @@ public class JournalSettingsWindowTests
         SettingsWindow? window = null;
         try
         {
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -98,7 +98,7 @@ public class JournalSettingsWindowTests
         SettingsWindow? window = null;
         try
         {
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -124,7 +124,7 @@ public class JournalSettingsWindowTests
             };
 
             buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await completed.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await completed.Task;
 
             using (Assert.EnterMultipleScope())
             {
@@ -159,7 +159,7 @@ public class JournalSettingsWindowTests
         SettingsWindow? window = null;
         try
         {
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -195,7 +195,7 @@ public class JournalSettingsWindowTests
             };
 
             enlargeButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await clampedCompleted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await clampedCompleted.Task;
             Dispatcher.UIThread.RunJobs();
 
             using (Assert.EnterMultipleScope())
@@ -209,7 +209,7 @@ public class JournalSettingsWindowTests
             }
 
             overrideButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await overrideCompleted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await overrideCompleted.Task;
 
             using (Assert.EnterMultipleScope())
             {
@@ -251,7 +251,7 @@ public class JournalSettingsWindowTests
         SettingsWindow? window = null;
         try
         {
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -272,7 +272,7 @@ public class JournalSettingsWindowTests
             };
 
             enlargeButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await unchangedCompleted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await unchangedCompleted.Task;
             Dispatcher.UIThread.RunJobs();
 
             using (Assert.EnterMultipleScope())

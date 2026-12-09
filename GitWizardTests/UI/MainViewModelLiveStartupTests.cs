@@ -46,8 +46,8 @@ public class MainViewModelLiveStartupTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
+            await source.Started;
             dispatcher.Drain();
             controller = WatchSubscriptionProbe.Controller(viewModel);
             Assert.That(WatchSubscriptionProbe.ScanErrorsSubscribers(controller), Is.EqualTo(1));
@@ -448,7 +448,7 @@ public class MainViewModelLiveStartupTests
         try
         {
             startTask = viewModel.LiveWatch.ToggleLiveAsync();
-            await prepareEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await prepareEntered.Task;
             var uiThreadId = dispatcher.UiThreadId;
             WatchSubscriptionProbe.Controller(viewModel).InventoryReady += _ =>
             {
@@ -458,12 +458,12 @@ public class MainViewModelLiveStartupTests
 
             var (parked, gate) = ParkUiThread(dispatcher);
             releaseUi = gate;
-            await parked.WaitAsync(TestTimeouts.ShortHangGuard);
+            await parked;
 
             dispatcher.Post(() => viewModel.RepositoryList.AddRepository(Repo("E:/outside/queued"), streaming: true));
             releasePrepare.TrySetResult();
 
-            await inventoryHandled.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await inventoryHandled.Task;
             releaseUi.Set();
 
             string[] visiblePaths = [];
@@ -520,14 +520,14 @@ public class MainViewModelLiveStartupTests
         Task? startTask = null;
         try
         {
-            await parked.WaitAsync(TestTimeouts.ShortHangGuard);
+            await parked;
             dispatcher.Post(() => viewModel.RepositoryList.AddRepository(Repo("C:/repos/queued"), streaming: false));
 
             var workerEntered = Task.Run(() => { startTask = viewModel.LiveWatch.ToggleLiveAsync(); });
-            await workerEntered.WaitAsync(TestTimeouts.ShortHangGuard);
+            await workerEntered;
 
             releaseUi.Set();
-            var retainedRoots = await capturedRetainedRoots.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            var retainedRoots = await capturedRetainedRoots.Task;
             Assert.That(retainedRoots, Is.EqualTo(["C:/repos/queued"]));
         }
         finally

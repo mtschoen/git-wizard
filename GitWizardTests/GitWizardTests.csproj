@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The test host owns the single real-time bound on a test (issue 841): both runsettings
+         files enable the VSTest blame hang collector, this one for plain runs and
+         coverlet.runsettings for coverage-collecting runs. -->
+    <RunSettingsFilePath>$(MSBuildProjectDirectory)\GitWizardTests.runsettings</RunSettingsFilePath>
     <RunSettingsFilePath Condition="'$(CI_COLLECT_COVERAGE)' != 'false'">$(MSBuildProjectDirectory)\coverlet.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 

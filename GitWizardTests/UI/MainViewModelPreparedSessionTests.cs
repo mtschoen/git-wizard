@@ -176,7 +176,7 @@ public class MainViewModelPreparedSessionTests
         try
         {
             var starting = viewModel.LiveWatch.ToggleLiveAsync();
-            await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+            await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
             await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
             using (Assert.EnterMultipleScope())
             {
@@ -186,12 +186,12 @@ public class MainViewModelPreparedSessionTests
             if (respawn)
             {
                 scripted.WatchFor('X').LoseChannel(new IOException("source died"));
-                await starting.WaitAsync(TestTimeouts.HangGuard);
+                await starting;
             }
             else
             {
                 await viewModel.LiveWatch.ToggleLiveAsync();
-                await starting.WaitAsync(TestTimeouts.HangGuard);
+                await starting;
                 Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
                 await viewModel.LiveWatch.ToggleLiveAsync();
             }

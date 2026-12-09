@@ -153,17 +153,38 @@ The sanctioned replacement depends on what the test needs time for:
 | Sleeping until something happens, or polling a condition | Await the event itself, or a `TaskCompletionSource` that the code under test or a test double completes. A double that parks until its operation is cancelled awaits `CancellationWaits.UntilCancelledAsync(token)`. |
 | A timestamp the code under test only records (observation times, commit signatures, file ages) | `FixedTime.Utc` or `FixedTime.Offset`. |
 | Asserting that something has not happened yet | Order the check against a gate the test controls; never against a delay. |
-| Bounding a wait so a broken test cannot hang | Keep the existing `TestTimeouts` guard until the test-host bound described in issue 841 lands; then the guards are deleted and their symbols banned. |
+| Bounding a wait so a broken test cannot hang | Nothing in test code: the test host owns the bound (below). Await without a timeout; a hang ends the run with a dump naming the test. |
+
+The test host owns the single real-time bound on a test (issue 841, stage 3).
+`GitWizardTests/GitWizardTests.runsettings`, named by the test project's `RunSettingsFilePath`,
+enables the VSTest blame hang collector with a 10-minute timeout, and `coverlet.runsettings`
+carries the same collector so coverage-collecting runs keep the bound. After 10 minutes without
+any test event, the collector writes a testhost dump, names the running tests and ends the run.
+Locally the dump (`*_hang.dmp`) and the `Sequence_*.xml` naming the running tests land in the
+run's results directory (`TestResults/<guid>/` beside the test project, or the `--results-directory`
+you passed). CI archives only the TRX results, not the Blame attachments, so a failed CI job has no
+downloadable dump; full process dumps are not uploaded by default.
+NUnit's `[Timeout]` and the runsettings `DefaultTimeout` cannot abort a test on .NET 5+, and
+`[CancelAfter]` is per test in code, so waits in test code are untimed and the per-site
+hang-guard symbols are banned.
 
 Banned today: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
-`TimeProvider.System`), timers, `Task.Delay(TimeSpan)` and `Thread.Sleep`, plus the symbols no
-test uses (see the file). Not yet banned, because tests still use them: timed
-`WaitAsync`/`CancellationTokenSource`/`Task.Wait`/slim waits (hang guards awaiting the host
-bound), `Stopwatch` and the other `Task.Delay` overloads (`AsyncCondition` polling, the scripted
-volume sources' pacing), `SpinWait.SpinUntil` polls, `Process.WaitForExit(timeout)`, the two
-`WaitOne(0)` non-blocking state reads and `[CancelAfter]`. Cleanup in `TempDirectoryCleanup`
-retries without waiting and reports trees it cannot delete. Assembly teardown tries again
-and reports any remaining failure.
+`TimeProvider.System`), timers, `Task.Delay(TimeSpan)`, `Thread.Sleep`, the timed
+`WaitAsync`/`Task.Wait`/`Thread.Join` hang guards and the framework timeout attributes
+(`[Timeout]`, `[MaxTime]`, `[CancelAfter]`), plus the symbols no test uses (see the file).
+Not yet banned, because tests still use them: `Stopwatch` and the `Task.Delay(int)` poll inside
+`AsyncCondition` and the scripted volume sources' pacing delays, `SpinWait.SpinUntil` polls,
+`Process.WaitForExit(timeout)` and the `TestTimeouts`-bounded mutex wait in
+`CliDiscoveryFixture`, the two `WaitOne(0)` non-blocking state reads, the
+`Barrier.SignalAndWait` handoffs in `DiagnosticVolumeChangeSource`, the race-widening
+`delayEvt.Wait(5|10)` sleeps and the `RefreshOverlapProbe` overlap-detection window
+(`ManualResetEventSlim.Wait(TimeSpan)`: the first refresh holds phase 0 for the window so a
+buggy nested refresh can overlap and signal; a correct gate never signals) in the Refresh
+tests, the live-broker and real-process `CancellationTokenSource(TimeSpan)` bounds
+(`IndexVolumeChangeSourceWindowsTests`, `CliProcess`) and the 300 ms `CancelAfter` overlap
+window in `FanotifyVolumeChangeSourceHandleCacheTests`.
+Cleanup in `TempDirectoryCleanup` retries without waiting and reports trees it cannot delete.
+Assembly teardown tries again and reports any remaining failure.
 
 After a Linux Release build, `bash ci/gates.sh contracts` compiles one scratch source in
 the real test project and requires an RS0030 error at each banned call. The probe needs
@@ -239,7 +260,7 @@ the main doubles and fixtures are inventoried below.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
-- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s).
+- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time sites (`AsyncCondition` polling, `SpinWait.SpinUntil` polls, the `CliDiscoveryFixture` process and mutex waits, the `DiagnosticVolumeChangeSource` barrier handoffs, the `RefreshOverlapProbe` overlap-detection window) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
 - `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
 - `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
 - `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
@@ -256,7 +277,7 @@ grep -rn 'Path.GetTempPath()' GitWizardTests
 # Update handlers must be consolidated in TestSupport
 grep -rnE 'class .*: IUpdateHandler' GitWizardTests
 
-# Hang guards must use TestTimeouts properties, not local static fields
+# No local static hang-guard fields: per-site hang guards are deleted, the test host owns the bound
 grep -rn 'static readonly TimeSpan HangGuard' GitWizardTests
 
 # Find inline 5s/10s/30s literals for hang-guard review; exclude canonical definitions

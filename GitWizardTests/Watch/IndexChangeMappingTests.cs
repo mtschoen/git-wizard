@@ -229,7 +229,7 @@ public class IndexChangeMappingTests
             }
         };
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         var targetName = isDirectory ? "current" : ".git";
         var targetEntry = index.Search(new SearchQuery(targetName, NameMatchMode.Exact)).Single();

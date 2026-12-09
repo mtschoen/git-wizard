@@ -65,7 +65,7 @@ public class FanotifyWatchRoutingContractTests
 
     static async Task<RepositoryChangeEvent> FirstEventAsync(RepositoryWatchService service)
     {
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var enumerator = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         Assert.That(await enumerator.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken), Is.True);
         return enumerator.Current;
@@ -89,7 +89,7 @@ public class FanotifyWatchRoutingContractTests
 
         var config = new GitWizardConfiguration { SearchPaths = { searchRoot } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         return await coordinator.PrepareWatchAsync(request, null, cancellation.Token);
     }
 }

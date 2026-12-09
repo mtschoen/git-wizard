@@ -35,8 +35,7 @@ public class WatchPreparedOwnerTests
         await fixture.StartAsync();
 
         await using var startup = await CreateCoordinator(isLinux: true)
-            .PrepareWatchAsync(CreateRequest(), fixture.Owner, CancellationToken.None)
-            .WaitAsync(TestTimeouts.HangGuard);
+            .PrepareWatchAsync(CreateRequest(), fixture.Owner, CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {

@@ -97,7 +97,7 @@ new Dictionary<string, string>());
             Assert.That(session.Indices.Single().Status.Block?.Origin, Is.EqualTo(expectedInitialOrigin));
         }
         var productionsBeforeWatch = _productions;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
 
         await using var startup = await CreateCoordinator()
             .PrepareWatchAsync(CreateWatchRequest(), session, cancellation.Token);
@@ -126,7 +126,7 @@ new Dictionary<string, string>());
             Assert.That(openingLoss?.DetectedDuring, Is.EqualTo(JournalCheckpointLossDetection.RootOpening));
             Assert.That(openingLoss?.SizeThatWouldHaveRetained, Is.Not.Null);
         }
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
 
         await using var startup = await CreateCoordinator()
             .PrepareWatchAsync(CreateWatchRequest(), session, cancellation.Token);

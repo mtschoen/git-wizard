@@ -45,10 +45,10 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
             dispatcher.TakeNext()();
             Assert.That(viewModel.LiveWatch.LiveScanProgressText, Is.EqualTo("Requesting elevation..."));
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             dispatcher.Drain();
             Assert.That(viewModel.LiveWatch.IsLive, Is.True, "Started still drives IsLive.");
             tooltipNotifications.Value = 0;
@@ -155,8 +155,8 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
+            await source.Started;
             dispatcher.Drain();
 
             source.SetVolume(VolumeWatchStatus.CaughtUp("/srv/Repos", VolumeBlockOrigin.Cold));
@@ -213,8 +213,8 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
+            await source.Started;
             dispatcher.Drain();
 
             var session = Guid.NewGuid();

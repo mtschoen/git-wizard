@@ -1,5 +1,4 @@
 using System.Runtime.ExceptionServices;
-using GitWizardTests.TestSupport;
 using GitWizardUI;
 using UiProgram = GitWizardUI.Program;
 
@@ -28,8 +27,9 @@ public class DesktopStartupTests
             IsBackground = true
         };
         thread.Start();
-        Assert.That(thread.Join(TestTimeouts.HangGuard), Is.True,
-            "Startup did not finish; the guard must not block for ownership.");
+        // Startup must not block for ownership; a blocked join hangs the test and the test
+        // host's blame hang collector bounds the run (issue 841).
+        thread.Join();
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();

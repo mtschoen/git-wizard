@@ -35,11 +35,11 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
 
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(startupTask.IsCompleted, Is.False, "Startup must withhold completion until catch-up drains.");
@@ -96,12 +96,11 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         try
         {
-            await using (var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token)
-                .WaitAsync(TestTimeouts.HangGuard))
+            await using (var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token))
             {
                 Assert.That(startup.Inventory.Errors, Is.Empty);
             }
@@ -139,7 +138,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, true, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -173,7 +172,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -212,7 +211,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, [Path.Combine(retainedBase, "repo")]);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -249,7 +248,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath, nonNtfsDir } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -288,7 +287,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath, yDir } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
         await Task.WhenAll(scripted.WaitForStartAsync('X', 1, cts.Token),
@@ -344,7 +343,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, oldSession, cts.Token);
 
@@ -379,10 +378,10 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         // While buffering, simulate Create followed by Delete for temp-repo
         await scripted.WatchFor('X').PublishBatchAsync([
@@ -422,10 +421,10 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         // A modification under the already-tracked repository arrives during catch-up.
         await scripted.WatchFor('X').PublishBatchAsync([
@@ -475,10 +474,10 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, SkipHiddenDirectories = true };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(50, 5, "newrepo", SyntheticJournalReason.FileCreate, isDirectory: true),

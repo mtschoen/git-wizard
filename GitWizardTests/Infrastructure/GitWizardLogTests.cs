@@ -48,7 +48,7 @@ public class GitWizardLogTests
         var writerTask = GitWizardLog._writerTask!;
         Assert.That(channel.Writer.TryComplete(), Is.True,
             "Test must own a live channel before completing it.");
-        await writerTask.WaitAsync(TestTimeouts.BrokerHangGuard);
+        await writerTask;
         GitWizardLog._logChannel = Channel.CreateBounded<string>(1);
     }
 

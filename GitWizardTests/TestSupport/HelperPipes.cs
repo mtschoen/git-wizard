@@ -150,22 +150,22 @@ sealed class HelperPipes : IAsyncDisposable
     /// <summary>Writes one frame as the helper.</summary>
     public Task SendFrameAsync(LinuxWatchHelperFrame frame) => SendLineAsync(LinuxWatchHelperProtocol.Serialize(frame));
 
-    public Task SendLineAsync(string line) => _helperWriter.WriteLineAsync(line).WaitAsync(TestTimeouts.ShortHangGuard);
+    public Task SendLineAsync(string line) => _helperWriter.WriteLineAsync(line);
 
     /// <summary>Writes one raw request line as the client.</summary>
     public async Task SendRequestLineAsync(string line)
     {
-        await ClientInput.WriteAsync(Encoding.UTF8.GetBytes(line + "\n")).AsTask().WaitAsync(TestTimeouts.ShortHangGuard);
-        await ClientInput.FlushAsync().WaitAsync(TestTimeouts.ShortHangGuard);
+        await ClientInput.WriteAsync(Encoding.UTF8.GetBytes(line + "\n")).AsTask();
+        await ClientInput.FlushAsync();
     }
 
     public Task SendRequestAsync(LinuxWatchHelperFrame frame) => SendRequestLineAsync(LinuxWatchHelperProtocol.Serialize(frame));
 
     /// <summary>Reads the next request the client wrote, or null at the end of its stdin.</summary>
-    public async Task<LinuxWatchHelperFrame?> ReadRequestAsync() => Parse(await _requests.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard));
+    public async Task<LinuxWatchHelperFrame?> ReadRequestAsync() => Parse(await _requests.ReadLineAsync());
 
     /// <summary>Reads the next frame the helper wrote, or null at the end of its stdout.</summary>
-    public async Task<LinuxWatchHelperFrame?> ReadFrameAsync() => Parse(await _frames.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard));
+    public async Task<LinuxWatchHelperFrame?> ReadFrameAsync() => Parse(await _frames.ReadLineAsync());
 
     /// <summary>Reads frames until one of type <typeparamref name="TFrame"/>, returning it and those before it.</summary>
     public async Task<(TFrame Frame, List<LinuxWatchHelperFrame> Before)> ReadFrameAsync<TFrame>() where TFrame : LinuxWatchHelperFrame

@@ -36,7 +36,7 @@ public class RepositoryWatchServiceStartupCancellationTests
         var source = new ReadinessVolumeChangeSource();
         source.SetVolume(VolumeWatchStatus.CaughtUp("C", VolumeBlockOrigin.Cold));
         var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, []);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var batches = new CancellingBatches(1000, cancellation);
         await using var startup = await FakeLiveStartup.FromSourceArmedAsync(source, request, CancellationToken.None,
             inventoryPaths: [@"C:\repo\a"], watchVolumes: ["C"], startupBatches: batches);

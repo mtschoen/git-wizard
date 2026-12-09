@@ -34,7 +34,7 @@ public class JournalSettingsIntegrationTests
             FakeLiveStartup.FromSourceArmedAsync(_source, request, cancellationToken);
         _main.LiveWatch.IsElevated = () => false;
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         _settings = TestViewModels.CreateSettings(liveWatch: _main.LiveWatch, dispatcher: _dispatcher);
     }
@@ -93,7 +93,7 @@ public class JournalSettingsIntegrationTests
     {
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = _settings.EnlargeJournalAsync(_settings.JournalWarnings[0]);
-        await _source.GrowEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.GrowEntered.Task;
         var duplicate = _settings.EnlargeJournalAsync(_settings.JournalWarnings[1]);
         try
         {
@@ -123,7 +123,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('D', 16L * 1024 * 1024, 48L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         using (Assert.EnterMultipleScope())
@@ -148,7 +148,7 @@ public class JournalSettingsIntegrationTests
         _source = new FakeJournalSettingsSource();
         _source.CheckpointLosses.Clear();
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         using (Assert.EnterMultipleScope())
         {
@@ -229,7 +229,7 @@ public class JournalSettingsIntegrationTests
         _source.VolumeSerials['C'] = 999;
         _source.VolumeSerials['D'] = 'C';
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         using (Assert.EnterMultipleScope())
@@ -350,7 +350,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.RecreatedLoss('C', 64L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         Assert.That(_settings.JournalWarnings[0].HasGrowAction, Is.False);
@@ -373,7 +373,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.RecreatedLoss('C', 64L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         var warning = _settings.JournalWarnings[0];
         await _settings.EnlargeJournalAsync(warning);
@@ -395,7 +395,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(SyntheticNotifications.CreateJournalCheckpointLoss('C', JournalCheckpointLossCause.CheckpointTrimmed, JournalCheckpointLossDetection.RootOpening, new UsnJournalSettings { MaximumSize = 32L * 1024 * 1024, AllocationDelta = missingSize ? 8 * 1024 * 1024 : 0 }) with { BytesBehind = 32L * 1024 * 1024, SizeThatWouldHaveRetained = missingSize ? null : 64L * 1024 * 1024 });
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         var warning = _settings.JournalWarnings[0];
         Assert.That(warning.HasGrowAction, Is.False);
@@ -416,7 +416,7 @@ public class JournalSettingsIntegrationTests
         _source = new FakeJournalSettingsSource();
         _source.CheckpointLosses.Clear();
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         using (Assert.EnterMultipleScope())
         {
@@ -435,7 +435,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 128L * 1024 * 1024, 128L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         Assert.That(_settings.JournalWarnings[0].HasGrowAction, Is.False);
@@ -459,7 +459,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, tenGigabytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
 
         var warning = _settings.JournalWarnings.Single();
@@ -552,7 +552,7 @@ public class JournalSettingsIntegrationTests
         try
         {
             _running = _main.LiveWatch.ToggleLiveAsync();
-            await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await _source.Started;
             _dispatcher.Drain();
 
             using (Assert.EnterMultipleScope())
@@ -629,7 +629,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(cLoss);
         _source.CheckpointLosses.Add(dLoss);
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
 
         await _settings.EnlargeJournalAsync(_settings.JournalWarnings.Single(row => row.DriveLetter == "C"));
@@ -712,7 +712,7 @@ public class JournalSettingsIntegrationTests
         var originalRow = _settings.JournalWarnings[0];
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var growTask = _settings.EnlargeJournalAsync(originalRow);
-        await _source.GrowEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.GrowEntered.Task;
 
         var replacement = originalRow.Warning with
         {
@@ -788,7 +788,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, requestedBytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
 
         var warning = _settings.JournalWarnings.Single();
@@ -875,7 +875,7 @@ public class JournalSettingsIntegrationTests
         var untouched = _settings.JournalWarnings[1];
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var growTask = _settings.EnlargeJournalAsync(resolved);
-        await _source.GrowEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.GrowEntered.Task;
 
         _settings.CloseJournalWarnings();
         _source.GrowRelease.SetResult();
@@ -895,7 +895,7 @@ public class JournalSettingsIntegrationTests
         var warning = _settings.JournalWarnings[0];
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var growTask = _settings.EnlargeJournalAsync(warning);
-        await _source.GrowEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.GrowEntered.Task;
 
         var otherDrive = _settings.JournalWarnings[1];
         _source.RaiseJournalWarning(otherDrive.Warning with
@@ -928,7 +928,7 @@ public class JournalSettingsIntegrationTests
         var warning = _settings.JournalWarnings[0];
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var growTask = _settings.EnlargeJournalAsync(warning);
-        await _source.GrowEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.GrowEntered.Task;
 
         var otherDrive = _settings.JournalWarnings[1];
         _source.RaiseJournalWarning(otherDrive.Warning with

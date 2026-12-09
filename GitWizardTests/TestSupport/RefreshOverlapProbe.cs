@@ -27,6 +27,9 @@ sealed class RefreshOverlapProbe : IDisposable
         {
             if (entry == 1)
             {
+                // Not a hang guard: this window is the overlap detector. The first refresh holds
+                // phase 0 for the window so a buggy nested refresh can overlap and signal; a
+                // correct gate never signals, so the window expires and the refresh proceeds.
                 _ = _secondEntered.Wait(TestTimeouts.ShortHangGuard);
             }
             else

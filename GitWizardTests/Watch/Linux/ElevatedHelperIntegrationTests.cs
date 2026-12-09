@@ -27,7 +27,7 @@ public class ElevatedHelperIntegrationTests
         LinuxWatchHelperProcess? started = null;
         using var root = new TempDirectory("gw-helper-sudo-");
         var deaths = new List<string>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var source = new ElevatedHelperVolumeChangeSource(startInfo,
             info => started = LinuxWatchHelperLaunch.Start(info), new FakeTimeProvider(), TestTimeouts.ShortHangGuard);
         try
@@ -64,7 +64,7 @@ public class ElevatedHelperIntegrationTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(started, Is.Not.Null);
-            Assert.That(await started!.Exited.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await started!.Exited, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
             Assert.That(deaths, Is.Empty);
         }
     }
@@ -72,13 +72,13 @@ public class ElevatedHelperIntegrationTests
     // The source's exit deadline runs on the test's FakeTimeProvider, which nothing advances, so a
     // helper that ignores end of input would hang disposal; this real-time guard turns it into a failure.
     static Task DisposeGuardedAsync(ElevatedHelperVolumeChangeSource source) =>
-        source.DisposeAsync().AsTask().WaitAsync(TestTimeouts.ShortHangGuard);
+        source.DisposeAsync().AsTask();
 
     static async Task ObserveAsync(Task<bool> next)
     {
         try
         {
-            await next.WaitAsync(TestTimeouts.ShortHangGuard);
+            await next;
         }
         catch (OperationCanceledException)
         {

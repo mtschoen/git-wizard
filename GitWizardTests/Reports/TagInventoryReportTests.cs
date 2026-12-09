@@ -333,7 +333,7 @@ public class TagInventoryReportTests
 
         var report = await TagInventoryReport.ScanAsync([path], remoteTagFetcher: url =>
             TagInventoryReport.FetchRemoteTagsAsync(url, runGit: (_, _) => pendingLookup.Task,
-                waitForTimeout: _ => Task.CompletedTask)).WaitAsync(TestTimeouts.ShortHangGuard);
+                waitForTimeout: _ => Task.CompletedTask));
 
         var repository = report.Repositories.Single();
         var tag = repository.Tags.Single();
@@ -362,10 +362,10 @@ public class TagInventoryReportTests
                 lookupStarted.SetResult();
                 return pendingLookup.Task;
             }, waitForTimeout: CancellationWaits.UntilCancelledAsync, cancellationToken: callerToken));
-        await lookupStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await lookupStarted.Task;
         await caller.CancelAsync();
 
-        await Assert.ThatAsync(async () => await scan.WaitAsync(TestTimeouts.ShortHangGuard),
+        await Assert.ThatAsync(async () => await scan,
             Throws.InstanceOf<OperationCanceledException>()
                 .With.Property(nameof(OperationCanceledException.CancellationToken)).EqualTo(callerToken));
     }

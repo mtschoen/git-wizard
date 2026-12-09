@@ -28,13 +28,18 @@ M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Use CancellationT
 M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider) with a FakeTimeProvider
 
 // Bounded waits: await the event or a TaskCompletionSource that signals it instead.
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan);Await the task without a timeout
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan);Await the task without a timeout
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Await the task without a timeout
 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Await the task without a timeout
 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.TimeProvider);Await the task without a timeout
 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);Await the task without a timeout
 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.TimeProvider);Await the task without a timeout
 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);Await the task without a timeout
 M:System.Threading.Tasks.Task.Wait(System.Int32);Await the task without a timeout
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan);Await the task without a timeout
 M:System.Threading.Tasks.Task.Wait(System.Int32,System.Threading.CancellationToken);Await the task without a timeout
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan,System.Threading.CancellationToken);Await the task without a timeout
 M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32);Await Task.WhenAll without a timeout
 M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.TimeSpan);Await Task.WhenAll without a timeout
 M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);Await Task.WhenAll without a timeout
@@ -63,6 +68,7 @@ M:System.Threading.CountdownEvent.Wait(System.TimeSpan);Wait for the signal with
 M:System.Threading.Monitor.Wait(System.Object,System.Int32);Wait for the signal without a timeout
 M:System.Threading.Monitor.Wait(System.Object,System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.Thread.Join(System.Int32);Join without a timeout
+M:System.Threading.Thread.Join(System.TimeSpan);Join without a timeout
 M:System.Diagnostics.Process.WaitForExit(System.TimeSpan);Await WaitForExitAsync with the test's cancellation token
 M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.Int32,System.Boolean);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeSpan,System.Boolean);Wait for the signal without a timeout
@@ -76,5 +82,6 @@ M:System.Threading.Monitor.Wait(System.Object,System.TimeSpan,System.Boolean);Wa
 // Framework timeouts and delayed constraints.
 T:NUnit.Framework.TimeoutAttribute;Framework timeout
 T:NUnit.Framework.MaxTimeAttribute;Framework timeout
+T:NUnit.Framework.CancelAfterAttribute;Framework timeout
 M:NUnit.Framework.Constraints.Constraint.After(System.Int32);Delayed constraint
 M:NUnit.Framework.Constraints.Constraint.After(System.Int32,System.Int32);Delayed constraint

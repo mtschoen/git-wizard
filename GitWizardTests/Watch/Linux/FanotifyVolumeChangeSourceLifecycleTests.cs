@@ -26,14 +26,14 @@ public class FanotifyVolumeChangeSourceLifecycleTests
         Assert.That(source.PumpStarted.IsCompleted, Is.False,
             "Arming alone must not signal the pump; WatchAsync has not been called yet.");
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await using var enumerator = source.WatchAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var moveNext = enumerator.MoveNextAsync().AsTask();
 
         // MoveNextAsync only queues PumpEventsAsync onto a pool thread (Task.Run); that queueing
         // alone is not the same as the pump having actually begun reading. PumpStarted must still
         // complete promptly once the queued work actually runs, with no batch required to prove it.
-        await source.PumpStarted.WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
+        await source.PumpStarted.WaitAsync(TestContext.CurrentContext.CancellationToken);
 
         await cts.CancelAsync();
         try
@@ -61,7 +61,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
 
         await source.ArmAndCatchUpAsync([ExistingDirectoryPath], CancellationToken.None);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var batches = new List<VolumeChangeBatch>();
         await foreach (var batch in source.WatchAsync(cts.Token))
         {
@@ -92,7 +92,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await foreach (var _ in source.WatchAsync(cts.Token))
         {
         }
@@ -121,7 +121,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
 
         await source.ArmAndCatchUpAsync([ExistingDirectoryPath], CancellationToken.None);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var batches = new List<VolumeChangeBatch>();
         await foreach (var batch in source.WatchAsync(cts.Token))
         {
@@ -150,7 +150,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
 
         await source.ArmAndCatchUpAsync([ExistingDirectoryPath], CancellationToken.None);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var batches = new List<VolumeChangeBatch>();
         await foreach (var batch in source.WatchAsync(cts.Token))
         {
@@ -196,7 +196,7 @@ public class FanotifyVolumeChangeSourceLifecycleTests
 
         await source.ArmAndCatchUpAsync([ExistingDirectoryPath], CancellationToken.None);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var batches = new List<VolumeChangeBatch>();
         await foreach (var batch in source.WatchAsync(cts.Token))
         {

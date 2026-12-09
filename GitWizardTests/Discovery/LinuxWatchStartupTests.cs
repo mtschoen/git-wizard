@@ -83,7 +83,7 @@ public class LinuxWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { searchRoot } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
         await crawlEntered.Task.WaitAsync(cts.Token);
@@ -94,7 +94,7 @@ public class LinuxWatchStartupTests
         ]));
 
         finishCrawl.TrySetResult();
-        await using var startup = await startupTask.WaitAsync(TestTimeouts.HangGuard);
+        await using var startup = await startupTask;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.CompleteNonempty));
@@ -118,7 +118,7 @@ public class LinuxWatchStartupTests
 
         await using var enumerator = service.RunAsync(cts.Token).GetAsyncEnumerator();
         var moveNext = enumerator.MoveNextAsync().AsTask();
-        Assert.That(await moveNext.WaitAsync(TestTimeouts.HangGuard), Is.True);
+        Assert.That(await moveNext, Is.True);
 
         using (Assert.EnterMultipleScope())
         {
@@ -168,7 +168,7 @@ public class LinuxWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { TempDirectory.SystemTempPath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
         var service = new RepositoryWatchService(startup);
@@ -178,9 +178,9 @@ public class LinuxWatchStartupTests
         await using var reader = service.RunAsync(cts.Token).GetAsyncEnumerator();
         var pending = reader.MoveNextAsync().AsTask();
 
-        var diedReason = await stoppedReason.Task.WaitAsync(TestTimeouts.HangGuard);
+        var diedReason = await stoppedReason.Task;
         Assert.That(diedReason, Does.Contain("overflow"));
-        var pendingResult = await pending.WaitAsync(TestTimeouts.HangGuard);
+        var pendingResult = await pending;
         Assert.That(pendingResult, Is.False);
     }
 
@@ -206,7 +206,7 @@ public class LinuxWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { healthyRoot, failedRoot } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -252,7 +252,7 @@ public class LinuxWatchStartupTests
 
         var configuration = new GitWizardConfiguration { SearchPaths = { firstRoot, secondRoot } };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [existingRetained, staleRetained]);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cancellation.Token);
 
@@ -291,10 +291,10 @@ public class LinuxWatchStartupTests
         using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await crawlEntered.Task.WaitAsync(TestTimeouts.HangGuard);
+        await crawlEntered.Task;
         await cts.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await startupTask.WaitAsync(TestTimeouts.HangGuard));
+        Assert.CatchAsync<OperationCanceledException>(async () => await startupTask);
         Assert.That(source.Disposed, Is.True, "Cancelled preparation must dispose source.");
         return;
 

@@ -91,7 +91,7 @@ public class MainViewModelLiveElevationTests
             return coordinator.PrepareWatchAsync(WatchRequest(rootPath), prepared, progress, cancellationToken);
         };
 
-        await viewModel.LiveWatch.ToggleLiveAsync().WaitAsync(TestTimeouts.HangGuard);
+        await viewModel.LiveWatch.ToggleLiveAsync();
         await AsyncCondition.WaitUntilAsync(() => viewModel.StatusHeader.HeaderText.Contains("could not start"),
             TestTimeouts.ShortHangGuard);
 
@@ -152,9 +152,9 @@ public class MainViewModelLiveElevationTests
             coordinator.PrepareWatchAsync(WatchRequest(rootPath), prepared, progress, cancellationToken);
 
         var starting = live.ToggleLiveAsync();
-        var prompt = await promptOpened.Task.WaitAsync(TestTimeouts.HangGuard);
-        await live.ToggleLiveAsync().WaitAsync(TestTimeouts.HangGuard);
-        await starting.WaitAsync(TestTimeouts.HangGuard);
+        var prompt = await promptOpened.Task;
+        await live.ToggleLiveAsync();
+        await starting;
 
         using (Assert.EnterMultipleScope())
         {
@@ -173,8 +173,7 @@ public class MainViewModelLiveElevationTests
         var phases = new List<WatchStartupPhase>();
 
         await using var startup = await coordinator.PrepareWatchAsync(WatchRequest(root.Path), null,
-            new SynchronousProgress<WatchStartupProgress>(report => phases.Add(report.Phase)), CancellationToken.None)
-            .WaitAsync(TestTimeouts.HangGuard);
+            new SynchronousProgress<WatchStartupProgress>(report => phases.Add(report.Phase)), CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {

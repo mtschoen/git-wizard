@@ -16,7 +16,7 @@ public class ProgramWatchCapacityWarningTests
         await using var source = new DiagnosticVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"C:\repo", @"D:\repo"], [], TimeSpan.Zero);
         var lines = new ConcurrentQueue<string>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, lines.Enqueue, _ => { }, cancellation.Token);
         await source.Started;
 

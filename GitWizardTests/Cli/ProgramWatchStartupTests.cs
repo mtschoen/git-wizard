@@ -137,7 +137,7 @@ public class ProgramWatchStartupTests
             () => source,
             async (_, _, cancellationToken) =>
             {
-                await recorder.LogFileRepaired.WaitAsync(TestTimeouts.HangGuard, cancellationToken);
+                await recorder.LogFileRepaired.WaitAsync(cancellationToken);
                 return new RecursiveDiscovery([repositoryPath], [], new Dictionary<string, string>());
             });
         var originalLogMethod = GitWizardLog.LogMethod;
@@ -154,7 +154,7 @@ public class ProgramWatchStartupTests
             var configuration = new GitWizardConfiguration { SearchPaths = { _root }, IncludeTempDirectories = true };
             var watchTask = Program.RunWatchCommandAsync(CliParser.Parse(["--watch"]), configuration, coordinator,
                 (stdout, stderr), () => Program.BeginDataFolderOwnership(recorder.Reassign, _ => new MemoryStream()), cancellation.Token);
-            await source.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+            await source.WatchStarted;
             var whileWatching = recorder.Snapshot();
             var logFolderPath = GitWizardApi.GetLogFolderPath();
             var logFilePath = Directory.GetFiles(logFolderPath, "GitWizardLog_*.log").Single();
@@ -168,7 +168,7 @@ public class ProgramWatchStartupTests
             }
 
             await cancellation.CancelAsync();
-            var exitCode = await watchTask.WaitAsync(TestTimeouts.HangGuard);
+            var exitCode = await watchTask;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.Zero);

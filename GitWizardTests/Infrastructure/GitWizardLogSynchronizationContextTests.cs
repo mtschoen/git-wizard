@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using GitWizard;
-using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
@@ -39,7 +37,7 @@ public class GitWizardLogSynchronizationContextTests
     public async Task CloseCurrentLogFile_WithUnpumpedCallerContext_ReturnsAndPostsNothing()
     {
         var marker = $"unpumped-context-{Guid.NewGuid():N}";
-        var context = new QueueingSynchronizationContext();
+        var context = new CountingSynchronizationContext();
         Exception? failure = null;
 
         // The helper thread plays the caller whose context is never pumped. The first close
@@ -67,19 +65,12 @@ public class GitWizardLogSynchronizationContextTests
         };
         thread.Start();
 
-        var finished = thread.Join(TestTimeouts.HangGuard);
-        if (!finished)
-        {
-            // Release the stranded writer, and run later posts inline so the fixture cleanup
-            // cannot hang either, then fail.
-            context.RunInlineFromNowOn();
-            thread.Join(TestTimeouts.HangGuard);
-        }
+        // An unfinished join means CloseCurrentLogFile kept the writer on the caller's context;
+        // the test host's blame hang collector bounds the wait (issue 841).
+        thread.Join();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(finished, Is.True,
-                "CloseCurrentLogFile did not return: the writer continued on the caller's context.");
             Assert.That(failure, Is.Null);
             Assert.That(context.PostedCount, Is.Zero, "The writer must not post to the caller's context.");
         }
@@ -90,34 +81,14 @@ public class GitWizardLogSynchronizationContextTests
         Assert.That(contents, Does.Contain(marker));
     }
 
-    /// <summary>A context that queues every posted callback and never runs it on its own.</summary>
-    sealed class QueueingSynchronizationContext : SynchronizationContext
+    /// <summary>A context that counts every posted callback and never runs it on its own.</summary>
+    sealed class CountingSynchronizationContext : SynchronizationContext
     {
-        readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
         int _postedCount;
-        volatile bool _runInline;
 
         public int PostedCount => Volatile.Read(ref _postedCount);
 
-        public override void Post(SendOrPostCallback d, object? state)
-        {
+        public override void Post(SendOrPostCallback d, object? state) =>
             Interlocked.Increment(ref _postedCount);
-            if (_runInline)
-            {
-                d(state);
-                return;
-            }
-
-            _queue.Enqueue((d, state));
-        }
-
-        public void RunInlineFromNowOn()
-        {
-            _runInline = true;
-            while (_queue.TryDequeue(out var item))
-            {
-                item.Callback(item.State);
-            }
-        }
     }
 }

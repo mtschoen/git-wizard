@@ -318,8 +318,7 @@ public class MainViewModelUiDrainTests
 
     // The refresh's wait on the queue ends on disposal instead of polling a queue no drain empties.
     [Test]
-    [CancelAfter(30000)]
-    public async Task Dispose_EndsAnActiveWaitForTheQueueToDrain(CancellationToken testCancellation)
+    public async Task Dispose_EndsAnActiveWaitForTheQueueToDrain()
     {
         var dispatcher = new RecordingUiDispatcher();
         var clock = new ControlledDelayClock();
@@ -330,7 +329,7 @@ public class MainViewModelUiDrainTests
 
         await vm.DisposeAsync();
 
-        Assert.That(await wait.WaitAsync(testCancellation), Is.False);
+        Assert.That(await wait.WaitAsync(TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
     [Test]

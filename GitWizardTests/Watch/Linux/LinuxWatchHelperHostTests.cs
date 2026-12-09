@@ -127,7 +127,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     [Test]
@@ -158,7 +158,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -185,7 +185,7 @@ public class LinuxWatchHelperHostTests
         Assert.That(readiness.Volumes, Is.EquivalentTo(statuses));
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -220,7 +220,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -254,7 +254,7 @@ public class LinuxWatchHelperHostTests
             Assert.That(readiness.Volumes.Select(volume => (volume.Volume, volume.State, volume.ExclusionReason)), Is.EquivalentTo(
                 roots.Select(root => (root, VolumeWatchState.Excluded, (string?)"fanotify poll failed."))));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify poll failed.")));
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
         }
     }
 
@@ -268,7 +268,7 @@ public class LinuxWatchHelperHostTests
         await pipes.ReadFrameAsync<ArmResultFrame>();
 
         await pipes.SendRequestAsync(new WatchRequestFrame());
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started;
         source.SignalPumpStarted();
         await pipes.ReadFrameAsync<PumpStartedFrame>();
         var first = new VolumeChangeBatch("/", [new VolumeChangeEntry("/repos/a/file", VolumeEntryKind.Created)]);
@@ -288,7 +288,7 @@ public class LinuxWatchHelperHostTests
             Assert.That(((BatchFrame)secondFrame!).Batch.Entries, Is.EqualTo(second.Entries));
             Assert.That(failure, Is.EqualTo(new DriveFailedFrame("/repos", "watch failed")));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify event queue overflowed.")));
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -328,7 +328,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -340,13 +340,13 @@ public class LinuxWatchHelperHostTests
         await pipes.SendRequestAsync(new ArmRequestFrame(["/repos"]));
         await pipes.ReadFrameAsync<ArmResultFrame>();
         await pipes.SendRequestAsync(new WatchRequestFrame());
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started;
 
         await pipes.CloseClientInputAsync();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -402,15 +402,15 @@ public class LinuxWatchHelperHostTests
                 await pipes.ReadFrameAsync<PumpStartedFrame>();
             }
 
-            await entered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await entered.Task;
             Assert.That(deadlineStarted.Task.IsCompleted, Is.False);
             await pipes.CloseClientInputAsync();
-            await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await deadlineStarted.Task;
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
                 Assert.That(closed.Task.IsCompleted, Is.False, "The native call still owns its descriptor.");
             }
         }
@@ -420,7 +420,7 @@ public class LinuxWatchHelperHostTests
             expire.TrySetResult();
             if (entered.Task.IsCompleted)
             {
-                await closed.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+                await closed.Task;
             }
         }
     }
@@ -436,11 +436,11 @@ public class LinuxWatchHelperHostTests
         try
         {
             // Observe hello without consuming it: the writer cannot finish flushing this frame.
-            await output.Reader.ReadAsync().AsTask().WaitAsync(TestTimeouts.ShortHangGuard);
+            await output.Reader.ReadAsync().AsTask();
             await pipes.CloseClientInputAsync();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
                 Assert.That(source.DisposeCount, Is.EqualTo(1));
             }
         }
@@ -468,27 +468,27 @@ public class LinuxWatchHelperHostTests
                 deadlineStarted.SetResult();
                 return expire.Task;
             });
-        await lines.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard);
+        await lines.ReadLineAsync();
         source.FailDrive("/repos", "drive failed");
         source.KillSource("source ended");
         await pipes.CloseClientInputAsync();
-        await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await deadlineStarted.Task;
 
         if (drain)
         {
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await lines.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard),
+                Assert.That(await lines.ReadLineAsync(),
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DriveFailedFrame("/repos", "drive failed"))));
-                Assert.That(await lines.ReadLineAsync().WaitAsync(TestTimeouts.ShortHangGuard),
+                Assert.That(await lines.ReadLineAsync(),
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DiedFrame("source ended"))));
-                Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
             }
         }
         else
         {
             expire.SetResult();
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
     }
 
@@ -499,7 +499,7 @@ public class LinuxWatchHelperHostTests
         var source = new ReadinessVolumeChangeSource();
 
         var exitCode = await LinuxWatchHelperHost.RunAsync(pipes.HelperInput, new FailingWriteStream(), TextWriter.Null,
-            () => true, () => source).WaitAsync(TestTimeouts.ShortHangGuard);
+            () => true, () => source);
 
         using (Assert.EnterMultipleScope())
         {
@@ -546,16 +546,16 @@ public class LinuxWatchHelperHostTests
         try
         {
             await pipes.SendRequestAsync(new ArmRequestFrame([root.Path]));
-            await entered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await entered.Task;
             Assert.That(deadlineStarted.Task.IsCompleted, Is.False);
 
             // Stdin stays open; a rejected request makes the writer try the broken pipe.
             output.BreakPipe();
             await pipes.SendRequestLineAsync("not json");
-            await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await deadlineStarted.Task;
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
         finally
         {
@@ -564,7 +564,7 @@ public class LinuxWatchHelperHostTests
             if (entered.Task.IsCompleted)
             {
                 // Join the abandoned cleanup so nothing touches the scratch root after it is deleted.
-                await closed.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+                await closed.Task;
             }
         }
     }
@@ -597,11 +597,11 @@ public class LinuxWatchHelperHostTests
             Assert.That(deadlineStarted.Task.IsCompleted, Is.False);
 
             source.KillSource("source ended");
-            await cleanupEntered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await cleanupEntered.Task;
+            await deadlineStarted.Task;
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
         }
         finally
         {
@@ -610,7 +610,7 @@ public class LinuxWatchHelperHostTests
             if (cleanupEntered.Task.IsCompleted)
             {
                 // Join the abandoned cleanup so no work outlives the test.
-                await source.DisposeCompleted.WaitAsync(TestTimeouts.ShortHangGuard);
+                await source.DisposeCompleted;
             }
         }
     }
@@ -622,11 +622,11 @@ public class LinuxWatchHelperHostTests
         var source = new ReadinessVolumeChangeSource();
         await using var output = new BreakableWriteStream { FailWritesAfterTheFirst = true };
         var host = LinuxWatchHelperHost.RunAsync(pipes.HelperInput, output, TextWriter.Null, () => true, () => source);
-        await output.FirstWrite.WaitAsync(TestTimeouts.ShortHangGuard);
+        await output.FirstWrite;
 
         source.KillSource("source ended");
 
-        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
     }
 
     [Test]
@@ -642,7 +642,7 @@ public class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
             Assert.That(diagnostics.ToString(), Does.Contain("Synthetic reader failure"));
         }
@@ -675,7 +675,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     // A watch that never suspends must not keep the stdin reader from seeing end of input.
@@ -725,20 +725,20 @@ public class LinuxWatchHelperHostTests
             await pipes.SendRequestAsync(new ArmRequestFrame(["/repos"]));
             await pipes.ReadFrameAsync<ArmResultFrame>();
             await pipes.SendRequestAsync(new WatchRequestFrame());
-            await source.Entered.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Entered;
             Assert.That(deadlineStarted.Task.IsCompleted, Is.False);
 
             await pipes.CloseClientInputAsync();
 
             // The iterator has not been released: the stdin reader must observe end of input anyway.
-            await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await deadlineStarted.Task;
         }
         finally
         {
             source.Release();
         }
 
-        Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
     }
 
     [Test]
@@ -754,6 +754,6 @@ public class LinuxWatchHelperHostTests
 
         Assert.That(rejection.Message, Does.Contain("already armed"));
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 }

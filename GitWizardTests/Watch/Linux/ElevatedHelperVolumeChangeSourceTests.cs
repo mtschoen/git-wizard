@@ -54,7 +54,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         var roots = await AnswerArmAsync(pipes, new Dictionary<string, string> { ["/missing"] = "Directory does not exist: /missing" },
             VolumeWatchStatus.CaughtUp("/repos", VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.Excluded("/missing", VolumeBlockOrigin.Unknown, "Directory does not exist: /missing"));
-        var result = await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        var result = await arm;
 
         using (Assert.EnterMultipleScope())
         {
@@ -125,7 +125,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await pipes.ExitAsync(exitCode);
-        var result = await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        var result = await arm;
 
         using (Assert.EnterMultipleScope())
         {
@@ -149,7 +149,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         var arm = source.ArmAndCatchUpAsync([upper, lower], CancellationToken.None);
         await pipes.ExitAsync(126);
-        var result = await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        var result = await arm;
 
         Assert.That(result.Errors, Is.EqualTo(new Dictionary<string, string>
         {
@@ -174,7 +174,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         await AnswerArmAsync(pipes, new Dictionary<string, string> { [lower] = "mark failed" },
             VolumeWatchStatus.CaughtUp(upper, VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.Excluded(lower, VolumeBlockOrigin.Unknown, "mark failed"));
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
         await AsyncCondition.WaitUntilAsync(() => source.Readiness.Volumes.Count == 3, TestTimeouts.ShortHangGuard);
 
         using (Assert.EnterMultipleScope())
@@ -201,7 +201,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             VolumeWatchStatus.Excluded(lower, VolumeBlockOrigin.Unknown, "mark failed"),
             VolumeWatchStatus.CaughtUp("/b/two", VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.CaughtUp("/a/one", VolumeBlockOrigin.Unknown));
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
         await AsyncCondition.WaitUntilAsync(() => source.Readiness.Volumes.Count == 5, TestTimeouts.ShortHangGuard);
 
         using (Assert.EnterMultipleScope())
@@ -245,7 +245,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             VolumeWatchStatus.CaughtUp("/x/repos", VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.CaughtUp("/y/other", VolumeBlockOrigin.Unknown)
         ]);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
 
@@ -279,7 +279,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             VolumeWatchStatus.Excluded("/x/repos", VolumeBlockOrigin.Unknown, "mark failed at startup"),
             VolumeWatchStatus.CaughtUp("/y/other", VolumeBlockOrigin.Unknown)
         ]);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
         return source;
     }
 
@@ -358,14 +358,14 @@ public class ElevatedHelperVolumeChangeSourceTests
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes, readiness: VolumeWatchStatus.CaughtUp("/repos", VolumeBlockOrigin.Unknown));
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
         var sequence = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         source.ReadinessChanged += _ =>
         {
             entered.TrySetResult();
-            hold.Task.Wait(TestTimeouts.ShortHangGuard);
+            hold.Task.Wait();
             sequence.Enqueue("readiness");
         };
         source.SourceDied += reason => sequence.Enqueue($"died: {reason}");
@@ -382,7 +382,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             }
 
             await pipes.ExitAsync(diedFrame ? LinuxWatchHelperHost.ExitCodeSourceEnded : 0);
-            await entered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await entered.Task;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(pending.IsCompleted, Is.False, "The batch stream must not end while the death is still being published.");
@@ -394,8 +394,8 @@ public class ElevatedHelperVolumeChangeSourceTests
             hold.TrySetResult();
         }
 
-        Assert.That(await pending.WaitAsync(TestTimeouts.ShortHangGuard), Is.False);
-        await streamEnded.WaitAsync(TestTimeouts.ShortHangGuard);
+        Assert.That(await pending, Is.False);
+        await streamEnded;
         var expectedReason = diedFrame ? "fanotify poll failed." : "The elevated Live helper ended unexpectedly (exit code 0).";
         Assert.That(sequence, Is.EqualTo(["readiness", $"died: {expectedReason}", "stream ended"]));
     }
@@ -433,7 +433,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         await pipes.SendFrameAsync(new HelloFrame(LinuxWatchHelperProtocol.Version));
         await pipes.ReadRequestAsync();
         await pipes.SendFrameAsync(new ErrorFrame("Rejected request: no."));
-        var result = await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        var result = await arm;
 
         Assert.That(result.Errors["/repos"], Is.EqualTo(ElevatedHelperVolumeChangeSource.RejectedRequestMessage));
     }
@@ -445,9 +445,9 @@ public class ElevatedHelperVolumeChangeSourceTests
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var enumerator = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var first = enumerator.MoveNextAsync().AsTask();
         var request = await pipes.ReadRequestAsync();
@@ -475,7 +475,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         using (Assert.EnterMultipleScope())
         {
-            await source.PumpStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.PumpStarted;
             Assert.That(received.Select(batch => batch.Entries), Is.EqualTo(batches.Select(batch => batch.Entries)));
         }
     }
@@ -494,10 +494,10 @@ public class ElevatedHelperVolumeChangeSourceTests
         };
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
         await pipes.SendFrameAsync(new DriveFailedFrame("/repos", "watch failed"));
-        await failed.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+        await failed.Task;
 
         Assert.That(failures, Is.EqualTo([("/repos", "watch failed")]));
     }
@@ -513,7 +513,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         source.SourceDied += detached.Add;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes, readiness: VolumeWatchStatus.CaughtUp("/repos", VolumeBlockOrigin.Unknown));
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
         source.SourceDied -= detached.Add;
         await pipes.SendFrameAsync(new DiedFrame("fanotify event queue overflowed."));
@@ -546,7 +546,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         source.SourceDied += deaths.Add;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
         await pipes.ExitAsync(0);
         await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
@@ -563,7 +563,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         source.SourceDied += deaths.Add;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
         var disposal = source.DisposeAsync().AsTask();
         var request = await pipes.ReadRequestAsync();
@@ -574,7 +574,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         }
 
         await pipes.ExitAsync(0);
-        await disposal.WaitAsync(TestTimeouts.ShortHangGuard);
+        await disposal;
 
         Assert.That(deaths, Is.Empty);
     }
@@ -587,7 +587,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         var source = CreateSource(new RecordingLauncher(pipes).Launch, clock);
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
-        await arm.WaitAsync(TestTimeouts.ShortHangGuard);
+        await arm;
 
         var disposal = source.DisposeAsync().AsTask();
         Assert.That(await pipes.ReadRequestAsync(), Is.Null);
@@ -595,6 +595,6 @@ public class ElevatedHelperVolumeChangeSourceTests
         Assert.That(disposal.IsCompleted, Is.False);
         clock.Timer!.Fire();
 
-        await disposal.WaitAsync(TestTimeouts.ShortHangGuard);
+        await disposal;
     }
 }

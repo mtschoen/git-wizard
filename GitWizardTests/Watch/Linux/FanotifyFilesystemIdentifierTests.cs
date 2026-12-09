@@ -79,12 +79,10 @@ public class FanotifyFilesystemIdentifierTests
     static async Task<List<VolumeChangeEntry>> ReadUntilAsync(
         FanotifyVolumeChangeSource source, Func<List<VolumeChangeEntry>, bool> isComplete)
     {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CurrentContext.CancellationToken);
-        cancellation.CancelAfter(TestTimeouts.ShortHangGuard);
         var entries = new List<VolumeChangeEntry>();
         try
         {
-            await foreach (var batch in source.WatchAsync(cancellation.Token))
+            await foreach (var batch in source.WatchAsync(TestContext.CurrentContext.CancellationToken))
             {
                 entries.AddRange(batch.Entries);
                 if (isComplete(entries))

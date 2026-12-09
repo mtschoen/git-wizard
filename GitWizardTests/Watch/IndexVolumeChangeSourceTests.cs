@@ -42,8 +42,7 @@ public class IndexVolumeChangeSourceTests
         Assert.That(broker.ConnectionCount, Is.Zero);
         var growth = await source.GrowUsnJournalAsync('X',
                 new UsnJournalSettings { MaximumSize = requestedMaximumSize, AllocationDelta = 512 }, CancellationToken.None,
-                allowAboveMaximumRecommendedSize: allowAboveMaximumRecommendedSize)
-            .WaitAsync(TestTimeouts.HangGuard);
+                allowAboveMaximumRecommendedSize: allowAboveMaximumRecommendedSize);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(growth.Outcome, Is.EqualTo(expectedOutcome));
@@ -85,12 +84,12 @@ public class IndexVolumeChangeSourceTests
         var observed = new TaskCompletionSource<FileChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         index.Changed += change => observed.TrySetResult(change);
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(6, 5, "first", SyntheticJournalReason.RenameNewName, true),
             Entry(6, 5, "second", SyntheticJournalReason.RenameNewName, true)
         ], new SyntheticJournalCursor(JournalIdentifier, 1002));
-        var change = await observed.Task.WaitAsync(TestTimeouts.HangGuard);
+        var change = await observed.Task;
         await index.StopWatchingAsync(CancellationToken.None);
         await TestContext.Out.WriteLineAsync($"Entry.Path = '{change.Entry.Path}'; Path = '{change.Path}'");
         // This test subscribes to MFTLib's raw FileIndex.Changed event directly, bypassing
@@ -265,7 +264,7 @@ public class IndexVolumeChangeSourceTests
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         var starts = scripted.Starts;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
         var firstRead = reader.MoveNextAsync().AsTask();
         Assert.That(starts, Is.EquivalentTo([
@@ -329,10 +328,10 @@ public class IndexVolumeChangeSourceTests
         owner.Indices.Single().Changed += change => observed.TrySetResult(change);
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
         var pending = reader.MoveNextAsync().AsTask();
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002));
         Assert.That(await pending, Is.True);
         using (Assert.EnterMultipleScope())
@@ -342,7 +341,7 @@ public class IndexVolumeChangeSourceTests
             // configured drive letter (MFTLib #143), so this stays the pre-existing synthetic shape.
             Assert.That(reader.Current.Entries.Single(), Is.EqualTo(new VolumeChangeEntry(@"X:\repo\ordinary.txt", expected)));
         }
-        var change = await observed.Task.WaitAsync(TestTimeouts.HangGuard);
+        var change = await observed.Task;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(change.Entry.Name, Is.EqualTo("ordinary.txt"));
@@ -367,10 +366,10 @@ public class IndexVolumeChangeSourceTests
             try
             {
                 await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-                using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+                using var cancellation = new CancellationTokenSource();
                 await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
                 var pending = reader.MoveNextAsync().AsTask();
-                await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+                await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
                 if (disposeSource)
                 {
                     await source.DisposeAsync();
@@ -385,7 +384,7 @@ public class IndexVolumeChangeSourceTests
                     Assert.CatchAsync<OperationCanceledException>(async () => await pending);
                 }
 
-                var readEnded = await scripted.WatchFor('X').ReadEnded.WaitAsync(TestTimeouts.HangGuard);
+                var readEnded = await scripted.WatchFor('X').ReadEnded;
                 Assert.That(readEnded, Is.True);
                 var deathCount = deaths;
                 Assert.That(deathCount, Is.Zero);

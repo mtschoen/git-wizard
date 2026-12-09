@@ -264,7 +264,7 @@ public class MainViewModelLiveEventTests
             FakeLiveStartup.FromSourceArmedAsync(sources.Dequeue(), request, cancellationToken);
 
         var firstRun = viewModel.LiveWatch.ToggleLiveAsync();
-        await firstSource.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await firstSource.Started;
         dispatcher.Drain();
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/old", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
@@ -272,7 +272,7 @@ public class MainViewModelLiveEventTests
         await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
         var expire = dispatcher.TakeNext();
         firstSource.KillSource("watch source died");
-        await firstRun.WaitAsync(TestTimeouts.ShortHangGuard);
+        await firstRun;
         dispatcher.Drain();
         expire();
         Assert.That(viewModel.LiveWatch.IsLive, Is.False, "Precondition: source death ended the run.");
@@ -281,7 +281,7 @@ public class MainViewModelLiveEventTests
         var secondRun = viewModel.LiveWatch.ToggleLiveAsync();
         try
         {
-            await secondSource.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await secondSource.Started;
             await WaitUntilAsync(() =>
             {
                 dispatcher.Drain();

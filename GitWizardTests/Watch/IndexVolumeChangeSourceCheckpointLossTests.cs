@@ -39,7 +39,7 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         files.BeforeProduceAsync = (_, token) => release.Task.WaitAsync(token);
         var warnings = new ConcurrentQueue<JournalWarning>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         IAsyncEnumerator<VolumeChangeBatch>? reader = null;
         var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         try

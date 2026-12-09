@@ -36,7 +36,7 @@ public class RepositoryWatchServiceReadinessTests
         public readonly List<string> Stopped = [];
         public bool StartedRaised;
         public Task Pump = Task.CompletedTask;
-        readonly CancellationTokenSource _cancellation = new(TestTimeouts.HangGuard);
+        readonly CancellationTokenSource _cancellation = new();
 
         public static Run Start(RepositoryWatchService service, CancellationToken? token = null)
         {
@@ -70,7 +70,7 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started;
         await WaitUntilAsync(() => run.StartedRaised);
         Assert.That(run.Ready, Is.Empty, "Started is not a readiness fence.");
 
@@ -147,7 +147,7 @@ public class RepositoryWatchServiceReadinessTests
         var service = new RepositoryWatchService(startup, debounce: TimeSpan.Zero);
         var order = new List<string>();
         service.Ready += _ => order.Add("ready");
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var cancellationToken = cancellation.Token;
         var pump = Task.Run(async () =>
         {
@@ -250,7 +250,7 @@ public class RepositoryWatchServiceReadinessTests
         var service = new RepositoryWatchService(source, [@"C:\repo\a"], [], TimeSpan.Zero);
         WatchReadiness? readiness = null;
         service.Ready += value => readiness = value;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         await foreach (var _ in service.RunAsync(cancellation.Token)) { }
         Assert.That(readiness, Is.Not.Null);
         using (Assert.EnterMultipleScope())
@@ -270,7 +270,7 @@ public class RepositoryWatchServiceReadinessTests
         var service = new RepositoryWatchService(source, [@"C:\repo\a"], [], TimeSpan.Zero);
         WatchReadiness? readiness = null;
         service.Ready += value => readiness = value;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         await foreach (var _ in service.RunAsync(cancellation.Token)) { }
         Assert.That(readiness, Is.Null, "An empty source ends on its first read; that is not readiness.");
     }
@@ -300,7 +300,7 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource(autoStartPump: false) { Mode = WatchReadinessMode.PumpActive };
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started;
         Assert.That(run.Ready, Is.Empty, "The read was only started, not confirmed running by the pump itself.");
 
         source.SignalPumpStarted();
@@ -318,7 +318,7 @@ public class RepositoryWatchServiceReadinessTests
         source.Complete();
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var run = Run.Start(service);
-        await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.Started;
         source.SignalPumpStarted();
         await WaitUntilAsync(() => run.Pump.IsCompleted);
         using (Assert.EnterMultipleScope())

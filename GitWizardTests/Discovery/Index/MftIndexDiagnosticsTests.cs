@@ -26,9 +26,9 @@ public class MftIndexDiagnosticsTests
         try
         {
             relay.Report("first");
-            await entered.Task.WaitAsync(TestTimeouts.HangGuard);
+            await entered.Task;
             // Hang guard only: Report must return while the sink is still blocked on the first record.
-            await Task.Run(() => relay.Report("second")).WaitAsync(TestTimeouts.HangGuard);
+            await Task.Run(() => relay.Report("second"));
         }
         finally
         {

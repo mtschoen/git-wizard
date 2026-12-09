@@ -265,7 +265,7 @@ public class IndexVolumeChangeSourceTests
         await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         var starts = scripted.Starts;
         using var cancellation = new CancellationTokenSource();
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var firstRead = reader.MoveNextAsync().AsTask();
         Assert.That(starts, Is.EquivalentTo([
             new ScriptedWatchStart('X', new SyntheticJournalCursor(JournalIdentifier, NextUsn)),
@@ -304,7 +304,7 @@ public class IndexVolumeChangeSourceTests
         {
             Assert.That(reader.Current.Volume, Is.EqualTo("Y"));
             Assert.That(reader.Current.Entries.Single().FullPath, Is.EqualTo(@"Y:\repo\other.txt"));
-            Assert.That(owner.IndexSet.Search(new SearchQuery("other.txt", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
+            Assert.That(owner.IndexSet.Search(new SearchQuery("other.txt", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken).Single().Parent!.Value.Name, Is.EqualTo("repo"));
         }
     }
 
@@ -329,7 +329,7 @@ public class IndexVolumeChangeSourceTests
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002));
@@ -367,7 +367,7 @@ public class IndexVolumeChangeSourceTests
             {
                 await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
                 using var cancellation = new CancellationTokenSource();
-                await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+                await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
                 var pending = reader.MoveNextAsync().AsTask();
                 await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
                 if (disposeSource)

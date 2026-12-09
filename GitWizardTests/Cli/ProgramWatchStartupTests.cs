@@ -173,7 +173,7 @@ public class ProgramWatchStartupTests
             {
                 Assert.That(exitCode, Is.Zero);
                 Assert.That(GitWizardApi.LocalEntryCreated, Is.Null);
-                Assert.That(await File.ReadAllTextAsync(listPath), Is.EqualTo(repositoryPath));
+                Assert.That(await File.ReadAllTextAsync(listPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(repositoryPath));
             }
         }
         finally

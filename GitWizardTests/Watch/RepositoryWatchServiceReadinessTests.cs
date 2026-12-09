@@ -52,7 +52,7 @@ public class RepositoryWatchServiceReadinessTests
                     await foreach (var _ in service.RunAsync(token ?? run._cancellation.Token)) { }
                 }
                 catch (OperationCanceledException) { }
-            });
+            }, TestContext.CurrentContext.CancellationToken);
             return run;
         }
 
@@ -156,7 +156,7 @@ public class RepositoryWatchServiceReadinessTests
                 order.Add(changeEvent.Kind.ToString());
                 source.Complete();
             }
-        });
+        }, TestContext.CurrentContext.CancellationToken);
         await pump;
         using (Assert.EnterMultipleScope())
         {

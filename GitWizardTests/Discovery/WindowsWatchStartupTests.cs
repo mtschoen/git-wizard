@@ -198,10 +198,10 @@ public class WindowsWatchStartupTests
             IsWindows = true,
             IsLinux = false,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled."),
-            OpenIndexAsync = (drives, _, _, _) =>
+            OpenIndexAsync = async (drives, _, _, _) =>
             {
                 armedDrives = drives;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(cache, treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return new MftIndexSession([await OpenDefaultIndexAsync(cache, treePath)], new CountingOwner(), drives, new Dictionary<string, string>());
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
@@ -330,10 +330,10 @@ public class WindowsWatchStartupTests
             IsWindows = true,
             IsLinux = false,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled."),
-            OpenIndexAsync = (drives, _, _, _) =>
+            OpenIndexAsync = async (drives, _, _, _) =>
             {
                 openerCalled = true;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(cache, treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return new MftIndexSession([await OpenDefaultIndexAsync(cache, treePath)], new CountingOwner(), drives, new Dictionary<string, string>());
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,

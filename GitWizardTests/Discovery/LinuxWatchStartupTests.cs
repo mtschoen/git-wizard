@@ -116,7 +116,7 @@ public class LinuxWatchStartupTests
         };
         service.Started += () => startedFired = true;
 
-        await using var enumerator = service.RunAsync(cts.Token).GetAsyncEnumerator();
+        await using var enumerator = service.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var moveNext = enumerator.MoveNextAsync().AsTask();
         Assert.That(await moveNext, Is.True);
 
@@ -175,7 +175,7 @@ public class LinuxWatchStartupTests
         var stoppedReason = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         service.Stopped += reason => stoppedReason.TrySetResult(reason);
 
-        await using var reader = service.RunAsync(cts.Token).GetAsyncEnumerator();
+        await using var reader = service.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var pending = reader.MoveNextAsync().AsTask();
 
         var diedReason = await stoppedReason.Task;

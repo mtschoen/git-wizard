@@ -167,7 +167,7 @@ public class MftIndexSessionTests
         await Task.WhenAll(cancelling, firstDisposal, secondDisposal);
         await watchBroker.Shutdown;
         Assert.That(session.IsDisposed, Is.True);
-        Assert.Throws<ObjectDisposedException>(() => session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)));
+        Assert.Throws<ObjectDisposedException>(() => session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(session.IsFaulted, Is.False, "Orderly disposal does not complete the broker end signal.");

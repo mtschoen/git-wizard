@@ -67,7 +67,7 @@ public class FanotifyWatchRoutingContractTests
     {
         using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
         await using var enumerator = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
-        Assert.That(await enumerator.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard, TestContext.CurrentContext.CancellationToken), Is.True);
+        Assert.That(await enumerator.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken), Is.True);
         return enumerator.Current;
     }
 

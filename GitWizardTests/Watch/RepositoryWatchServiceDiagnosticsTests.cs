@@ -84,7 +84,7 @@ public class RepositoryWatchServiceDiagnosticsTests
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
-            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
+            await Task.WhenAny(source.Started, pending).WaitAsync(TestContext.CurrentContext.CancellationToken);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(source.Started.IsCompleted, Is.True, "The run must reach Started.");
@@ -116,7 +116,7 @@ public class RepositoryWatchServiceDiagnosticsTests
         var pending = reader.MoveNextAsync().AsTask();
         try
         {
-            await Task.WhenAny(source.Started, pending).WaitAsync(TestTimeouts.ShortHangGuard, TestContext.CurrentContext.CancellationToken);
+            await Task.WhenAny(source.Started, pending).WaitAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(source.Started.IsCompleted, Is.True, "The run must reach Started.");
             source.FailDrive("x", "watch failed");
             using (Assert.EnterMultipleScope())

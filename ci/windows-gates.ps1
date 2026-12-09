@@ -163,7 +163,8 @@ foreach ($entry in [Environment]::GetEnvironmentVariables().GetEnumerator()) {
 try {
     $effectiveRoot = $sourceRoot
     if ($isMixedInstall) {
-        $viewDirectory = Join-Path $directory ("dotnet10-" + [Guid]::NewGuid().ToString('N'))
+        # WPF native DLL loading still requires a legacy-length path on some runners.
+        $viewDirectory = Join-Path ([IO.Path]::GetTempPath()) ("d10-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Force -Path $viewDirectory | Out-Null
         Copy-Item -LiteralPath $hostExecutable -Destination (Join-Path $viewDirectory (Split-Path -Leaf $hostExecutable))
         New-DirectoryViewLink (Join-Path $viewDirectory 'host') (Join-Path $sourceRoot 'host')

@@ -17,6 +17,7 @@ FIXTURES = ROOT / "ci" / "fixtures"
 HIDDEN_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 EMPTY_SARIF = '{"runs":[{"results":[]}]}'
 FINDING_SARIF = '{"runs":[{"results":[{"ruleId":"DefaultStringComparerUsage"}]}]}'
+WPF_NATIVE_DLL = Path("shared/Microsoft.WindowsDesktop.App/10.0.15/PresentationNative_cor3.dll")
 
 
 def run_log_gate(*logs):
@@ -183,6 +184,7 @@ class JbLogGateTests(unittest.TestCase):
         raw_dotnet_root = state["dotnet_env"]["DOTNET_ROOT"]
         self.assertTrue(Path(raw_dotnet_root).is_absolute(), state["dotnet_env"])
         view_root = Path(raw_dotnet_root).resolve()
+        self.assertEqual(view_root.parent, Path(tempfile.gettempdir()).resolve())
         self.assertNotEqual(view_root, dotnet_root.resolve())
         root_variables = {}
         for key, value in state["dotnet_env"].items():
@@ -195,6 +197,8 @@ class JbLogGateTests(unittest.TestCase):
         report_argument = next(argument[3:] for argument in state["arguments"] if argument.startswith("-o="))
         self.assertTrue(Path(report_argument).is_absolute(), report_argument)
         self.assertEqual(Path(report_argument).resolve(), (results / "jb-report.json").resolve())
+        native_dll = Path(raw_dotnet_root) / WPF_NATIVE_DLL
+        self.assertLess(len(str(native_dll)), 260, "WPF native DLL loading requires a pre-long-path Windows filename")
         self.assertEqual(state["dotnet_env"].get("DOTNET_MULTILEVEL_LOOKUP"), "0")
         self.assertTrue(Path(state["dotnet_which"]).is_absolute(), state["dotnet_which"])
         self.assertEqual(Path(state["dotnet_which"]).resolve().parent, view_root)
@@ -204,7 +208,6 @@ class JbLogGateTests(unittest.TestCase):
         self.assertEqual(state["packs_ref"], ["10.0.15"])
         self.assertEqual(state["fxr"], ["11.0.0"])
         self.assertFalse(view_root.exists(), "Temporary .NET 10 view must be removed after inspect")
-        self.assertEqual(list(results.glob("dotnet10-*")), [])
         self.assertTrue((dotnet_root / "sdk" / "11.0.100" / "dotnet.dll").is_file())
         self.assertTrue(
             (dotnet_root / "shared" / "Microsoft.NETCore.App" / "11.0.0" / "Microsoft.NETCore.App.deps.json").is_file()
@@ -219,8 +222,10 @@ class JbLogGateTests(unittest.TestCase):
             decoy = dotnet_root / ("jb.cmd" if os.name == "nt" else "jb")
             write_executable(decoy, "exit /b 99\r\n" if os.name == "nt" else "#!/usr/bin/env sh\nexit 99\n")
             relative_results = Path(relative_base) / "results"
+            padding = max(0, 270 - len(str(scratch / "results")) - 42 - len(str(WPF_NATIVE_DLL)))
+            long_results = scratch / ("r" * padding) / "results"
             cases = (
-                ("absolute-results", scratch / "results", str(scratch / "results")),
+                ("absolute-results", long_results, str(long_results)),
                 ("relative-results", relative_results, relative_results.relative_to(ROOT).as_posix()),
             )
             for name, results_directory, configured_results in cases:
@@ -250,12 +255,11 @@ class JbLogGateTests(unittest.TestCase):
             )
             decoy = dotnet_root / ("jb.cmd" if os.name == "nt" else "jb")
             write_executable(decoy, "exit /b 99\r\n" if os.name == "nt" else "#!/usr/bin/env sh\nexit 99\n")
-            result, state, results = execute_inspect_gate(scratch, dotnet_root)
+            result, state, _ = execute_inspect_gate(scratch, dotnet_root)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(Path(state["dotnet_env"]["DOTNET_ROOT"]).resolve(), dotnet_root.resolve())
             self.assertEqual(state["dotnet_env"].get("DOTNET_MULTILEVEL_LOOKUP"), "0")
             self.assertEqual(Path(state["dotnet_which"]).resolve().parent, dotnet_root.resolve())
-            self.assertEqual(list(results.glob("dotnet10-*")), [])
 
     def test_missing_dotnet_10_components_fail_without_launching_jb(self):
         cases = {
@@ -278,7 +282,7 @@ class JbLogGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             scratch = Path(directory)
             dotnet_root = build_dotnet_fixture(scratch / "dotnet-mixed")
-            result, state, results = execute_inspect_gate(
+            result, state, _ = execute_inspect_gate(
                 scratch,
                 dotnet_root,
                 stdout_fixture=FIXTURES / "jb-log-clean.txt",
@@ -289,7 +293,6 @@ class JbLogGateTests(unittest.TestCase):
             self.assertIn("Microsoft.Bcl.AsyncInterfaces, Version=10.0.0.10", output)
             self.assertIn("::error::jb inspectcode could not load an analyzer:", output)
             self.assertFalse(Path(state["dotnet_env"]["DOTNET_ROOT"]).exists())
-            self.assertEqual(list(results.glob("dotnet10-*")), [])
 
     def test_gate_propagates_tool_report_and_finding_failures_with_cleanup(self):
         cases = (
@@ -302,7 +305,7 @@ class JbLogGateTests(unittest.TestCase):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
                 scratch = Path(directory)
                 dotnet_root = build_dotnet_fixture(scratch / "dotnet-mixed")
-                result, state, results = execute_inspect_gate(scratch, dotnet_root, **options)
+                result, state, _ = execute_inspect_gate(scratch, dotnet_root, **options)
                 output = result.stdout + result.stderr
                 if expected_code is None:
                     self.assertNotEqual(result.returncode, 0, output)
@@ -311,7 +314,6 @@ class JbLogGateTests(unittest.TestCase):
                 if expected_text is not None:
                     self.assertIn(expected_text, output)
                 self.assertFalse(Path(state["dotnet_env"]["DOTNET_ROOT"]).exists())
-                self.assertEqual(list(results.glob("dotnet10-*")), [])
 
 
 if __name__ == "__main__":

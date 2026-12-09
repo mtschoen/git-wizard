@@ -292,6 +292,7 @@ class VerifiedTreeTests(unittest.TestCase):
                 "python ci/verified_tree.py --download test-results-windows\n",
             ),
             (aislop, "python ci/verified_tree.py\n"),
+            (aislop, "python3 ci/verified_tree.py\n"),
         ):
             self.assertIn(command, source)
         for source, count in ((ci, 2), (aislop, 1)):
@@ -310,9 +311,31 @@ class VerifiedTreeTests(unittest.TestCase):
                 self.assertIn(
                     "VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}", block
                 )
-        self.assertEqual(
-            7, aislop.count("        if: steps.verified.outputs.run_id == ''\n")
-        )
+        self.assertIn("    runs-on: platform-agnostic-light\n", aislop)
+        # Every aislop step after the lookup is guarded by it; the OS-specific
+        # workspace steps add a runner.os clause to the same guard.
+        aislop_steps = aislop.split("      - name: ")[1:]
+        expected_aislop_guards = {
+            "Read aislop fork pin": "steps.verified.outputs.run_id == ''",
+            "Put the baked Node on PATH (Linux)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
+            "Setup MSBuild (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
+            "Select runner-provisioned jb, verify roslynator (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
+            "Verify runner-provisioned jb and roslynator (Linux)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
+            "Build MFTLib (native Release + Debug, managed Release) (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
+            "Build MFTLib (native and managed Release) (Linux)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
+            "Restore (full solution)": "steps.verified.outputs.run_id == ''",
+            "Build C#-capable aislop (pinned fork commit)": "steps.verified.outputs.run_id == ''",
+            "aislop quality gate": "steps.verified.outputs.run_id == ''",
+        }
+        guarded = {
+            block.splitlines()[0]: block
+            for block in aislop_steps
+            if block.splitlines()[0] in expected_aislop_guards
+        }
+        self.assertEqual(len(expected_aislop_guards), len(guarded))
+        self.assertEqual(len(aislop_steps) - 1, len(guarded))
+        for name, guard in expected_aislop_guards.items():
+            self.assertIn(f"        if: {guard}\n", guarded[name], name)
         for step in (
             "ci/gates.sh test",
             "ci/windows-gates.ps1 inspect",

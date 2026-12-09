@@ -14,13 +14,22 @@ name: aislop
 #
 # lint.csharp.projectEvaluation is on (issue 381): the scan runs jb inspectcode
 # on git-wizard.slnx and roslynator on the restored projects, and aislop
-# itself checks that they covered the solution. That needs a prepared Windows
-# workspace, matching the MFTLib/file-wizard gate shape: the MFTLib submodule
-# (Directory.Build.targets bridges its built assemblies into every project),
-# VS MSBuild for the native library (jb's own build pass compiles the solution
-# in Debug and CopyMFTLibNativeWindows errors without the Debug native dll),
-# the runner-provisioned jb and roslynator tools, and a solution restore for
-# roslynator's per-project restore evidence. ci.yml keeps its own compiler,
+# itself checks that they covered the solution. That needs a prepared
+# workspace: the MFTLib submodule (Directory.Build.targets bridges its built
+# assemblies into every project), the native library (on Windows, VS MSBuild
+# in Release and Debug, because jb's own build pass compiles the solution in
+# Debug and CopyMFTLibNativeWindows errors without the Debug native dll; on
+# Linux, the CMake Release build that CopyMFTLibNativeLinux reads for every
+# configuration), the runner-provisioned jb and roslynator tools at the fleet
+# manifest pins, and a solution restore for roslynator's per-project restore
+# evidence.
+#
+# The gate runs once per trigger on whichever runner is free, Linux or
+# Windows (owner ruling 2026-12-08, CI load). git-wizard has no C++ project
+# and every project targets net10.0, so both operating systems analyze the
+# same projects with the same pinned jb, roslynator and aislop and report the
+# same findings (MFTLib issue 1205 spike); the OS-specific steps below only
+# prepare the workspace. ci.yml keeps its own compiler,
 # analyzer, format and InspectCode gates.
 on:
   pull_request:
@@ -41,8 +50,9 @@ concurrency:
 
 jobs:
   quality-gate:
-    if: vars.WINDOWS_CI != 'off'
-    runs-on: windows-latest
+    # No WINDOWS_CI guard: the gate is not a Windows job, so switching Windows CI
+    # off must not switch the gate off with it.
+    runs-on: platform-agnostic-light
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -58,10 +68,17 @@ jobs:
         id: verified
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         continue-on-error: true
-        shell: pwsh
+        shell: bash
         env:
           VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
-        run: python ci/verified_tree.py
+        # Same interpreter names as ci.yml's two lookups: python3 on the Linux
+        # image, python on the Windows hosts.
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python ci/verified_tree.py
+          else
+            python3 ci/verified_tree.py
+          fi
       - name: Read aislop fork pin
         if: steps.verified.outputs.run_id == ''
         # Pinned by commit, not a published version - the registry publish
@@ -72,19 +89,31 @@ jobs:
         # lowercase hex sha before it reaches GITHUB_ENV - an unvalidated
         # write would let a crafted file with embedded newlines inject
         # arbitrary env vars into later steps.
+        shell: bash
         run: bash ci/aislop-gate.sh pin
-      # The runner host provisions the .NET 10 SDK and Node LTS on PATH
-      # (workflow provisioning policy; setup actions are Linux-container only,
-      # and ci.yml relies on the same host SDK). Node must satisfy tsdown's
-      # build floor (^22.18 || >=24.11): pnpm install builds the fork through
-      # its "prepare": "tsdown" lifecycle script.
-      - name: Setup MSBuild
-        if: steps.verified.outputs.run_id == ''
+      # The runner provisions the .NET 10 SDK on PATH on both operating systems
+      # (workflow provisioning policy; no setup actions). Node must satisfy
+      # tsdown's build floor (^22.18 || >=24.11): pnpm install builds the fork
+      # through its "prepare": "tsdown" lifecycle script. The Windows hosts carry
+      # Node LTS on PATH; the Linux image bakes the manifest-pinned Node under
+      # /opt/fleet, which the next step puts on PATH (the base image's own node
+      # can be older than that floor).
+      - name: Put the baked Node on PATH (Linux)
+        if: steps.verified.outputs.run_id == '' && runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source /usr/local/share/fleet-runner/image.env
+          node_bin="/opt/fleet/node-${FLEET_NODE_VERSION:?the runner image bakes no Node}/bin"
+          "$node_bin/node" --version
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Setup MSBuild (Windows)
+        if: steps.verified.outputs.run_id == '' && runner.os == 'Windows'
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
-      - name: Select runner-provisioned jb, verify roslynator
-        if: steps.verified.outputs.run_id == ''
+      - name: Select runner-provisioned jb, verify roslynator (Windows)
+        if: steps.verified.outputs.run_id == '' && runner.os == 'Windows'
         shell: pwsh
         # jb comes through the fleet tool-store resolver (same as ci.yml's
         # InspectCode gate); roslynator ships in the shared dotnet tools
@@ -96,8 +125,20 @@ jobs:
           & pwsh -NoProfile -File $resolver jb --add-to-path
           if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
           if (-not (Get-Command roslynator -ErrorAction SilentlyContinue)) { throw "roslynator is not provisioned; run runner-converge" }
-      - name: Build MFTLib (native Release + Debug, managed Release)
-        if: steps.verified.outputs.run_id == ''
+      - name: Verify runner-provisioned jb and roslynator (Linux)
+        if: steps.verified.outputs.run_id == '' && runner.os != 'Windows'
+        shell: bash
+        # The Linux image installs both as dotnet tools from the same manifest
+        # pins as the Windows tool store. Fail fast here rather than after the
+        # workspace build; aislop's failOnMissingTools would also fail closed.
+        run: |
+          set -euo pipefail
+          command -v jb || { echo "jb is not provisioned on this runner image" >&2; exit 1; }
+          command -v roslynator || { echo "roslynator is not provisioned on this runner image" >&2; exit 1; }
+          roslynator --version
+          jb inspectcode --help | head -n 1
+      - name: Build MFTLib (native Release + Debug, managed Release) (Windows)
+        if: steps.verified.outputs.run_id == '' && runner.os == 'Windows'
         shell: bash
         # ci/gates.sh native builds native and both managed assemblies in Release. Only
         # this gate also needs the Debug native library: jb inspectcode's own build pass
@@ -108,6 +149,12 @@ jobs:
         run: |
           bash ci/gates.sh native
           pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
+      - name: Build MFTLib (native and managed Release) (Linux)
+        if: steps.verified.outputs.run_id == '' && runner.os != 'Windows'
+        shell: bash
+        # The CMake build in external/MFTLib/build-linux has no configuration
+        # directory, so CopyMFTLibNativeLinux serves jb's Debug build pass from it.
+        run: bash ci/gates.sh native
       - name: Restore (full solution)
         if: steps.verified.outputs.run_id == ''
         shell: bash

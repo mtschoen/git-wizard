@@ -116,7 +116,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         await File.WriteAllTextAsync(path, "ref: refs/heads/main");
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(6, 5, "HEAD", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         Assert.That(index.Find(path), Is.Not.Null);
 
         // No reader consumes the buffered live event. The recovery alone must not satisfy the wait.
@@ -381,7 +381,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                 ".git", SyntheticJournalReason.FileDelete, directory: true)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         var delivered = await reader.MoveNextAsync().AsTask();
         Assert.That(delivered, Is.True);
         var deletedEntry = reader.Current.Entries.Single();
@@ -458,7 +458,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                 ".git", SyntheticJournalReason.FileDelete, directory: true) with { Usn = 1004 }
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1005));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1005), TestContext.CurrentContext.CancellationToken);
         var finalDelivery = await reader.MoveNextAsync().AsTask();
         Assert.That(finalDelivery, Is.True);
         var finalEntry = reader.Current.Entries.Single();

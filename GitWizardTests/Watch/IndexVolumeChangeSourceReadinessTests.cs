@@ -46,7 +46,7 @@ public class IndexVolumeChangeSourceReadinessTests
             Assert.That(source.Readiness.IsSettled, Is.False);
         }
 
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await WaitUntilAsync(() => source.Readiness.TryGet("X", out var x) && x.State == VolumeWatchState.CaughtUp);
         using (Assert.EnterMultipleScope())
         {
@@ -209,11 +209,11 @@ new Dictionary<string, string>());
         {
             var arming = source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
             await starting.Task;
-            var publishing = scripted.WatchFor('X').PublishCaughtUpAsync();
+            var publishing = scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
             await notifying.Task;
             releaseStart.TrySetResult();
             var second = await scripted.WaitForStartAsync('Y', 1, CancellationToken.None);
-            await second.PublishCaughtUpAsync();
+            await second.PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
             await arming;
             Assert.That(source.Readiness.CaughtUpVolumes, Is.EquivalentTo(["X", "Y"]));
             source.ReadinessChanged += snapshots.Enqueue;
@@ -254,8 +254,8 @@ new Dictionary<string, string>());
         await WaitUntilAsync(() => snapshots.Count >= 2);
 
         await Task.WhenAll(
-            scripted.WatchFor('X').PublishCaughtUpAsync(),
-            scripted.WatchFor('Y').PublishCaughtUpAsync());
+            scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken),
+            scripted.WatchFor('Y').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken));
 
         await arming;
         using (Assert.EnterMultipleScope())

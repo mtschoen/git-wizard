@@ -39,7 +39,7 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
         var preparing = coordinator.PrepareWatchAsync(request, session, progress, CancellationToken.None);
         await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         await AsyncCondition.WaitUntilAsync(() => reports.Any(r => r.Readiness?.TryGet("X", out var x) == true && x.State == VolumeWatchState.CatchingUp));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await preparing;
         using (Assert.EnterMultipleScope())
         {
@@ -125,7 +125,7 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
         await started;
         await AsyncCondition.WaitUntilAsync(() => connectionFired);
         await AsyncCondition.WaitUntilAsync(() => reports.Any(r => r.Phase == WatchStartupPhase.BrokerConnected));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await preparing;
 
         Assert.That(reports.Select(r => r.Phase), Does.Contain(WatchStartupPhase.RequestingElevation));

@@ -67,7 +67,7 @@ public class IndexVolumeChangeSourceCheckpointLossTests
                     Is.EqualTo([JournalCheckpointLossDetection.LiveWatch]));
             }
 
-            await scripted.WatchFor('Y').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "while-x-recovers", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+            await scripted.WatchFor('Y').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "while-x-recovers", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
             var delivered = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(delivered, Is.True);
             var current = reader.Current;
@@ -78,7 +78,7 @@ public class IndexVolumeChangeSourceCheckpointLossTests
             release.SetResult();
             await WaitUntilAsync(() => source.Readiness.TryGet("X", out var caughtUp) &&
                                        caughtUp.State == VolumeWatchState.CaughtUp);
-            await scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(51, 6, "after-recovery", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+            await scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(51, 6, "after-recovery", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
             var recovered = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
             Assert.That(recovered, Is.True);

@@ -242,7 +242,7 @@ public class IndexChangeMappingTests
             Record(targetRecord, parentRecord, renamedName, SyntheticJournalReason.RenameNewName, 1, 1001, isDirectory),
             Record(targetRecord, parentRecord, renamedName, SyntheticJournalReason.FileDelete, 1, 1002, isDirectory),
             Record(targetRecord, parentRecord, replacementName, SyntheticJournalReason.FileCreate, 2, 1003, isDirectory)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(changes, Has.Count.EqualTo(3));
         var renameChange = changes[0];

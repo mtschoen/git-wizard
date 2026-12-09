@@ -31,7 +31,7 @@ public class IndexDiscoverySupersededEntryTests
             Record(marker.RecordKey.RecordNumber, directory.RecordKey.RecordNumber, ".git", SyntheticJournalReason.FileDelete, 1, 1001),
             Record(directory.RecordKey.RecordNumber, 5, "repository", SyntheticJournalReason.FileDelete, 1, 1002),
             Record(directory.RecordKey.RecordNumber, 5, "replacement", SyntheticJournalReason.FileCreate, 2, 1003)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(directory.IsDeleted, Is.True, "The retained handle is superseded by the replacement directory.");
         Assert.Throws<InvalidOperationException>(() => _ = directory.IsDirectory);

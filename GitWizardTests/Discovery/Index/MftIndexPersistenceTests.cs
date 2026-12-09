@@ -162,7 +162,7 @@ public class MftIndexPersistenceTests
             {
                 RecordNumber = 6,                ParentRecordNumber = 5,                SequenceNumber = 1,                FileName = "renamed",                Reason = SyntheticJournalReason.RenameNewName,                FileAttributes = FileAttributes.Directory,                Timestamp = PackedIndexFixture.CompletionTimestamp,                Usn = PackedIndexFixture.NextUsn + 1
             }
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, PackedIndexFixture.NextUsn + 1));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, PackedIndexFixture.NextUsn + 1), TestContext.CurrentContext.CancellationToken);
         await changed.Task;
         Assert.That(index.Search(new SearchQuery("renamed", NameMatchMode.Exact)), Has.Count.EqualTo(1));
         await index.StopWatchingAsync(CancellationToken.None);

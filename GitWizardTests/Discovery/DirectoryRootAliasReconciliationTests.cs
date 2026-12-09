@@ -116,7 +116,7 @@ public class DirectoryRootAliasReconciliationTests
         await scripted.WaitForStartAsync('Y', 1, cancellation.Token);
         scripted.WatchFor('Y').LoseChannel(new IOException("Y journal corrupt"));
         await scripted.WaitForStartAsync('X', 1, cancellation.Token);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await startupTask;
 
         using (Assert.EnterMultipleScope())

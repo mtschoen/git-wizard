@@ -52,7 +52,7 @@ public class IndexVolumeChangeSourceCapacityTests
 
             await harness.Scripted.WatchFor('X').PublishBatchAsync([
                 PackedIndexFixture.Entry(61, 6, "later", SyntheticJournalReason.FileCreate)
-            ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1004));
+            ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1004), TestContext.CurrentContext.CancellationToken);
             Assert.That(await harness.ReadAsync(), Is.True);
             using (Assert.EnterMultipleScope())
             {
@@ -119,7 +119,7 @@ public class IndexVolumeChangeSourceCapacityTests
         await harness.Scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(60, 6, "before", SyntheticJournalReason.FileCreate),
             PackedIndexFixture.Entry(OutOfRangeRecord, 6, "huge", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
         Assert.That(await harness.ReadAsync(), Is.True);
     }
 }

@@ -88,7 +88,7 @@ public class IndexVolumeChangeSourceTests
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(6, 5, "first", SyntheticJournalReason.RenameNewName, true),
             Entry(6, 5, "second", SyntheticJournalReason.RenameNewName, true)
-        ], new SyntheticJournalCursor(JournalIdentifier, 1002));
+        ], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         var change = await observed.Task;
         await index.StopWatchingAsync(CancellationToken.None);
         await TestContext.Out.WriteLineAsync($"Entry.Path = '{change.Entry.Path}'; Path = '{change.Path}'");
@@ -277,7 +277,7 @@ public class IndexVolumeChangeSourceTests
             Entry(50, 6, "file.txt", SyntheticJournalReason.FileCreate),
             Entry(50, 6, "renamed.txt", SyntheticJournalReason.RenameNewName),
             Entry(50, 6, "renamed.txt", SyntheticJournalReason.FileDelete)
-        ], new SyntheticJournalCursor(JournalIdentifier, 1004));
+        ], new SyntheticJournalCursor(JournalIdentifier, 1004), TestContext.CurrentContext.CancellationToken);
         var firstReadResult = await firstRead;
         Assert.That(firstReadResult, Is.True);
         var firstBatch = reader.Current;
@@ -298,7 +298,7 @@ public class IndexVolumeChangeSourceTests
         var thirdEntries = reader.Current.Entries;
         Assert.That(thirdEntries.Single(), Is.EqualTo(
             new VolumeChangeEntry(@"X:\repo\renamed.txt", VolumeEntryKind.Deleted)));
-        await scripted.WatchFor('Y').PublishBatchAsync([Entry(51, 6, "other.txt", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(JournalIdentifier, 1002));
+        await scripted.WatchFor('Y').PublishBatchAsync([Entry(51, 6, "other.txt", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         Assert.That(await reader.MoveNextAsync(), Is.True);
         using (Assert.EnterMultipleScope())
         {
@@ -332,7 +332,7 @@ public class IndexVolumeChangeSourceTests
         await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
-        await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002));
+        await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         Assert.That(await pending, Is.True);
         using (Assert.EnterMultipleScope())
         {

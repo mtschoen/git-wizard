@@ -35,6 +35,9 @@ engines:
 # incomplete C# pass instead of a clean zero. ci.yml keeps its own
 # compiler/analyzer/format/InspectCode gates.
 lint:
+  # Time limit in ms for one jb inspectcode run (default 600000). The Linux preflight
+  # on a CPU-saturated host needs about 560 s cold, so the default left no margin (issue 877).
+  jbTimeout: 1200000
   csharp:
     projectEvaluation: true
 

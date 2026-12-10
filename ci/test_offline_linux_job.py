@@ -218,6 +218,25 @@ internal static class WallClockProbe
                 ]
                 self.assertEqual([expected_args], calls)
 
+    def test_linux_native_build_directory_is_ignored_by_the_submodule_and_read_back(self):
+        # The submodule must stay clean after the native gate, and every consumer reads the library from the
+        # directory the gate builds into.
+        directory = "external/MFTLib/build/linux"
+        for path in ("ci/gates.sh", "Directory.Build.targets"):
+            with self.subTest(path=path):
+                self.assertIn(directory, (ROOT / path).read_text(encoding="utf-8"))
+        gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
+        self.assertIn(f"-B {directory} ", gates)
+        submodule = ROOT / "external/MFTLib"
+        if not (submodule / ".gitignore").is_file():
+            self.skipTest("external/MFTLib is not checked out")
+        ignored = subprocess.run(
+            ["git", "-C", str(submodule), "check-ignore", "-q", "build/linux/libMFTLibNative.so"],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(0, ignored.returncode, "MFTLib's .gitignore must ignore build/linux")
+
     def test_lock_files_exist_for_every_solution_project(self):
         # Linux restores git-wizard.slnx in locked mode, so every project in it needs a lock file.
         solution = ElementTree.parse(ROOT / "git-wizard.slnx")

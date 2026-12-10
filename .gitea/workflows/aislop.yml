@@ -159,7 +159,7 @@ jobs:
       - name: Build MFTLib (native and managed Release) (Linux)
         if: steps.verified.outputs.run_id == '' && runner.os != 'Windows'
         shell: bash
-        # The CMake build in external/MFTLib/build-linux has no configuration
+        # The CMake build in external/MFTLib/build/linux has no configuration
         # directory, so CopyMFTLibNativeLinux serves jb's Debug build pass from it.
         run: bash ci/gates.sh native
       - name: Restore (full solution)

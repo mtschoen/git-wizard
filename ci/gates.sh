@@ -18,8 +18,8 @@ case "${1:?gate required}" in
         if $windows; then
             pwsh -NoProfile -File ci/windows-gates.ps1 native
         else
-            cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-            cmake --build external/MFTLib/build-linux
+            cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build external/MFTLib/build/linux
         fi
         # GitWizard ships MFTLib's assembly and symbols from this gate, but on Gitea CI the submodule's
         # ../MFTLib.git origin resolves to this forge, which SourceLink.GitHub cannot map. Those builds

@@ -5,7 +5,7 @@
 
        git-wizard needs MFTLib 0.3.0 (FileIndex and IElevationProvider), not yet on NuGet. MFTLib is a
        git submodule pinned at external/MFTLib and built FROM SOURCE on each platform:
-         - native: MSVC vcxproj on Windows / CMake into external/MFTLib/build-linux on Linux
+         - native: MSVC vcxproj on Windows / CMake into external/MFTLib/build/linux on Linux
          - managed: `dotnet build external/MFTLib/MFTLib/MFTLib.csproj -p:Platform=x64`
        Every git-wizard project consumes MFTLib as a built ASSEMBLY (HintPath <Reference>); a
        ProjectReference would drag the native vcxproj into every consumer's build graph, which
@@ -102,12 +102,12 @@
   <Target Name="CopyMFTLibNativeLinux" AfterTargets="Build"
           Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(TargetFramework)' != '' And $([MSBuild]::IsOSPlatform('Linux'))">
     <ItemGroup>
-      <_MFTLibNativeSo Include="$(MSBuildThisFileDirectory)external/MFTLib/build-linux/libMFTLibNative.so" />
+      <_MFTLibNativeSo Include="$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so" />
     </ItemGroup>
-    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)external/MFTLib/build-linux/libMFTLibNative.so')"
-             Text="libMFTLibNative.so not found (external/MFTLib/build-linux). Managed-only build proceeds; to build the native: cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; cmake --build external/MFTLib/build-linux" />
+    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')"
+             Text="libMFTLibNative.so not found (external/MFTLib/build/linux). Managed-only build proceeds; to build the native: cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; cmake --build external/MFTLib/build/linux" />
     <Copy SourceFiles="@(_MFTLibNativeSo)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
-          Condition="Exists('$(MSBuildThisFileDirectory)external/MFTLib/build-linux/libMFTLibNative.so')" />
+          Condition="Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')" />
   </Target>
 
   <!-- (2c/2d) Publish participation - the AfterTargets="Build" copies above populate $(OutDir),
@@ -126,9 +126,9 @@
   </Target>
 
   <Target Name="PublishMFTLibNativeLinux" BeforeTargets="ComputeFilesToPublish"
-          Condition="'$(MSBuildProjectExtension)' == '.csproj' And $([MSBuild]::IsOSPlatform('Linux')) And Exists('$(MSBuildThisFileDirectory)external/MFTLib/build-linux/libMFTLibNative.so')">
+          Condition="'$(MSBuildProjectExtension)' == '.csproj' And $([MSBuild]::IsOSPlatform('Linux')) And Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')">
     <ItemGroup>
-      <ResolvedFileToPublish Include="$(MSBuildThisFileDirectory)external/MFTLib/build-linux/libMFTLibNative.so">
+      <ResolvedFileToPublish Include="$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so">
         <RelativePath>libMFTLibNative.so</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>

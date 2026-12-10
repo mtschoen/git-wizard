@@ -1,13 +1,15 @@
-param([Parameter(Mandatory)][ValidateSet('native', 'inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
+param([Parameter(Mandatory)][ValidateSet('native', 'msbuild', 'inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-if ($Gate -eq 'native') {
+if ($Gate -eq 'native' -or $Gate -eq 'msbuild') {
     $msbuild = Get-Command msbuild -ErrorAction SilentlyContinue
     if (-not $msbuild) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-        $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/amd64/MSBuild.exe' | Select-Object -First 1
+        $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/amd64/MSBuild.exe' | Select-Object -First 1
     }
     if (-not $msbuild) { throw 'Visual Studio amd64 MSBuild is required' }
+    # init.py reports this gate as a prerequisite: print the MSBuild the native gate would use.
+    if ($Gate -eq 'msbuild') { Write-Output "$msbuild"; exit 0 }
     # Debug is a documented input too: jb inspectcode's own build pass compiles the
     # solution in Debug, so the aislop quality gate needs x64/Debug/MFTLibNative.dll
     # for CopyMFTLibNativeWindows (Directory.Build.targets).

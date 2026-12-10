@@ -300,7 +300,7 @@ Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts instal
 fake name into the fake directory first or the test fails, and git discovery stops at the scratch
 directory so a real git can never adopt the enclosing checkout and reach its remote.
 `ci/test_ci_complete_job.py` owns the final-job `needs` inventory. `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
-clean/status failures. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
+clean/status failures. `ci/init.py` / `ci/test_init.py` own the post-clean restore and build recipe behind `init.ps1`, `init.sh` and `init.bat`. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
 verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and
 `.editorconfig`; `.aislop/config.yml`, `.aislop/fork-commit` and
 `ci/aislop-gate.sh` define the scanner gate. Release secrets, mirror order,

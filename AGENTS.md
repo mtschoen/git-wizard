@@ -18,8 +18,8 @@ screenshot tool and NUnit tests. Open the linked reference before changing its a
 ## Build
 
 Initialize with `.\init.ps1` (cmd: `.\init.bat`) or `./init.sh`; add `-Build` /
-`--build` for builds. Keep cmd's `.\` prefix. Init checks, never installs,
-prerequisites; see [building and testing](docs/testing.md).
+`--build` for builds. Keep cmd's `.\` prefix. The recipe is `ci/init.py`; init checks,
+never installs, prerequisites (Python 3.10+ too); see [building and testing](docs/testing.md).
 
 MFTLib is pinned at `external/MFTLib`. Initialize it with
 `git submodule update --init`. Use `bash ci/gates.sh native` for the shared

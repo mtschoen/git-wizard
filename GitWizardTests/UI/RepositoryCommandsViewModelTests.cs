@@ -124,10 +124,21 @@ public class RepositoryCommandsViewModelTests
         TempRepoFixture.RunGit(fixture.Path, "branch", "-D", branchName);
         var dialogs = new StubUserDialogs();
         await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+        // The stub dispatcher runs the posted alert and then the posted error inline, so the logged error is the
+        // last step of the failure path.
+        var errorLogged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errorLog = viewModel.ErrorLog;
+        errorLog.PropertyChanged += (_, _) =>
+        {
+            if (errorLog.Count > 0)
+            {
+                errorLogged.TrySetResult();
+            }
+        };
 
         viewModel.Commands.CheckoutMatchingBranch(node);
 
-        await AsyncCondition.WaitUntilAsync(() => viewModel.ErrorLog.Count == 1 && dialogs.AlertCalls.Count == 1);
+        await errorLogged.Task;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Checkout Failed"));

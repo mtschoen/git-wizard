@@ -179,10 +179,10 @@ each timer it creates) to `RepositoryWatchService` and writes batches through
 `PacedVolumeChangeSource`, so it expires each window by advancing the clock. A real child
 process waits through `ChildProcessWaits.WaitForExit` or `WaitForExitAsync` with the test's
 cancellation token, which kills the child when the run is cancelled.
-Not yet banned, because tests still use them: `Stopwatch` and the `Task.Delay(int)` poll inside
-`AsyncCondition`, and the four `SpinWait.SpinUntil(Func<bool>, TimeSpan)` polls in the
-index-source completion and recovery tests. Those polls run inside MFTLib delivery hooks and wait
-for library state that has no event of its own.
+Not yet banned, because a test still uses them: `Stopwatch` and the `Task.Delay(int)` poll inside
+`AsyncCondition`. Its one remaining caller is the concurrent-save harness in
+`ReportSaveSnapshotTests`, which waits for a thread to park on a private lock that raises no
+signal; that site is awaiting an owner decision. `SpinWait.SpinUntil` is banned in every overload.
 Cleanup in `TempDirectoryCleanup` retries without waiting and reports trees it cannot delete.
 Assembly teardown tries again and reports any remaining failure.
 
@@ -260,7 +260,7 @@ the main doubles and fixtures are inventoried below.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
-- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time sites (`AsyncCondition` polling, `SpinWait.SpinUntil` polls) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
+- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time site (`AsyncCondition` polling) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
 - `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
 - `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
 - `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.

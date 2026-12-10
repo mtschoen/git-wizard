@@ -591,7 +591,7 @@ public class MainViewModelLiveEventTests
     }
 
     [Test]
-    public async Task ApplyLiveEvent_DeletedThenCreatedThenDeletedSamePath_Direct_RemovesNode()
+    public async Task ApplyLiveEvent_DeletedThenCreatedThenDeletedSamePath_OnDiskRepository_RemovesNode()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var dispatcher = new QueuedUiDispatcher();

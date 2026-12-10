@@ -136,6 +136,57 @@ public class RepositoryDiscoveryCoordinatorTests
             options => broker.ConfigureOptions(options) with { Producer = ProducerSelection.MftOnly, MftSource = null });
 
     [Test]
+    public async Task NoConfiguredIndexRoots_NeverOpensAnIndex()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Ordinary, false, false, []);
+        var dependencies = new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS crawler invoked"),
+            OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Empty search paths must not open an index."),
+            ReadListAsync = _ => Task.FromResult<string[]?>(null),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = (_, _) => true,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        };
+
+        await using var result = await new RepositoryDiscoveryCoordinator(dependencies)
+            .DiscoverAsync(request, null, CancellationToken.None);
+
+        Assert.That(result.Inventory.Paths, Is.Empty);
+    }
+
+    [Test]
+    public async Task NotWindows_NeverOpensAnIndex()
+    {
+        using var files = new PackedIndexFixture();
+        var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
+        var crawled = new List<string>();
+        var dependencies = new RepositoryDiscoveryDependencies
+        {
+            IsWindows = false,
+            IsLinux = false,
+            CrawlRootAsync = (_, root, _) =>
+            {
+                crawled.Add(root);
+                return Task.FromResult(new RecursiveDiscovery([], [], new Dictionary<string, string>()));
+            },
+            OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Only Windows opens an index."),
+            ReadListAsync = _ => Task.FromResult<string[]?>(null),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = (_, _) => true,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        };
+
+        await using var result = await new RepositoryDiscoveryCoordinator(dependencies)
+            .DiscoverAsync(request, null, CancellationToken.None);
+
+        Assert.That(crawled, Is.EqualTo([files.TreePath]).IgnoreCase);
+    }
+
+    [Test]
     public async Task OrdinaryAllowedNonemptyList_UsesList_NoIndexOpen_NoCrawler()
     {
         using var files = new PackedIndexFixture();

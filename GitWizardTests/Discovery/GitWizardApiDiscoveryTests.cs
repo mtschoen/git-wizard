@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
@@ -216,33 +215,5 @@ public class GitWizardApiDiscoveryTests
         }
 
         Assert.That(paths, Does.Contain(tempRepo).IgnoreCase);
-    }
-
-    [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_EmptySearchPaths_ReturnsFalse()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Ignore("MFT is Windows-only.");
-        }
-
-        var config = new GitWizardConfiguration();
-        var paths = new SortedSet<string>();
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(config, paths);
-        Assert.That(result.Success, Is.False);
-    }
-
-    [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_ReturnsFalse_OnNonWindows()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Ignore("MFT scanning is Windows-only; the non-Windows early-return is only reachable off Windows.");
-        }
-
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            new GitWizardConfiguration(), new SortedSet<string>());
-
-        Assert.That(result.Success, Is.False);
     }
 }

@@ -52,20 +52,6 @@ public class BrokerDiscoveryTests
     }
 
     [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_NoMft_ReturnsFalseWithoutScanning()
-    {
-        var configuration = new GitWizardConfiguration { SearchPaths = { @"X:\" } };
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            configuration, paths, noMft: true);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(paths, Is.Empty);
-        }
-    }
-
-    [Test]
     public async Task Discovery_ZeroSelectedDrives_DoesNotInvokeConnectionFactory()
     {
         var calls = 0;
@@ -106,18 +92,6 @@ public class BrokerDiscoveryTests
         }
         await owner.DisposeAsync();
         Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
-    }
-
-    [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_NoMft_ReturnsFalseAndNullIndex()
-    {
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            new GitWizardConfiguration(), new List<string>(), noMft: true);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-        }
     }
 
     [Test]

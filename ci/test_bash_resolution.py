@@ -35,10 +35,11 @@ class BashResolutionTests(unittest.TestCase):
     def test_current_directory_and_empty_entries_are_not_searched(self):
         checked = []
         current_bash = os.path.abspath("bash.exe")
+        current_git = os.path.abspath("git.exe")
 
         def executable(candidate):
             checked.append(candidate)
-            return candidate == current_bash
+            return candidate in (current_bash, current_git)
 
         with self.assertRaises(FileNotFoundError):
             bash_resolution.resolve_bash(
@@ -46,7 +47,29 @@ class BashResolutionTests(unittest.TestCase):
                 is_windows=True,
                 is_executable=executable,
             )
-        self.assertEqual([os.path.abspath("elsewhere/bash.exe")], checked)
+        self.assertEqual(
+            [
+                os.path.abspath("elsewhere/bash.exe"),
+                os.path.abspath("elsewhere/git.exe"),
+            ],
+            checked,
+        )
+
+    def test_current_directory_git_cannot_override_git_on_path(self):
+        current_git = os.path.abspath("git.exe")
+        path_git = os.path.abspath("Git/cmd/git.exe")
+        path_bash = os.path.abspath("Git/bin/bash.exe")
+        parent_bash = os.path.join(
+            os.path.dirname(os.getcwd()), "bin", "bash.exe"
+        )
+        executables = {current_git, path_git, path_bash, parent_bash}
+
+        resolved = bash_resolution.resolve_bash(
+            search_path="Git/cmd",
+            is_windows=True,
+            is_executable=lambda candidate: candidate in executables,
+        )
+        self.assertEqual(path_bash, resolved)
 
     def test_relative_entry_returns_absolute_path(self):
         resolved = bash_resolution.resolve_bash(
@@ -82,6 +105,107 @@ class BashResolutionTests(unittest.TestCase):
             )
         for entry in entries:
             self.assertIn(entry, str(raised.exception))
+
+    def test_windows_without_bash_on_path_uses_the_git_install_of_git_on_path(self):
+        git_root = os.path.abspath("Git")
+        expected = os.path.join(git_root, "bin", "bash.exe")
+        cases = {
+            "cmd": ("Git/cmd", os.path.abspath("Git/cmd/git.exe")),
+            "bin": ("Git/bin", os.path.abspath("Git/bin/git.exe")),
+            "mingw64": (
+                "Git/mingw64/bin",
+                os.path.abspath("Git/mingw64/bin/git.exe"),
+            ),
+        }
+        for name, (git_dir, git_executable) in cases.items():
+            with self.subTest(layout=name):
+                executables = {git_executable, expected}
+                resolved = bash_resolution.resolve_bash(
+                    search_path=os.pathsep.join(("Windows/System32", git_dir)),
+                    is_windows=True,
+                    is_executable=lambda candidate, executables=executables: (
+                        candidate in executables
+                    ),
+                )
+                self.assertEqual(expected, resolved)
+
+    def test_windows_git_install_does_not_probe_parent_or_usr_bin(self):
+        mingit_git = os.path.abspath("Tools/MinGit/cmd/git.exe")
+        unrelated_parent_bash = os.path.abspath("Tools/bin/bash.exe")
+        direct_shell = os.path.abspath("Tools/MinGit/usr/bin/bash.exe")
+        executables = {mingit_git, unrelated_parent_bash, direct_shell}
+        with self.assertRaises(FileNotFoundError) as raised:
+            bash_resolution.resolve_bash(
+                search_path="Tools/MinGit/cmd",
+                is_windows=True,
+                is_executable=lambda candidate: candidate in executables,
+            )
+        message = str(raised.exception)
+        self.assertIn(os.path.abspath("Tools/MinGit/bin/bash.exe"), message)
+        self.assertNotIn(unrelated_parent_bash, message)
+        self.assertNotIn(direct_shell, message)
+
+    def test_windows_unrecognized_git_layout_reports_layout(self):
+        custom_git = os.path.abspath("Tools/Custom/git.exe")
+        with self.assertRaisesRegex(
+            FileNotFoundError, "not in a Git for Windows layout"
+        ):
+            bash_resolution.resolve_bash(
+                search_path="Tools/Custom",
+                is_windows=True,
+                is_executable=lambda candidate: candidate == custom_git,
+            )
+
+    def test_bash_on_path_wins_over_the_git_install(self):
+        checked = []
+
+        def executable(candidate):
+            checked.append(candidate)
+            return True
+
+        resolved = bash_resolution.resolve_bash(
+            search_path="Other/bin" + os.pathsep + "Git/cmd",
+            is_windows=True,
+            is_executable=executable,
+        )
+        expected = os.path.abspath("Other/bin/bash.exe")
+        self.assertEqual(expected, resolved)
+        self.assertEqual([expected], checked)
+
+    def test_non_windows_never_consults_git(self):
+        checked = []
+
+        def executable(candidate):
+            checked.append(candidate)
+            return False
+
+        with self.assertRaises(FileNotFoundError):
+            bash_resolution.resolve_bash(
+                search_path="bin",
+                is_windows=False,
+                is_executable=executable,
+            )
+        self.assertEqual([os.path.abspath("bin/bash")], checked)
+
+    def test_windows_failure_names_the_git_location_probed(self):
+        git_executable = os.path.abspath("Git/cmd/git.exe")
+        with self.assertRaises(FileNotFoundError) as raised:
+            bash_resolution.resolve_bash(
+                search_path="Git/cmd",
+                is_windows=True,
+                is_executable=lambda candidate: candidate == git_executable,
+            )
+        message = str(raised.exception)
+        self.assertIn("Git/cmd", message)
+        self.assertIn(os.path.join(os.path.abspath("Git"), "bin", "bash.exe"), message)
+
+    def test_windows_failure_without_git_says_so(self):
+        with self.assertRaisesRegex(FileNotFoundError, "git is not on PATH"):
+            bash_resolution.resolve_bash(
+                search_path="bin",
+                is_windows=True,
+                is_executable=lambda candidate: False,
+            )
 
     def test_empty_path_raises_without_probing(self):
         for search_path in ("", os.pathsep):

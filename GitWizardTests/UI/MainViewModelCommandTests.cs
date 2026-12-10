@@ -111,7 +111,8 @@ public class MainViewModelCommandTests
         var clock = new ControlledDelayClock();
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         await using var viewModel = TestViewModels.Create(timeProvider: clock);
-        var repository = new GitWizardRepository(fixture.Path) { RefreshTimeSeconds = double.NaN };
+        var refreshClock = new RefreshCompletionClock();
+        var repository = new GitWizardRepository(fixture.Path) { RefreshClock = refreshClock };
         viewModel.RepositoryList.AddRepository(repository, streaming: false);
         var node = viewModel.RepositoryList.Repositories.Single();
         node.Status = RefreshStatus.Success;
@@ -122,7 +123,7 @@ public class MainViewModelCommandTests
         }
         finally
         {
-            await AsyncCondition.WaitUntilAsync(() => !double.IsNaN(repository.RefreshTimeSeconds));
+            await refreshClock.Completed;
             clock.Timer?.Fire();
         }
     }

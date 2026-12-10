@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
@@ -354,13 +353,13 @@ public class MftIndexSessionTests
     {
         await using var broker = new BlockBrokerFixture();
         broker.ParseProgressToReport = (600_000, 1_200_000);
-        var samples = new ConcurrentQueue<IndexScanProgress>();
+        var samples = new AwaitableLog<IndexScanProgress>();
         // The host keeps only the newest unsent progress sample, so hold the scan until the client has
         // relayed the parse sample; the block writer's own progress would otherwise replace it.
-        broker.AfterParseProgressAsync = _ => AsyncCondition.WaitUntilAsync(
-            () => samples.Any(sample => sample.Phase == IndexScanPhase.Scanning));
+        broker.AfterParseProgressAsync = cancellationToken => samples
+            .WhenAsync(sample => sample.Phase == IndexScanPhase.Scanning).WaitAsync(cancellationToken);
         await using var session = await MftIndexSession.OpenAsync([broker.Drive('X')],
-            broker.CreateSession(), broker.CacheDirectory, new ProgressSink<IndexScanProgress>(samples.Enqueue),
+            broker.CreateSession(), broker.CacheDirectory, new ProgressSink<IndexScanProgress>(samples.Add),
             CancellationToken.None, configureOptions: broker.ConfigureOptions);
 
         Assert.That(samples.Where(sample => sample.Phase == IndexScanPhase.Scanning).ToArray(), Has.Length.EqualTo(1));

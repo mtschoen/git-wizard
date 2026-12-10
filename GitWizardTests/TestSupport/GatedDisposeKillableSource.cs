@@ -8,6 +8,8 @@ namespace GitWizardTests.UI;
 sealed class GatedDisposeKillableSource : IVolumeChangeSource
 {
     readonly TaskCompletionSource _releaseDispose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _disposeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Lock _gate = new();
     Action<string>? _sourceDied;
     string? _deathReason;
@@ -34,13 +36,13 @@ sealed class GatedDisposeKillableSource : IVolumeChangeSource
         }
     }
 
-    public bool IsArmed { get; private set; }
-    public bool DisposeStarted { get; private set; }
+    public Task Armed => _armed.Task;
+    public Task DisposeStartedSignal => _disposeStarted.Task;
 
     public Task<VolumeArmResult> ArmAndCatchUpAsync(
         IReadOnlyCollection<string> volumes, CancellationToken ct)
     {
-        IsArmed = true;
+        _armed.TrySetResult();
         return Task.FromResult(new VolumeArmResult(
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), []));
     }
@@ -65,7 +67,7 @@ sealed class GatedDisposeKillableSource : IVolumeChangeSource
 
     public async ValueTask DisposeAsync()
     {
-        DisposeStarted = true;
+        _disposeStarted.TrySetResult();
         await _releaseDispose.Task.ConfigureAwait(false);
     }
 }

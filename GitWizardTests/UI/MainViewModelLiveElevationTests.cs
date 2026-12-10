@@ -2,6 +2,7 @@ using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
+using GitWizardUI.ViewModels;
 using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.UI;
@@ -91,9 +92,17 @@ public class MainViewModelLiveElevationTests
             return coordinator.PrepareWatchAsync(WatchRequest(rootPath), prepared, progress, cancellationToken);
         };
 
+        var couldNotStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.StatusHeader.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName == nameof(StatusHeaderViewModel.HeaderText)
+                && viewModel.StatusHeader.HeaderText.Contains("could not start"))
+            {
+                couldNotStart.TrySetResult();
+            }
+        };
         await viewModel.LiveWatch.ToggleLiveAsync();
-        await AsyncCondition.WaitUntilAsync(() => viewModel.StatusHeader.HeaderText.Contains("could not start"),
-            TestTimeouts.ShortHangGuard);
+        await couldNotStart.Task;
 
         using (Assert.EnterMultipleScope())
         {

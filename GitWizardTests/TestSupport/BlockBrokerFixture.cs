@@ -17,7 +17,8 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     static readonly SyntheticJournalCursor CaughtUpCursor = new(100UL, 1500L);
     static readonly SyntheticJournalCursor WatchCursor = new(100UL, 2000L);
 
-    readonly PackedIndexFixture _files = new();
+    readonly ControlledDelayClock _clock = new();
+    readonly PackedIndexFixture _files = new(onDisk: true);
     readonly List<InProcessBrokerHandle> _processes = [];
     readonly ScriptedBrokerVolumes _volumes;
     InProcessBrokerHandle? _handle;
@@ -111,7 +112,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         ConnectionCount++;
-        var handle = BrokerTestHarness.StartInProcess(_volumes);
+        var handle = BrokerTestHarness.StartInProcess(_volumes, _clock);
         lock (_processes)
         {
             _processes.Add(handle);
@@ -147,9 +148,10 @@ sealed class BlockBrokerFixture : IAsyncDisposable
         if (DisconnectOnScan)
         {
             // The scan fails only once the client has seen its process end, so the failure the
-            // client observes is the crash, never an ordinary scan error.
+            // client observes is the crash, never an ordinary scan error. Crash() tears down the
+            // host pipe and can cancel scan.CancellationToken, so do not let it cut the fence short.
             _handle!.Crash();
-            Shutdown.Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+            Shutdown.Wait(CancellationToken.None);
             throw new IOException("The broker host crashed during the scan.");
         }
         if (_scanError != null && (FailedDrive == null || FailedDrive == scan.Volume.ToString()))
@@ -162,7 +164,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
             scan.ReportParsed(sample.RecordsParsed, sample.TotalRecords);
         }
 
-        AfterParseProgressAsync?.Invoke(scan.CancellationToken).Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+        AfterParseProgressAsync?.Invoke(scan.CancellationToken).Wait(scan.CancellationToken);
         return YieldRecords(scan.CancellationToken);
     }
 
@@ -172,7 +174,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
         yield return [Directory(5, ".", 5)];
         if (MidScanAsync is { } midScan)
         {
-            midScan(cancellationToken).Wait(TestTimeouts.BrokerHangGuard, CancellationToken.None);
+            midScan(cancellationToken).Wait(cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -220,7 +222,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
             yield return (WatchEntries, WatchCursor);
         }
 
-        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        await CancellationWaits.UntilCancelledAsync(cancellationToken).ConfigureAwait(false);
     }
 
     UsnJournalGrowthResult GrowJournal(VolumeKey drive, UsnJournalSettings target, bool allowAboveMaximumRecommendedSize) =>

@@ -12,7 +12,6 @@ public class GitWizardConfigurationTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
 
         // Redirect the data dir to a temp folder so GetGlobalConfigurationPath() resolves there,
         // NOT the real ~/.GitWizard. Without this, SaveGlobalConfiguration_SavesConfiguration writes
@@ -235,22 +234,6 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public async Task LegacyDismissalsAreResetWithoutLosingOtherSettings()
-    {
-        var path = GitWizardConfiguration.GetGlobalConfigurationPath();
-        await File.WriteAllTextAsync(path, "{\"ignoredJournalWarnings\":[1],\"forkPath\":\"fixture\"}");
-
-        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(path);
-
-        Assert.That(loaded, Is.Not.Null);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(loaded!.IgnoredJournalWarnings, Is.Empty);
-            Assert.That(loaded.ForkPath, Is.EqualTo("fixture"));
-        }
-    }
-
-    [Test]
     public async Task FullWidthDismissalsRoundTripWithoutLowHalfCollisions()
     {
         const ulong first = 0x0000000100000001;
@@ -266,6 +249,39 @@ public class GitWizardConfigurationTests
         {
             Assert.That(loaded!.IgnoredJournalWarnings, Is.EqualTo([first, second]));
             Assert.That(loaded.IgnoredJournalWarnings, Does.Not.Contain(1UL));
+        }
+    }
+
+    [Test]
+    public async Task LegacyV2DismissalsLoadAndSaveUnderCurrentKey()
+    {
+        const ulong serial = 0x0000000100000001;
+        var legacyPath = Path.Combine(_tempRoot!, "legacy-v2-dismissals.json");
+        await File.WriteAllTextAsync(legacyPath,
+            $$"""
+            {
+              "forkPath": "/custom/fork",
+              "ignoredJournalWarningsV2": [{{serial}}]
+            }
+            """);
+
+        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(legacyPath);
+
+        Assert.That(loaded, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded!.IgnoredJournalWarnings, Is.EqualTo([serial]));
+            Assert.That(loaded.ForkPath, Is.EqualTo("/custom/fork"));
+        }
+
+        var savedPath = Path.Combine(_tempRoot!, "migrated-dismissals.json");
+        await loaded.SaveAsync(savedPath);
+        var savedJson = await File.ReadAllTextAsync(savedPath);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(savedJson, Does.Contain("\"ignoredJournalWarnings\""));
+            Assert.That(savedJson, Does.Contain(serial.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.That(savedJson, Does.Not.Contain("ignoredJournalWarningsV2"));
         }
     }
 
@@ -298,6 +314,27 @@ public class GitWizardConfigurationTests
             "The cached configuration path should complete synchronously without I/O.");
         var result = await task;
         Assert.That(result, Is.SameAs(loadedConfiguration));
+    }
+
+    [Test]
+    public async Task GetGlobalConfigurationAsync_WhenFirstReadCanceled_DoesNotCacheDefaults()
+    {
+        var savedSearchRoot = Path.Combine(_tempRoot!, "saved-search-root");
+        var saved = new GitWizardConfiguration();
+        saved.SearchPaths.Add(savedSearchRoot);
+        await saved.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath(), TestContext.CurrentContext.CancellationToken);
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var cancellationToken = cts.Token;
+
+        Assert.That(
+            async () => await GitWizardConfiguration.GetGlobalConfigurationAsync(cancellationToken),
+            Throws.InstanceOf<OperationCanceledException>());
+
+        var loaded = await GitWizardConfiguration.GetGlobalConfigurationAsync(TestContext.CurrentContext.CancellationToken);
+        Assert.That(loaded.SearchPaths, Is.EqualTo([savedSearchRoot]),
+            "A canceled first read must not memoize default configuration in place of the saved file.");
     }
 
     [Test]

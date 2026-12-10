@@ -6,8 +6,6 @@ namespace GitWizardTests.TestSupport;
 
 sealed class CliDiscoveryFixture : IAsyncDisposable
 {
-    const string SubstMutexName = @"Global\GitWizardTests.SubstDrive";
-
     readonly string _command;
     readonly string[] _extraArgs;
     string? _substDrive;
@@ -36,8 +34,6 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
         _command = command;
         NoMft = noMft;
         _extraArgs = extraArgs;
-
-        GitWizardLog.SilentMode = true;
 
         try
         {
@@ -143,22 +139,22 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
 
     static int RunSubstWithMutex(string arguments, string operationDescription)
     {
-        using var mutex = new Mutex(initiallyOwned: false, SubstMutexName);
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("subst drive mappings exist only on Windows.");
+        }
+
+        using var mutex = SubstMutex.Open();
         var acquired = false;
         try
         {
             try
             {
-                acquired = mutex.WaitOne(TestTimeouts.HangGuard);
+                acquired = mutex.WaitOne();
             }
             catch (AbandonedMutexException)
             {
                 acquired = true;
-            }
-
-            if (!acquired)
-            {
-                throw new TimeoutException($"Timed out waiting for subst mutex while {operationDescription}.");
             }
 
             var startInfo = new ProcessStartInfo("subst", arguments)
@@ -172,13 +168,7 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
                 throw new InvalidOperationException($"Could not start subst while {operationDescription}.");
             }
 
-            if (!process.WaitForExit((int)TestTimeouts.HangGuard.TotalMilliseconds))
-            {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit();
-                throw new TimeoutException($"Timed out while {operationDescription} with subst.");
-            }
-
+            ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
             return process.ExitCode;
         }
         finally
@@ -240,6 +230,8 @@ sealed class CliDiscoveryFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // CliParser.Parse in RunAsync sets SilentMode to false; restore the assembly default.
+        GitWizardLog.SilentMode = true;
         Dependencies.Dispose();
 
         if (_substDrive is not null)

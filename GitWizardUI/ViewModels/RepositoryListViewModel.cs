@@ -197,8 +197,8 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             return;
         }
 
-        // ApplyFilterAndGrouping marshals its UI swap internally, so it is safe to invoke from
-        // this thread-pool continuation.
+        // ApplyFilterAndGrouping marshals its rebuild and swap onto the UI thread, so it is safe
+        // to invoke from this thread-pool continuation.
         ApplyFilterAndGrouping();
     }
 
@@ -212,6 +212,23 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     // is posted to the UI thread ahead of this one) can never consume this call's suppression or
     // have its own suppressed by it (pr-crew round-9 review of PR #241/#243).
     internal void ApplyFilterAndGrouping(bool suppressAnchorCapture = false)
+    {
+        // AllRepositories and PendingGroups are plain collections owned by the UI thread: every
+        // mutator runs there, so the rebuild that enumerates and clears them runs there too. A
+        // caller on another thread (RefreshAsync's ConfigureAwait(false) tail, the search
+        // debounce) re-enters on the UI thread, where the rebuild and the swap run back to back
+        // with no other UI callback between them.
+        if (_ui.IsOnUiThread)
+        {
+            RebuildAndSwapOnUiThread(suppressAnchorCapture);
+        }
+        else
+        {
+            _ui.Post(() => RebuildAndSwapOnUiThread(suppressAnchorCapture));
+        }
+    }
+
+    void RebuildAndSwapOnUiThread(bool suppressAnchorCapture)
     {
         // When both grouping and a status filter are active, UpdateCompletedRepository reconciles
         // membership against ParentHeaders and PendingGroups on the UI thread; build the detached
@@ -227,14 +244,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             resolveCollection = () => newCollection;
         }
 
-        if (_ui.IsOnUiThread)
-        {
-            SwapInRepositories(resolveCollection, suppressAnchorCapture);
-        }
-        else
-        {
-            _ui.Post(() => SwapInRepositories(resolveCollection, suppressAnchorCapture));
-        }
+        SwapInRepositories(resolveCollection, suppressAnchorCapture);
     }
 
     ObservableCollection<RepositoryNodeViewModel> RebuildRepositoryCollection()
@@ -295,11 +305,8 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     }
 
     // Swap the collection on the UI thread. The view hooks snapshot/restore the ListBox
-    // ScrollViewer offset (whose getter enforces UI-thread affinity), and RefreshAsync reaches
-    // ApplyFilterAndGrouping on a thread-pool thread via its ConfigureAwait(false) continuation - so an
-    // inline swap there throws "Call from invalid thread", so the swap must run on the UI
-    // thread while ungrouped and unfiltered builds stay off-thread to preserve the off-screen-build
-    // perf win.
+    // ScrollViewer offset (whose getter enforces UI-thread affinity), and ApplyFilterAndGrouping
+    // only reaches this method on the UI thread, together with the rebuild that feeds it.
     // The header's repository/group count is computed here, after the swap, rather than as a
     // separate call below: computing it on the calling thread right after posting an async
     // swap would read the OLD Repositories collection, showing a stale group count until some

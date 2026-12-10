@@ -2,7 +2,6 @@ using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -27,12 +26,13 @@ public class IndexVolumeChangeSourceRecoveryTests
         files.BeforeProduceAsync = (_, token) => release.Task.WaitAsync(token);
         var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await using var sourceLifetime = source;
+        using var signals = new WatchSignals(source, owner.Indices);
         var service = new RepositoryWatchService(source, [@"X:\oldrepo", @"X:\keptrepo"], [@"X:\"],
             TimeSpan.Zero, includeTempDirectories: true);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var events = new List<RepositoryChangeEvent>();
-        var run = ConsumeAsync(service, events, cancellation.Token);
-        await WaitUntilAsync(() => source.Readiness.TryGet("X", out var status) && status.State == VolumeWatchState.CaughtUp);
+        var run = ConsumeAsync(service, events, signals, cancellation.Token);
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var status) && status.State == VolumeWatchState.CaughtUp);
 
         // Subscribed only now, so the first CaughtUp it sees is the recovered drive's.
         var recoveredCaughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -44,14 +44,14 @@ public class IndexVolumeChangeSourceRecoveryTests
             }
         };
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await WaitUntilAsync(() => owner.Indices.Select(owned => owned.Status).Single(drive => drive.Root == new VolumeKey('X')).Watch.State ==
+        await signals.WhenAsync(() => owner.Indices.Select(owned => owned.Status).Single(drive => drive.Root == new VolumeKey('X')).Watch.State ==
                                    WatchState.Recovering);
         Directory.Delete(Path.Combine(files.TreePath, "oldrepo"), recursive: true);
         files.AddMarker("newrepo");
         release.SetResult();
 
-        await recoveredCaughtUp.Task.WaitAsync(TestTimeouts.HangGuard);
-        await WaitUntilAsync(() =>
+        await recoveredCaughtUp.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        await signals.WhenAsync(() =>
         {
             lock (events)
             {
@@ -74,6 +74,65 @@ public class IndexVolumeChangeSourceRecoveryTests
     }
 
     [Test]
+    public async Task OwnWriteObservation_FindsPlainFileAfterRecoveryAlreadyInFlight()
+    {
+        using var files = new PackedIndexFixture();
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanStarted = HoldRecoveryScan(files, release.Task);
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        await scanStarted;
+        await using var observation = new OwnWriteObservation(owner, Path.Combine(files.TreePath, "HEAD"));
+        await File.WriteAllTextAsync(Path.Combine(files.TreePath, "HEAD"), "ref: refs/heads/main");
+        release.SetResult();
+
+        await observation.WaitForPathAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task OwnWriteObservation_DoesNotCreditRecoveryThatFinishedBeforeWrite()
+    {
+        using var files = new PackedIndexFixture();
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var index = await files.OpenMftIndexAsync(scripted, 'X');
+        var owner = PackedIndexFixture.Owner(index, "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+        var path = Path.Combine(files.TreePath, "HEAD");
+        await using var observation = new OwnWriteObservation(owner, path);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanStarted = HoldRecoveryScan(files, release.Task);
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        await scanStarted;
+        release.SetResult();
+        await WaitForRecoveredWorkAsync(source, index);
+        Assert.That(index.Find(path), Is.Null);
+
+        await File.WriteAllTextAsync(path, "ref: refs/heads/main");
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(6, 5, "HEAD", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        Assert.That(index.Find(path), Is.Not.Null);
+
+        // No reader consumes the buffered live event. The recovery alone must not satisfy the wait.
+        using var window = new CancellationTokenSource();
+        await Assert.ThatAsync(async () => await WaitThenCancelAsync(observation, window),
+            Throws.TypeOf<AssertionException>());
+    }
+
+    static async Task WaitThenCancelAsync(OwnWriteObservation observation, CancellationTokenSource window)
+    {
+        var wait = observation.WaitForPathAsync(window.Token);
+        await window.CancelAsync();
+        await wait;
+    }
+
+    [Test]
     public async Task RecoveryReconciliation_IsDeliveredBeforeTheDriveReadsCaughtUp()
     {
         using var files = new PackedIndexFixture();
@@ -83,6 +142,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         files.BeforeProduceAsync = (_, token) => release.Task.WaitAsync(token);
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        using var signals = new WatchSignals(source, owner.Indices);
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         // Buffering makes delivery synchronous and observable at the moment readiness changes.
         source.StartStartupBuffering();
@@ -99,12 +159,12 @@ public class IndexVolumeChangeSourceRecoveryTests
         };
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+        await signals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
         Directory.Delete(Path.Combine(files.TreePath, "oldrepo"), recursive: true);
         files.AddMarker("newrepo");
         release.SetResult();
 
-        var delivered = await deliveredAtCaughtUp.Task.WaitAsync(TestTimeouts.HangGuard);
+        var delivered = await deliveredAtCaughtUp.Task;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(delivered.Select(batch => batch.Volume), Is.All.EqualTo("X"));
@@ -124,6 +184,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         files.BeforeProduceAsync = (_, token) => release.Task.WaitAsync(token);
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        using var signals = new WatchSignals(source, owner.Indices);
         source.ReconciliationCapturedForTest = __ =>
         {
             // The recovered block has newrepo; the journal now deletes it. MFTLib applies the
@@ -132,25 +193,27 @@ public class IndexVolumeChangeSourceRecoveryTests
             var marker = owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single();
             _ = scripted.WatchFor('X').QueueBatchAsync([PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                     ".git", SyntheticJournalReason.FileDelete, directory: true)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
-            Assert.That(SpinWait.SpinUntil(() => owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Count == 0, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(owner.Indices.Single(),
+                () => owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Count == 0,
+                CancellationToken.None);
         };
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        using var cancellation = new CancellationTokenSource();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+        await signals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
         files.AddMarker("newrepo");
         release.SetResult();
 
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Is.EqualTo([
             new VolumeChangeEntry(@"X:\newrepo\.git", VolumeEntryKind.Created)
         ]), "The reconciliation read the block before the deletion, so it is delivered first.");
 
-        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var deleted = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(deleted, Is.True);
         var deletionEntries = reader.Current.Entries;
         Assert.That(deletionEntries, Is.EqualTo([
@@ -179,13 +242,14 @@ public class IndexVolumeChangeSourceRecoveryTests
             StartupCatchUpSettledForTest = StartupCatchUpSettled
         };
 
+        using var signals = new WatchSignals(source, owner.Indices);
         sourceUnderTest.SetResult(source);
         var arming = source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        await faultedAfterCatchUp.Task.WaitAsync(TestTimeouts.HangGuard);
+        await faultedAfterCatchUp.Task;
         // The recovery rescan has begun and the source has published the drive as catching up, so
         // the arm has had its chance to wrongly report the superseded catch-up.
-        await rescanStarted.Task.WaitAsync(TestTimeouts.HangGuard);
-        await WaitUntilAsync(() => source.Readiness.TryGet("X", out var published) &&
+        await rescanStarted.Task;
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var published) &&
                                    published.State == VolumeWatchState.CatchingUp);
 
         Assert.That(arming.IsCompleted, Is.False, "The arm follows the recovery the fault started.");
@@ -199,10 +263,10 @@ public class IndexVolumeChangeSourceRecoveryTests
             TaskScheduler.Default);
         releaseIssued.SetResult();
         release.SetResult();
-        var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+        var result = await arming;
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await completedBeforeRelease.WaitAsync(TestTimeouts.HangGuard), Is.False,
+            Assert.That(await completedBeforeRelease, Is.False,
                     "The arm must not complete before the recovery finishes.");
             Assert.That(result.Errors, Is.Empty);
             Assert.That(owner.Indices.Single().Status.Watch.State, Is.EqualTo(WatchState.CaughtUp));
@@ -218,12 +282,13 @@ public class IndexVolumeChangeSourceRecoveryTests
         {
             // The drive faults after its first catch-up settled and before the arm reports it.
             scripted.WatchFor(drive).FailVolume(new IOException("X failed after catching up"));
-            await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+            var live = await sourceUnderTest.Task;
+            using var hookSignals = new WatchSignals(live, owner.Indices);
+            await hookSignals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
             // The index reports Recovering before it delivers the state to the source, so the arm
             // could still read the readiness of the superseded catch-up. Hold the arm until the
             // source has published the recovery, which is what this test asserts it follows.
-            var live = await sourceUnderTest.Task;
-            await WaitUntilAsync(() => live.Readiness.TryGet("X", out var recoveryPublished) &&
+            await hookSignals.WhenAsync(() => live.Readiness.TryGet("X", out var recoveryPublished) &&
                                        recoveryPublished.State == VolumeWatchState.CatchingUp);
             faultedAfterCatchUp.SetResult();
         }
@@ -255,7 +320,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         }
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await scanStarted;
         source.RepositoryMarkerReadingForTest = failBaseline ? null : FailLastPath;
         release.SetResult();
         await WaitForRecoveredWorkAsync(source, owner.Indices.Single());
@@ -296,7 +361,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scanStarted = HoldRecoveryScan(files, release.Task);
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await scanStarted;
         var pathsRead = new List<string>();
         source.RepositoryMarkerReadingForTest = entry =>
         {
@@ -322,8 +387,8 @@ public class IndexVolumeChangeSourceRecoveryTests
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                 ".git", SyntheticJournalReason.FileDelete, directory: true)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        var delivered = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        var delivered = await reader.MoveNextAsync().AsTask();
         Assert.That(delivered, Is.True);
         var deletedEntry = reader.Current.Entries.Single();
         Assert.That(deletedEntry.Kind, Is.EqualTo(VolumeEntryKind.Deleted));
@@ -341,7 +406,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scanStarted = HoldRecoveryScan(files, release.Task);
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await scanStarted.WaitAsync(TestTimeouts.HangGuard);
+        await scanStarted;
         files.AddMarker("newrepo");
         Task? reuseDelivered = null;
         source.RepositoryMarkerReadingForTest = entry =>
@@ -358,8 +423,9 @@ public class IndexVolumeChangeSourceRecoveryTests
                 deletion with { SequenceNumber = 2, FileName = "replacement", Reason = SyntheticJournalReason.FileCreate,
                     Usn = 1002 }
             ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
-            Assert.That(SpinWait.SpinUntil(() => owner.IndexSet.Search(
-                new SearchQuery("replacement", NameMatchMode.Exact)).Count == 1, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(owner.Indices.Single(),
+                () => owner.IndexSet.Search(new SearchQuery("replacement", NameMatchMode.Exact)).Count == 1,
+                CancellationToken.None);
             var deleted = entry.IsDeleted;
             Assert.That(deleted, Is.True);
             Assert.Throws<InvalidOperationException>(() => _ = entry.Path,
@@ -368,7 +434,7 @@ public class IndexVolumeChangeSourceRecoveryTests
         await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
         release.SetResult();
 
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var reconciled = await reader.MoveNextAsync().AsTask();
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Is.EquivalentTo([
@@ -382,14 +448,14 @@ public class IndexVolumeChangeSourceRecoveryTests
         Assert.That(readinessState, Is.EqualTo(VolumeWatchState.CaughtUp));
         var reuseTask = reuseDelivered;
         Assert.That(reuseTask, Is.Not.Null);
-        await reuseTask!.WaitAsync(TestTimeouts.HangGuard);
-        var reusedDeletion = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        await reuseTask!;
+        var reusedDeletion = await reader.MoveNextAsync().AsTask();
         Assert.That(reusedDeletion, Is.True);
         var reusedDeletionEntry = reader.Current.Entries.Single();
         Assert.That(reusedDeletionEntry, Is.EqualTo(
             new VolumeChangeEntry(@"X:\supersededrepo\.git", VolumeEntryKind.Deleted)));
 
-        var replacement = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var replacement = await reader.MoveNextAsync().AsTask();
         Assert.That(replacement, Is.True);
         var replacementEntry = reader.Current.Entries.Single();
         Assert.That(replacementEntry, Is.EqualTo(
@@ -399,8 +465,8 @@ public class IndexVolumeChangeSourceRecoveryTests
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                 ".git", SyntheticJournalReason.FileDelete, directory: true) with { Usn = 1004 }
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1005));
-        var finalDelivery = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1005), TestContext.CurrentContext.CancellationToken);
+        var finalDelivery = await reader.MoveNextAsync().AsTask();
         Assert.That(finalDelivery, Is.True);
         var finalEntry = reader.Current.Entries.Single();
         Assert.That(finalEntry, Is.EqualTo(
@@ -420,14 +486,15 @@ public class IndexVolumeChangeSourceRecoveryTests
 
     static async Task WaitForRecoveredWorkAsync(IndexVolumeChangeSource source, FileIndex index)
     {
-        await WaitUntilAsync(() => index.Status.Watch.State == WatchState.CaughtUp &&
+        using var signals = new WatchSignals(source, [index]);
+        await signals.WhenAsync(() => index.Status.Watch.State == WatchState.CaughtUp &&
             source.Readiness.TryGet("X", out var status) &&
             (status.State == VolumeWatchState.Excluded || status.WatchStateVersion == index.Status.Watch.StateVersion));
-        await source.WaitForCatchUpWorkForTestAsync().WaitAsync(TestTimeouts.HangGuard);
+        await source.WaitForCatchUpWorkForTestAsync();
     }
 
     static async Task ConsumeAsync(RepositoryWatchService service, List<RepositoryChangeEvent> events,
-        CancellationToken cancellationToken)
+        WatchSignals signals, CancellationToken cancellationToken)
     {
         try
         {
@@ -437,6 +504,8 @@ public class IndexVolumeChangeSourceRecoveryTests
                 {
                     events.Add(change);
                 }
+
+                signals.Notify();
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

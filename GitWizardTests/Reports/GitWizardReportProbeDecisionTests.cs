@@ -1,6 +1,7 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -14,7 +15,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_InvalidatedEntryThenProgrammingError_KeepsRepositoryVisibleAndForgetsStaleEntry()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
         var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer)
@@ -46,7 +46,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_InvalidatedEntryThenCancellation_KeepsRepositoryVisibleAndForgetsStaleEntry()
     {
-        GitWizardLog.SilentMode = true;
         using var candidate = new TempDirectory("gw-probe-cancel-");
         var report = new GitWizardReport();
         var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer)
@@ -83,7 +82,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_NonRepositoryOutcomesEvictedDuringSameRefresh_AreStillPruned()
     {
-        GitWizardLog.SilentMode = true;
         using var first = new TempDirectory("gw-nonrepo-first-");
         using var second = new TempDirectory("gw-nonrepo-second-");
         var report = new GitWizardReport();
@@ -104,7 +102,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_UnreadableExistingIndex_RetriesNextRefreshAndRecovers()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var indexPath = Path.Combine(fixture.Path, ".git", "index");
         Assert.That(File.Exists(indexPath), Is.True, "Precondition: repository index file must exist.");
@@ -156,7 +153,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public async Task GenerateReportAsync_PersistedLegacyProbesWithMatchingWriteTime_RevalidatesAndRetainsSupportedPolicy()
     {
-        GitWizardLog.SilentMode = true;
         using var sandbox = new LocalFilesSandbox();
         using var unsupportedDirectory = new TempDirectory("gw-legacy-unsupported-");
         var initializedRealUnsupported = GitWizardReportOwnershipTests.TryInitializeGitRepository(
@@ -230,7 +226,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_MissingCommitObject_StaysVisibleWithRefreshErrorAndRetries()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         string initialCommitHash;
         using (var repository = new Repository(fixture.Path))
@@ -266,7 +261,6 @@ public class GitWizardReportProbeDecisionTests
     [Test]
     public void Refresh_PlainDirectory_PrunesAndCachesProbeOutcome()
     {
-        GitWizardLog.SilentMode = true;
         using var plainDirectory = new TempDirectory("gw-plain-directory-");
         var report = new GitWizardReport();
         var entries = report.NonRepositoryProbes;
@@ -343,10 +337,5 @@ public class GitWizardReportProbeDecisionTests
         new(handler, FetchRemotes: false, DeepRefresh: false, AllBranches: false, ComputeLocalCommitCount: true, cache);
 
     static NonRepositoryProbeCache CreateCache(SortedDictionary<string, NonRepositoryProbeEntry> entries, int capacity) =>
-        new(entries, new FixedClock(ClockTimeUtc), Directory.Exists, _ => NewWriteTimeUtc, capacity);
-
-    sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => utcNow;
-    }
+        new(entries, new FakeTimeProvider(ClockTimeUtc), Directory.Exists, _ => NewWriteTimeUtc, capacity);
 }

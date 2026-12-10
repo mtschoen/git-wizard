@@ -1,4 +1,5 @@
 using GitWizard;
+using MFTLibTestExtensions;
 
 namespace GitWizardTests.TestSupport;
 
@@ -33,7 +34,26 @@ static class EnumeratedDiscovery
         var expanded = GitWizardApi.ExpandSearchPath(rootPath);
         return expanded == null
             ? new RecursiveDiscovery([], [], new Dictionary<string, string>())
-            : EnumerationDiscovery.DiscoverAsync(request, expanded, cancellationToken).GetAwaiter().GetResult();
+            : Discover(request, expanded, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Walks <paramref name="expandedRoot" /> through <see cref="EnumerationDiscovery.DiscoverAsync" /> with the index's
+    /// block in memory instead of a delete-on-close temporary file; the walk still reads the real tree.
+    /// </summary>
+    public static RecursiveDiscovery Discover(DiscoveryRequest request, string expandedRoot,
+        CandidateSelectionDiagnostics? diagnostics = null, CancellationToken cancellationToken = default)
+    {
+        var cache = new MemoryCacheDirectory(new FrozenCacheClock());
+        try
+        {
+            return EnumerationDiscovery.DiscoverAsync(request, expandedRoot, cancellationToken, diagnostics, cache.Apply)
+                .GetAwaiter().GetResult();
+        }
+        finally
+        {
+            cache.Dispose();
+        }
     }
 
     /// <summary>Adds the repositories found under <paramref name="rootPath" /> to <paramref name="paths" />.</summary>

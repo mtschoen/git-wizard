@@ -135,7 +135,8 @@ public class EnumerationDiscoveryTests
         var configuration = new GitWizardConfiguration { IncludeTempDirectories = true };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
 
-        var result = RepositoryDiscoveryDependencies.CreateDefault()
+        using var cache = new MFTLibTestExtensions.MemoryCacheDirectory(new FrozenCacheClock());
+        var result = RepositoryDiscoveryDependencies.CreateDefault(cache.Apply)
             .CrawlRootAsync(request, _root, CancellationToken.None).GetAwaiter().GetResult();
 
         using (Assert.EnterMultipleScope())

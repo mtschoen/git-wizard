@@ -22,7 +22,7 @@ public class IndexDiscoverySupersededEntryTests
         var scripted = new ScriptedWatchSource();
         await using var index = await files.OpenMftIndexAsync(scripted, 'X');
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         var marker = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false).Single();
         var directory = marker.Parent!.Value;
         Assert.That(directory.Name, Is.EqualTo("repository"));
@@ -31,7 +31,7 @@ public class IndexDiscoverySupersededEntryTests
             Record(marker.RecordKey.RecordNumber, directory.RecordKey.RecordNumber, ".git", SyntheticJournalReason.FileDelete, 1, 1001),
             Record(directory.RecordKey.RecordNumber, 5, "repository", SyntheticJournalReason.FileDelete, 1, 1002),
             Record(directory.RecordKey.RecordNumber, 5, "replacement", SyntheticJournalReason.FileCreate, 2, 1003)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(directory.IsDeleted, Is.True, "The retained handle is superseded by the replacement directory.");
         Assert.Throws<InvalidOperationException>(() => _ = directory.IsDirectory);

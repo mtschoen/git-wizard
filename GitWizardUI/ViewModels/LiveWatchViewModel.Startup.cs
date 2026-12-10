@@ -31,8 +31,12 @@ public sealed partial class LiveWatchViewModel
         }
 
         _reportedLiveScanErrors.Clear();
-        var trackedRoots = _repositoryList.AllRepositories.Select(node => node.WorkingDirectory)
-            .Where(path => !string.IsNullOrEmpty(path)).ToList();
+        List<string> trackedRoots = [];
+        await _ui.InvokeAsync(() =>
+        {
+            trackedRoots = [.. _repositoryList.AllRepositories.Select(node => node.WorkingDirectory)
+                .Where(path => !string.IsNullOrEmpty(path))];
+        }).ConfigureAwait(false);
         var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync().ConfigureAwait(false);
         var controller = CreateConfiguredLiveController(configuration, trackedRoots);
         var detachHandlers = AttachLiveControllerHandlers(controller);
@@ -102,14 +106,12 @@ public sealed partial class LiveWatchViewModel
     // only adjusts observed scope - ReconcilePaths retains entries discovery did not observe.
     async Task ApplyLiveStartupInventoryAsync(DiscoveryInventory inventory)
     {
-        var membership = RepositoryDiscoveryCoordinator.ReconcilePaths(
-            (string[])[.. _repositoryList.AllRepositories.Select(node => node.WorkingDirectory)], inventory);
-        var membershipSet = new HashSet<string>(membership, StringComparer.OrdinalIgnoreCase);
-
         List<string> addedPaths = [];
         await _ui.InvokeAsync(() =>
         {
             var current = _repositoryList.AllRepositories.Select(node => node.WorkingDirectory).ToArray();
+            var membership = RepositoryDiscoveryCoordinator.ReconcilePaths(current, inventory);
+            var membershipSet = new HashSet<string>(membership, StringComparer.OrdinalIgnoreCase);
             foreach (var path in current)
             {
                 if (!membershipSet.Contains(path))

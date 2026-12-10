@@ -19,15 +19,18 @@ public sealed class ErrorLogViewModel : INotifyPropertyChanged
 
     public int Count => Entries.Count;
 
-    public ErrorLogViewModel()
+    readonly TimeProvider _timeProvider;
+
+    public ErrorLogViewModel(TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         Entries.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Count));
     }
 
     /// <summary>Records an error. Newest entries appear first; the log is trimmed to <see cref="MaxEntries"/>.</summary>
     public void AddError(string message, string? repositoryPath = null)
     {
-        Entries.Insert(0, new ErrorLogEntry(DateTime.Now, repositoryPath, message));
+        Entries.Insert(0, new ErrorLogEntry(_timeProvider.GetLocalNow().DateTime, repositoryPath, message));
         while (Entries.Count > MaxEntries)
         {
             Entries.RemoveAt(Entries.Count - 1);

@@ -7,15 +7,12 @@ namespace GitWizardTests;
 public class LocalFilesCacheGuardTests
 {
     LocalFilesSandbox? _sandbox;
-    bool _previousSilent;
     bool _previousVerbose;
 
     [SetUp]
     public void SetUp()
     {
-        _previousSilent = GitWizardLog.SilentMode;
         _previousVerbose = GitWizardLog.VerboseMode;
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
     }
 
@@ -24,7 +21,6 @@ public class LocalFilesCacheGuardTests
     {
         _sandbox?.Dispose();
         _sandbox = null;
-        GitWizardLog.SilentMode = _previousSilent;
         GitWizardLog.VerboseMode = _previousVerbose;
     }
 

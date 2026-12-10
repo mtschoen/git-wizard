@@ -13,6 +13,7 @@ public class IndexChangeMappingTests
 
     string _fixtureDirectory = null!;
     FileIndex? _index;
+    MemoryCacheDirectory? _cache;
 
     [SetUp]
     public async Task SetUp()
@@ -23,12 +24,13 @@ public class IndexChangeMappingTests
         Directory.CreateDirectory(Path.Combine(treeDirectory, "current", ".git"));
         Directory.CreateDirectory(Path.Combine(treeDirectory, "current", "sub"));
         await File.WriteAllTextAsync(Path.Combine(treeDirectory, "current", "file.txt"), "content");
-        _index = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        _cache = new MemoryCacheDirectory(new FrozenCacheClock());
+        _index = await FileIndex.OpenAsync(_cache.Apply(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('T'),
             CacheMode = CacheMode.Disabled
         } with
-        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('T'), volumeRootDirectory: treeDirectory), CancellationToken.None);
+        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('T'), volumeRootDirectory: treeDirectory)), CancellationToken.None);
     }
 
     [TearDown]
@@ -38,6 +40,8 @@ public class IndexChangeMappingTests
         {
             await _index.DisposeAsync();
         }
+
+        _cache?.Dispose();
 
         if (Directory.Exists(_fixtureDirectory))
         {
@@ -225,7 +229,7 @@ public class IndexChangeMappingTests
             }
         };
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         var targetName = isDirectory ? "current" : ".git";
         var targetEntry = index.Search(new SearchQuery(targetName, NameMatchMode.Exact)).Single();
@@ -238,7 +242,7 @@ public class IndexChangeMappingTests
             Record(targetRecord, parentRecord, renamedName, SyntheticJournalReason.RenameNewName, 1, 1001, isDirectory),
             Record(targetRecord, parentRecord, renamedName, SyntheticJournalReason.FileDelete, 1, 1002, isDirectory),
             Record(targetRecord, parentRecord, replacementName, SyntheticJournalReason.FileCreate, 2, 1003, isDirectory)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(changes, Has.Count.EqualTo(3));
         var renameChange = changes[0];
@@ -263,7 +267,7 @@ public class IndexChangeMappingTests
         expected.Add(new VolumeChangeEntry(renameChange.Path, VolumeEntryKind.MovedIn));
         Assert.That(mappedEntries, Is.EqualTo(expected));
 
-        var root = index.Root().Path;
+        var root = index.RootEntry().Path;
         var discoveryFilter = new RepositoryChangeFilter([], [root], includeTempDirectories: true);
         Assert.That(discoveryFilter.Classify(mappedEntries).MovedInCandidates, Is.EqualTo([renameChange.Path]),
             "An unknown type must reach probing rather than silently discard an untracked directory.");

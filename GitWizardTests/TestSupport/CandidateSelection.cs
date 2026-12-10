@@ -49,7 +49,7 @@ static class CandidateSelection
         }
 
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [retainedRoot]);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cancellation.Token);
         return startup.Inventory.Paths;
     }

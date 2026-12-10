@@ -18,7 +18,6 @@ public class OnDiskPathCasingTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _tempDirectory = new TempDirectory("gw-casing-");
         _storedRoot = Path.Combine(_tempDirectory.Path, "MixedCaseRoot");
         Directory.CreateDirectory(_storedRoot);
@@ -80,8 +79,7 @@ public class OnDiskPathCasingTests
         var request = new DiscoveryRequest(
             new GitWizardConfiguration { IncludeTempDirectories = true }, DiscoveryPurpose.Ordinary, false, true, []);
 
-        var result = EnumerationDiscovery.DiscoverAsync(request, _storedRoot, CancellationToken.None)
-            .GetAwaiter().GetResult();
+        var result = EnumeratedDiscovery.Discover(request, _storedRoot);
 
         Assert.That(result.Paths, Is.EqualTo([repository]));
     }

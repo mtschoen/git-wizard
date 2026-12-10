@@ -1,4 +1,3 @@
-using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 
 namespace GitWizardTests;
@@ -22,7 +21,7 @@ public class CancellationTokenSourceDisposalTests
 #pragma warning restore MA0045
 
         var cleanupTask = CancellationTokenSourceDisposal.CancelAndDisposeAsync(source);
-        await callbackStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard, CancellationToken.None);
+        await callbackStarted.Task.WaitAsync(CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {
@@ -33,7 +32,7 @@ public class CancellationTokenSourceDisposalTests
         }
 
         releaseCallback.TrySetResult();
-        await cleanupTask.WaitAsync(TestTimeouts.ShortHangGuard, CancellationToken.None);
+        await cleanupTask.WaitAsync(CancellationToken.None);
 
         Assert.Throws<ObjectDisposedException>(() => _ = source.Token);
     }

@@ -9,24 +9,21 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelPrePopulateTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
 
     [Test]
-    public void PrePopulateFromReport_AddsCachedReposToUi_WhenNoFilterOrGroup()
+    public async Task PrePopulateFromReport_AddsCachedReposToUi_WhenNoFilterOrGroup()
     {
         using var sandbox = new LocalFilesSandbox();
         // Create a cached report with two repos.
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         // Also write the cached repo paths.
-        GitWizardApi.SaveCachedRepositoryPaths(["/repos/alpha", "/repos/beta"]);
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
 
         var vm = CreateViewModel();
 
@@ -45,13 +42,13 @@ public class MainViewModelPrePopulateTests
     }
 
     [Test]
-    public void PrePopulateFromReport_SkipsReposNotInPathList()
+    public async Task PrePopulateFromReport_SkipsReposNotInPathList()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         // Only path "/repos/alpha" is in the repositoryPaths list.
         var vm = CreateViewModel();
@@ -93,12 +90,12 @@ public class MainViewModelPrePopulateTests
     }
 
     [Test]
-    public void PrePopulateFromReport_GroupedViewHonorsActiveFilter()
+    public async Task PrePopulateFromReport_GroupedViewHonorsActiveFilter()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["C:/repos/alpha"] = new GitWizardRepository("C:/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.ToggleFilter(FilterType.PendingChanges);
@@ -112,12 +109,12 @@ public class MainViewModelPrePopulateTests
     }
 
     [Test]
-    public void PrePopulateFromReport_EmptyNextCycle_DoesNotSuppressRediscoveredRepository()
+    public async Task PrePopulateFromReport_EmptyNextCycle_DoesNotSuppressRediscoveredRepository()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);

@@ -130,6 +130,14 @@ internal sealed class GitScenarioRepo : IDisposable
         return repository.ObjectDatabase.Contains(new ObjectId(sha));
     }
 
+    /// <summary>Delete the loose object <paramref name="sha"/> so a ref that names it dangles; the object must not be packed.</summary>
+    public void RemoveLooseObject(string sha)
+    {
+        var file = System.IO.Path.Combine(Path, ".git", "objects", sha[..2], sha[2..]);
+        File.SetAttributes(file, FileAttributes.Normal);
+        File.Delete(file);
+    }
+
     /// <summary>Every direct ref whose canonical name starts with <paramref name="prefix"/>, mapped to its target SHA.</summary>
     public Dictionary<string, string> RefTargets(string prefix)
     {

@@ -23,6 +23,14 @@ public static partial class Program
         {
             GitWizardLog.LogMethod = stderr.WriteLine;
             configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            if (configuration is null)
+            {
+                if (!string.IsNullOrEmpty(runConfiguration.CustomConfigurationPath) && !runConfiguration.Silent && !GitWizardLog.SilentMode)
+                {
+                    await stderr.WriteLineAsync($"Could not load custom configuration at path: {runConfiguration.CustomConfigurationPath}").ConfigureAwait(false);
+                }
+                return 1;
+            }
 
             var explicitPaths = ParseExplicitPaths(runConfiguration);
             var isFullInventory = explicitPaths == null;
@@ -46,7 +54,7 @@ public static partial class Program
                     }
                 }
 
-                if (!EnsureUsableSearchPaths(configuration, _ => { }))
+                if (!EnsureUsableSearchPaths(configuration))
                 {
                     return OutputFailedRun(updateHandler.CaptureRun(), runConfiguration, stdout, 1);
                 }
@@ -69,7 +77,10 @@ public static partial class Program
                 }
 
                 report.Run = updateHandler.CaptureRun();
-                await SaveReportAsync(runConfiguration, report).ConfigureAwait(false);
+                if (!await TrySaveReportAsync(runConfiguration, report, stderr, cancellationToken).ConfigureAwait(false))
+                {
+                    return 4;
+                }
                 report.Run = updateHandler.CaptureRun();
 
                 return OutputReport(report, runConfiguration, stdout);
@@ -169,19 +180,38 @@ public static partial class Program
     /// Handle the --merge flag: validate required args, refresh the supplied repos, and merge
     /// them into the existing report at --save-path (atomic write, other entries preserved).
     /// </summary>
-    static async Task RunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
+    static async Task<int> TryRunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
+        TextWriter stderr, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await stderr.WriteLineAsync($"Failed to save report to {runConfiguration.SavePath}: {exception.Message}")
+                .ConfigureAwait(false);
+            return 4;
+        }
+    }
+
+    static async Task<int> RunMergeAsync(RunConfiguration runConfiguration, GitWizardConfiguration configuration,
         TextWriter stderr, CancellationToken cancellationToken)
     {
         var savePath = runConfiguration.SavePath;
         var explicitPaths = ParseExplicitPaths(runConfiguration);
+
+        if (string.IsNullOrWhiteSpace(savePath) && !string.IsNullOrEmpty(savePath))
+        {
+            throw new ArgumentException("The save path cannot be whitespace.");
+        }
 
         if (explicitPaths == null || explicitPaths.Length == 0 || string.IsNullOrEmpty(savePath))
         {
             GitWizardLog.Log(
                 "--merge requires both --paths (repos to refresh) and --save-path (report to merge into).",
                 GitWizardLog.LogType.Error);
-            Environment.Exit(2);
-            return;
+            return 2;
         }
 
         GitWizardLog.Log($"Merging {explicitPaths.Length} repo(s) into {savePath}");
@@ -193,46 +223,58 @@ public static partial class Program
         };
         await GitWizardReport.MergeIntoFileAsync(savePath, configuration, explicitPaths, updateHandler,
             mergeOptions, cancellationToken).ConfigureAwait(false);
+        return 0;
     }
 
-    static async Task SaveReportAsync(RunConfiguration runConfiguration, GitWizardReport report)
+    static async Task<bool> TrySaveReportAsync(
+        RunConfiguration runConfiguration,
+        GitWizardReport report,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
     {
-        if (report.DiscoveryInventory is { CanPublishFullInventory: false })
-        {
-            throw new InvalidOperationException("Incomplete discovery report cannot be saved.");
-        }
-
         // Always save a cache
-        await report.SaveAsync(GitWizardReport.GetCachedReportPath()).ConfigureAwait(false);
+        if (!await TrySaveReportFileAsync(report, GitWizardReport.GetCachedReportPath(), stderr, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return false;
+        }
 
         var savePath = runConfiguration.SavePath;
         if (savePath == null)
         {
-            return;
+            return true;
         }
 
         GitWizardLog.Log($"Saving report to {savePath}");
-
-        await report.SaveAsync(savePath).ConfigureAwait(false);
+        return await TrySaveReportFileAsync(report, savePath, stderr, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static string SerializeReport(RunConfiguration runConfiguration, GitWizardReport report)
+    static async Task<bool> TrySaveReportFileAsync(
+        GitWizardReport report,
+        string path,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
     {
-        // Stamp the current schema version so console output never carries
-        // a stale version loaded from an older cache.
-        report.SchemaVersion = GitWizardReport.CurrentSchemaVersion;
-        var options = GetSerializerOptions(runConfiguration, JsonIgnoreCondition.WhenWritingDefault);
-
-        var jsonString = JsonSerializer.Serialize(report, options);
-        return jsonString;
+        try
+        {
+            await report.SaveAsync(path, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            await stderr.WriteLineAsync($"Failed to save report to {path}: {exception.Message}").ConfigureAwait(false);
+            return false;
+        }
     }
 
     /// <summary>
     /// Streams the report JSON to <paramref name="stdout"/> without building the whole document as a
-    /// string. Produces the same text as <see cref="SerializeReport"/>.
+    /// string.
     /// </summary>
     internal static void WriteReportJson(RunConfiguration runConfiguration, GitWizardReport report, TextWriter stdout)
     {
+        // Stamp the current schema version so console output never carries
+        // a stale version loaded from an older cache.
         report.SchemaVersion = GitWizardReport.CurrentSchemaVersion;
         var options = GetSerializerOptions(runConfiguration, JsonIgnoreCondition.WhenWritingDefault);
 

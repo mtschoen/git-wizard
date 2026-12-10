@@ -187,7 +187,7 @@ public class CandidateAdmissionPolicyTests
     [TestCase("/", "/repos/repo", true)]
     [TestCase("/repos", "/repos2", false)]
     public void SharedPathPredicateAcceptsSeparatorTerminatedRoots(string root, string path, bool expected) =>
-        Assert.That(GitWizardApi.IsSameOrChildPath(path, root), Is.EqualTo(expected));
+        Assert.That(WatchPath.Parse(path).IsUnderOrEqual(WatchPath.Parse(root)), Is.EqualTo(expected));
 
     static string? IgnoredPathFor(AdmissionCase admissionCase, string scopePath)
     {

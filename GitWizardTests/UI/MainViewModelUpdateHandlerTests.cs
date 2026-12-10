@@ -6,12 +6,8 @@ namespace GitWizardTests;
 
 // Refresh tests are split by concern because the combined fixture exceeds 500 lines.
 // Covers RefreshCoordinator.UiDrain.cs.
-[NonParallelizable]
 public class MainViewModelUpdateHandlerTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
     static GitWizardRepository Repo(string workingDirectory) => new(workingDirectory);

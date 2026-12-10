@@ -92,7 +92,7 @@ public sealed partial class RepositoryWatchService
                     nextBatch = enumerator.MoveNextAsync().AsTask();
                     if (hasRelevantChanges && !flushScheduled)
                     {
-                        idle = Task.Delay(_debounce, ct);
+                        idle = Task.Delay(_debounce, DebounceClock, ct);
                         flushScheduled = true;
                     }
                     continue;

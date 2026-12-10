@@ -154,9 +154,28 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         // Pre-populate UI from cached report so repos appear immediately while the
         // full refresh runs in the background. This eliminates the 30+ second empty-list
         // gap on large repo sets where individual refreshes take a long time (issue #98).
-        var cachedPaths = await GitWizardApi.GetCachedRepositoryPathsAsync().ConfigureAwait(false);
-        var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync().ConfigureAwait(false);
-        var cachedReport = await GitWizardReport.GetCachedReportAsync().ConfigureAwait(false);
+        string[]? cachedPaths;
+        GitWizardConfiguration configuration;
+        GitWizardReport? cachedReport;
+        try
+        {
+            var shutdown = _uiDrainShutdown.Token;
+            cachedPaths = await GitWizardApi.GetCachedRepositoryPathsAsync(shutdown).ConfigureAwait(false);
+            configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync(shutdown).ConfigureAwait(false);
+            cachedReport = await GitWizardReport.GetCachedReportAsync(shutdown).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_uiDrainShutdown.IsCancellationRequested)
+        {
+            // Disposal began: abandon the refresh as WaitForUICommandsToDrainAsync does.
+            return;
+        }
+
+        if (_uiDrainShutdown.IsCancellationRequested)
+        {
+            // Absent cache files and an already-loaded configuration return without observing
+            // the token; check shutdown explicitly before dispatching UI work or discovery.
+            return;
+        }
 
         // A rebuild runs discovery instead of re-checking the cached paths; the cached paths
         // still drive pre-population, and the coordinator's inventory decides what is persisted.
@@ -236,8 +255,6 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         GitWizardConfiguration configuration, string[]? repositoryPaths, bool fetchRemotes, bool rebuild = false) =>
         Task.Run(async () =>
         {
-            ClearLegacyIndexCacheIfWindows();
-
             _stopwatch.Restart();
             await using var report = await GitWizardReport.GenerateReportAsync(
                 configuration, repositoryPaths, this, CreateReportOptions(fetchRemotes, rebuild)).ConfigureAwait(false);
@@ -301,25 +318,12 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             // outcome leaves the coordinator's reconciled list (and the prior entries) intact.
             if (repositoryPaths == null && publishable)
             {
-                await GitWizardApi.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths()).ConfigureAwait(false);
+                // Never cancelled: a write abandoned halfway would truncate the cached repository list.
+                await GitWizardApi.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None).ConfigureAwait(false);
             }
 
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);
         });
-
-    void ClearLegacyIndexCacheIfWindows()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var result = MftIndexCacheMaintenance.ClearLegacy(GitWizardApi.GetLocalFilesPath());
-        if (!result.Succeeded)
-        {
-            _errorLog.PostError(_ui, $"Legacy index cache cleanup incomplete:{Environment.NewLine}{result.ToClearText()}");
-        }
-    }
 
     GitWizardReportOptions CreateReportOptions(bool fetchRemotes, bool rebuild) =>
         new()

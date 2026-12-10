@@ -7,10 +7,10 @@ public static partial class Program
     static Task<int> RunSweepAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
-        TextWriter? stdout = null,
-        TextWriter? stderr = null,
-        CancellationToken cancellationToken = default) =>
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken) =>
         RunInventoryCommandAsync(
             runConfiguration,
             configuration,
@@ -23,10 +23,10 @@ public static partial class Program
     static Task<int> RunTagsAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
-        TextWriter? stdout = null,
-        TextWriter? stderr = null,
-        CancellationToken cancellationToken = default) =>
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken) =>
         RunInventoryCommandAsync(
             runConfiguration,
             configuration,
@@ -40,10 +40,10 @@ public static partial class Program
     static Task<int> RunBranchesAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
-        TextWriter? stdout = null,
-        TextWriter? stderr = null,
-        CancellationToken cancellationToken = default) =>
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken) =>
         RunInventoryCommandAsync(
             runConfiguration,
             configuration,
@@ -60,12 +60,11 @@ public static partial class Program
     static Task<int> RunPruneAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
-        TextWriter? stdout = null,
-        TextWriter? stderr = null,
-        CancellationToken cancellationToken = default)
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
     {
-        var restoreHints = stderr ?? Console.Error;
         var options = new PruneOptions(
             Branches: runConfiguration.PruneBranches,
             Stashes: runConfiguration.PruneStashes,
@@ -76,7 +75,8 @@ public static partial class Program
             configuration,
             new InventoryCommand<PruneReport>(
                 IncludeLinkedClones: true,
-                (paths, _) => Task.FromResult(Pruner.Run(paths, options, restoreHints))),
+                (paths, _) => Task.FromResult(Pruner.Run(paths, options, stderr)),
+                AllowPartialDiscovery: !options.Apply),
             new CommandEnvironment(coordinator, stdout, stderr),
             cancellationToken);
     }
@@ -84,17 +84,14 @@ public static partial class Program
     static async Task<int> RunScanOnlyAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
-        TextWriter? stdout = null,
-        TextWriter? stderr = null,
-        CancellationToken cancellationToken = default)
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
     {
-        stdout ??= Console.Out;
-        stderr ??= Console.Error;
+        GitWizardLog.LogMethod = stderr.WriteLine;
 
-        GitWizardLog.LogMethod = Console.Error.WriteLine;
-
-        if (!EnsureUsableSearchPaths(configuration, _ => { }))
+        if (!EnsureUsableSearchPaths(configuration))
         {
             return 1;
         }
@@ -103,12 +100,18 @@ public static partial class Program
             runConfiguration, configuration, coordinator, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         WriteDiscoveryDiagnostics(result.Inventory, stderr);
+        WritePartialDiscoverySummary(result.Inventory, stderr);
 
         foreach (var path in result.Inventory.Paths.Where(path => MatchesFilter(path, runConfiguration.FilterPattern)))
         {
             await stdout.WriteLineAsync(path).ConfigureAwait(false);
         }
 
-        return result.Inventory.CanPublishFullInventory ? 0 : 1;
+        return result.Inventory.Outcome switch
+        {
+            DiscoveryOutcome.Partial => PartialDiscoveryExitCode,
+            DiscoveryOutcome.Unusable => 1,
+            _ => 0
+        };
     }
 }

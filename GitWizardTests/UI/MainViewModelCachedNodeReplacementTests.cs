@@ -9,19 +9,16 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelCachedNodeReplacementTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
 
     [Test]
-    public void AddRepository_SkipsDuplicateRepositoriesAdd_ForPrePopulatedRepo()
+    public async Task AddRepository_SkipsDuplicateRepositoriesAdd_ForPrePopulatedRepo()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -48,12 +45,12 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void AddRepository_FreshScanNodeReplacesStaleCachedNode_InAllCollections()
+    public async Task AddRepository_FreshScanNodeReplacesStaleCachedNode_InAllCollections()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -93,12 +90,12 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void AddRepository_FreshScanNodeReplacesCachedNode_InGroupedView()
+    public async Task AddRepository_FreshScanNodeReplacesCachedNode_InGroupedView()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["C:/repos/alpha"] = new GitWizardRepository("C:/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);
@@ -118,14 +115,14 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void TwoConsecutiveRefreshes_DoesNotDuplicateRows()
+    public async Task TwoConsecutiveRefreshes_DoesNotDuplicateRows()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
-        GitWizardApi.SaveCachedRepositoryPaths(["/repos/alpha", "/repos/beta"]);
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
 
         var vm = CreateViewModel();
 

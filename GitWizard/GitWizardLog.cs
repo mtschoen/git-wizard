@@ -42,10 +42,11 @@ public static class GitWizardLog
     public static bool VerboseMode { get; set; }
 
     /// <summary>
-    /// Suppress console and file output of ordinary log messages and console dispatch of
-    /// exception context. A typed sink still receives warning and error messages and exception
-    /// context so report collection survives silence. Exception body callbacks and exception
-    /// file records remain enabled.
+    /// Suppress console and file output of ordinary log messages and plain-sink exception
+    /// context, stack traces, and inner-exception chains. The plain sink still receives the
+    /// top-level exception message, a typed sink still receives warning and error messages and
+    /// full exception callbacks so report collection survives silence, and exception file
+    /// records remain enabled.
     /// </summary>
     public static bool SilentMode { get; set; }
 
@@ -90,7 +91,7 @@ public static class GitWizardLog
 
     static GitWizardLog()
     {
-        CleanLogFolder();
+        new Thread(() => CleanLogFolder(TimeProvider.System)).Start();
         _writerTask = StartWriter();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => FlushForProcessExit();
     }
@@ -148,8 +149,9 @@ public static class GitWizardLog
     /// Console callbacks retain separate message, stack, and inner-exception label outputs.
     /// </summary>
     /// <remarks>
-    /// Silent mode suppresses console dispatch of the context callback for this method; a
-    /// typed sink still receives it.
+    /// Silent mode limits the plain console sink to the top-level exception message (omitting
+    /// context, stack trace, and inner-exception callbacks); a typed sink still receives the
+    /// full sequence.
     /// The bounded best-effort file queue may drop whole records; this method does not flush it.
     /// </remarks>
     /// <param name="exception">The exception to log.</param>
@@ -184,6 +186,12 @@ public static class GitWizardLog
 
     static void LogExceptionToConsole(Exception exception)
     {
+        if (SilentMode && TypedLogMethod == null)
+        {
+            LogMethod(exception.Message);
+            return;
+        }
+
         while (true)
         {
             DispatchConsole(exception.Message, LogType.Error);
@@ -245,12 +253,13 @@ public static class GitWizardLog
     // The caller may be on a UI synchronization context that is no longer pumped at shutdown;
     // starting on the thread pool keeps every writer continuation off that context. The reader
     // and token are captured here, under the caller's lock or the static constructor, so a
-    // later channel swap cannot hand this writer a different channel.
+    // later channel swap cannot hand this writer a different channel. The task itself is never
+    // cancelled before it starts: the writer observes the token and runs its flush in its finally.
     static Task StartWriter()
     {
         var reader = _logChannel.Reader;
         var token = _writerCts.Token;
-        return Task.Run(() => WriteLogToFileAsync(reader, token));
+        return Task.Run(() => WriteLogToFileAsync(reader, token), CancellationToken.None);
     }
 
     static async Task WriteLogToFileAsync(ChannelReader<string> reader, CancellationToken token)
@@ -385,24 +394,21 @@ public static class GitWizardLog
         }
     }
 
-    internal static void CleanLogFolder()
+    internal static void CleanLogFolder(TimeProvider clock)
     {
-        new Thread(() =>
+        var logFolder = GitWizardApi.GetLogFolderPath();
+        if (!Directory.Exists(logFolder))
         {
-            var logFolder = GitWizardApi.GetLogFolderPath();
-            if (!Directory.Exists(logFolder))
-            {
-                return;
-            }
+            return;
+        }
 
-            var now = DateTime.UtcNow;
-            Parallel.ForEach(Directory.EnumerateFiles(logFolder), path =>
+        var now = clock.GetUtcNow().UtcDateTime;
+        Parallel.ForEach(Directory.EnumerateFiles(logFolder), path =>
+        {
+            if (now - File.GetCreationTimeUtc(path) > LogFileLifetime)
             {
-                if (now - File.GetCreationTimeUtc(path) > LogFileLifetime)
-                {
-                    File.Delete(path);
-                }
-            });
-        }).Start();
+                File.Delete(path);
+            }
+        });
     }
 }

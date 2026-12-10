@@ -42,7 +42,7 @@ public class IndexCacheStatusWindowTests
         {
             window.Show();
             window.FindControl<Button>("RefreshStatusButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await completed.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await completed.Task;
             Dispatcher.UIThread.RunJobs();
             var text = window.FindControl<SelectableTextBlock>("CacheStatusText")!.Text;
             Assert.That(text, Does.Contain("Drive X: serial 0000002A"));
@@ -107,8 +107,8 @@ public class IndexCacheStatusWindowTests
         try
         {
             var session = Guid.NewGuid();
-            var first = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", DateTimeOffset.UtcNow);
-            var second = new VolumeWatchTransition(session, "X", 2, "Recovering", null, DateTimeOffset.UtcNow);
+            var first = new VolumeWatchTransition(session, "X", 1, "Faulted", "read error", FixedTime.Offset);
+            var second = new VolumeWatchTransition(session, "X", 2, "Recovering", null, FixedTime.Offset);
             mainModel.LiveWatch.LiveWatchEvents.Add(first);
             mainModel.LiveWatch.LiveWatchEvents.Add(second);
 

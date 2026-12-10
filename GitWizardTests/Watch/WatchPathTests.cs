@@ -31,12 +31,6 @@ public class WatchPathTests
         Assert.That(WatchPath.Parse(path).TryGetGitDirectoryParent(out _), Is.False);
     }
 
-    [Test]
-    public void IsEqualToChildOf_PathsOfDifferentShape_NeverMatch()
-    {
-        Assert.That(WatchPath.Parse("/work/repo").IsEqualToChildOf(WatchPath.Parse(@"C:\work"), "repo"), Is.False);
-    }
-
     [TestCase(@"\\server", @"\\server", TestName = "Volume_UncWithoutShare_IsTheWholePath")]
     [TestCase(@"\\server\share\dir", @"\\server\share", TestName = "Volume_UncShare")]
     [TestCase(@"\rooted", @"\", TestName = "Volume_RootedWithoutDrive")]

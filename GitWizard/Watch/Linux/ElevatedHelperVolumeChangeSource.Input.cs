@@ -56,10 +56,11 @@ public sealed partial class ElevatedHelperVolumeChangeSource
 
     async Task CloseInputAsync(LinuxWatchHelperProcess process)
     {
+        // Disposal cancelled _disposal before it closes the input, and the bounded wait must still run.
         var acquired = false;
         try
         {
-            await _inputGate.WaitAsync().WaitAsync(_exitWait, _timeProvider).ConfigureAwait(false);
+            await _inputGate.WaitAsync(CancellationToken.None).WaitAsync(_exitWait, _timeProvider, CancellationToken.None).ConfigureAwait(false);
             acquired = true;
         }
         catch (TimeoutException)

@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
@@ -11,20 +9,14 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveProgressTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel NewViewModel()
         => TestViewModels.Create();
-
-    static Task WaitUntilAsync(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) =>
-        AsyncCondition.WaitUntilAsync(condition, TestTimeouts.ShortHangGuard, expression);
-
 
     [Test]
     public async Task ToggleLiveAsync_ScanProgress_ReportedWhileLive_ShowsThenClearsOnStop()
     {
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
         var armGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var source = new ScriptedVolumeChangeSource
         {
@@ -36,7 +28,8 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.ArmStarted;
+        dispatcher.Drain();
 
         // Arming runs inside the startup prepare, before the service subscribes scan progress,
         // so the starting state shows without progress.
@@ -47,10 +40,10 @@ public class MainViewModelLiveProgressTests
         }
 
         armGate.SetResult();
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+        await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLive);
 
         source.ReportScanProgress(new VolumeScanProgress("D", 2, 5, 1_200_000, 2_400_000));
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
+        await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
 
         using (Assert.EnterMultipleScope())
         {
@@ -62,6 +55,7 @@ public class MainViewModelLiveProgressTests
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
+        dispatcher.Drain();
 
         using (Assert.EnterMultipleScope())
         {
@@ -86,7 +80,7 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
+        await source.ArmStarted;
         armGate.SetResult();
         await startTask;
 
@@ -121,8 +115,8 @@ public class MainViewModelLiveProgressTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await source.ArmStarted.WaitAsync(TestTimeouts.ShortHangGuard);
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
+        await source.ArmStarted;
+        await ViewModelSignals.UntilAsync(viewModel, () => viewModel.LiveWatch.IsLiveScanProgressVisible);
 
         using (Assert.EnterMultipleScope())
         {
@@ -132,7 +126,7 @@ public class MainViewModelLiveProgressTests
         }
 
         armGate.SetResult();
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+        await ViewModelSignals.UntilAsync(viewModel, () => viewModel.LiveWatch.IsLive);
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
     }
@@ -143,16 +137,17 @@ public class MainViewModelLiveProgressTests
     public async Task ToggleLiveAsync_ScanSample_FormatsRecordCountsAndKnownOrUnknownTotals(
         uint rowsWritten, uint? totalRows, string expectedText)
     {
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
         var source = new ScriptedVolumeChangeSource { KeepWatching = true };
         viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
             FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
         viewModel.LiveWatch.IsElevated = () => false;
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+        await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLive);
 
         source.ReportScanProgress(new VolumeScanProgress("D", 1, 2, rowsWritten, totalRows));
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
+        await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLiveScanProgressVisible);
 
         using (Assert.EnterMultipleScope())
         {
@@ -162,5 +157,6 @@ public class MainViewModelLiveProgressTests
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
+        dispatcher.Drain();
     }
 }

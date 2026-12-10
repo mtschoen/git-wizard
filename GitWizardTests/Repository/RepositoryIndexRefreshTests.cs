@@ -244,6 +244,7 @@ public class RepositoryIndexRefreshTests
         }
     }
 
+    [Category("Slow")]
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(false, true)]

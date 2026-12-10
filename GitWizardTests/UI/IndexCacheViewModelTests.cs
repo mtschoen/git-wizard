@@ -47,12 +47,13 @@ public class IndexCacheViewModelTests
         var model = new IndexCacheViewModel(new StubUiDispatcher(), new StubUserDialogs(), new PreparedDiscoveryIndexStore(), () =>
         {
             entered.TrySetResult();
-            return !release.Task.Wait(TestTimeouts.ShortHangGuard) ? throw new TimeoutException("Test did not release inspection") : snapshot;
+            release.Task.Wait();
+            return snapshot;
         }, NoClear);
         var first = model.RefreshAsync();
         try
         {
-            await entered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await entered.Task;
             Assert.That(model.IsIdle, Is.False);
             await model.RefreshAsync();
             Assert.That(first.IsCompleted, Is.False);
@@ -82,12 +83,13 @@ public class IndexCacheViewModelTests
             {
                 Interlocked.Increment(ref clears);
                 entered.TrySetResult();
-                return !release.Task.Wait(TestTimeouts.ShortHangGuard) ? throw new TimeoutException("Test did not release clear") : NoClear();
+                release.Task.Wait();
+                return NoClear();
             });
         var first = model.ClearAsync();
         try
         {
-            await entered.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            await entered.Task;
             Assert.That(model.IsIdle, Is.False);
             await model.RefreshAsync();
             Assert.That(inspections, Is.Zero,
@@ -133,13 +135,12 @@ public class IndexCacheViewModelTests
     {
         using var files = new PackedIndexFixture();
         var drive = (RootKey)new VolumeKey('X');
-        var index = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        var index = await FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
-            Root = drive,
-            CacheDirectory = files.BlockDirectory
+            Root = drive
         } with
-        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
-        var session = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>(), files.BlockDirectory);
+        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
+        var session = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>(), files.Cache!.Path);
         await using var main = TestViewModels.Create();
         await main.PreparedDiscoveryIndex.SetAsync(session);
         Assert.That(main.PreparedDiscoveryIndex.CaptureActiveCacheSessions(liveSource: null).Single().Drives.Single().Drive.IndexStatus!.Block?.CacheLocation,
@@ -156,13 +157,12 @@ public class IndexCacheViewModelTests
 
         using var secondFiles = new PackedIndexFixture();
         var secondDrive = (RootKey)new VolumeKey('Y');
-        var secondIndex = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        var secondIndex = await FileIndex.OpenAsync(secondFiles.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
-            Root = secondDrive,
-            CacheDirectory = secondFiles.BlockDirectory
+            Root = secondDrive
         } with
-        { Producer = ProducerSelection.WalkOnly }, 2, volume: new VolumeKey('Y'), volumeRootDirectory: secondFiles.TreePath), CancellationToken.None);
-        var secondSession = new MftIndexSession([secondIndex], null, ["Y"], new Dictionary<string, string>(), secondFiles.BlockDirectory);
+        { Producer = ProducerSelection.WalkOnly }, 2, volume: new VolumeKey('Y'), volumeRootDirectory: secondFiles.TreePath)), CancellationToken.None);
+        var secondSession = new MftIndexSession([secondIndex], null, ["Y"], new Dictionary<string, string>(), secondFiles.Cache!.Path);
         await main.PreparedDiscoveryIndex.SetAsync(secondSession);
         var captures = main.PreparedDiscoveryIndex.CaptureActiveCacheSessions(source);
         using (Assert.EnterMultipleScope())

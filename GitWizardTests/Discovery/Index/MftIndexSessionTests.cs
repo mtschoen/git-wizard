@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
@@ -64,7 +63,7 @@ public class MftIndexSessionTests
         try
         {
             await session.Indices.Single().StartWatchingAsync(CancellationToken.None);
-            var watchedDrive = await broker.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+            var watchedDrive = await broker.WatchStarted;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(watchedDrive.Drive, Is.EqualTo("X"));
@@ -74,9 +73,9 @@ public class MftIndexSessionTests
             var fault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             session.Indices.Single().WatchFaulted += _ => fault.TrySetResult();
             await broker.DisconnectAsync();
-            await fault.Task.WaitAsync(TestTimeouts.HangGuard);
+            await fault.Task;
             // WatchFaulted can fire before the broker session records its end, which IsFaulted reads.
-            await brokerSession.Ended.WaitAsync(TestTimeouts.HangGuard);
+            await brokerSession.Ended;
             Assert.That(session.IsFaulted, Is.True);
         }
         finally
@@ -124,7 +123,7 @@ public class MftIndexSessionTests
         broker.MidScanAsync = async hostToken =>
         {
             midWriteReached.SetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, hostToken).ContinueWith(_ => { },
+            await CancellationWaits.UntilCancelledAsync(hostToken).ContinueWith(_ => { },
                 CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         };
         var drive = broker.Drive('X');
@@ -134,7 +133,7 @@ public class MftIndexSessionTests
             cacheDirectory, null, cancellationToken, configureOptions: broker.ConfigureOptions);
         try
         {
-            var reached = await Task.WhenAny(midWriteReached.Task, openTask).WaitAsync(TestTimeouts.HangGuard);
+            var reached = await Task.WhenAny(midWriteReached.Task, openTask);
             if (reached == openTask)
             {
                 await using var earlySession = await openTask;
@@ -145,9 +144,9 @@ public class MftIndexSessionTests
         {
             await cancellation.CancelAsync();
         }
-        Assert.That(async () => await openTask.WaitAsync(TestTimeouts.HangGuard),
+        Assert.That(async () => await openTask,
             Throws.InstanceOf<OperationCanceledException>());
-        await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+        await broker.Shutdown;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(broker.ConnectionCount, Is.EqualTo(1));
@@ -160,14 +159,14 @@ public class MftIndexSessionTests
         var session = await MftIndexSession.OpenAsync([watchBroker.Drive('X')],
             watchBroker.CreateSession(), watchBroker.CacheDirectory, null, CancellationToken.None, configureOptions: watchBroker.ConfigureOptions);
         await session.Indices.Single().StartWatchingAsync(watchCancellation.Token);
-        await watchBroker.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+        await watchBroker.WatchStarted;
         var cancelling = watchCancellation.CancelAsync();
         var firstDisposal = session.DisposeAsync().AsTask();
         var secondDisposal = session.DisposeAsync().AsTask();
         await Task.WhenAll(cancelling, firstDisposal, secondDisposal);
-        await watchBroker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+        await watchBroker.Shutdown;
         Assert.That(session.IsDisposed, Is.True);
-        Assert.Throws<ObjectDisposedException>(() => session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)));
+        Assert.Throws<ObjectDisposedException>(() => session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(session.IsFaulted, Is.False, "Orderly disposal does not complete the broker end signal.");
@@ -209,7 +208,7 @@ public class MftIndexSessionTests
             Throws.TypeOf<IOException>());
 
         Assert.That(opened, Is.Not.Null);
-        Assert.Throws<ObjectDisposedException>(() => opened!.Root(),
+        Assert.Throws<ObjectDisposedException>(() => opened!.RootEntry(),
             "The root that opened before the failure must be disposed.");
     }
 
@@ -227,7 +226,7 @@ public class MftIndexSessionTests
         Assert.That(async () =>
             await MftIndexSession.OpenAsync([drive], brokerSession,
                 cacheDirectory, null, cancellationToken, configureOptions: configureOptions), Throws.InstanceOf<OperationCanceledException>());
-        await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+        await broker.Shutdown;
         Assert.That(broker.ConnectionCount, Is.EqualTo(1));
     }
 
@@ -259,7 +258,7 @@ public class MftIndexSessionTests
                 broker.CreateSession(), broker.CacheDirectory, null, CancellationToken.None, configureOptions: broker.ConfigureOptions);
             Assert.That(session.ScanErrors.Keys, Is.EquivalentTo(["X", "Y"]));
             await session.DisposeAsync();
-            await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+            await broker.Shutdown;
         }
         await using (var broker = new BlockBrokerFixture { DisconnectOnScan = true })
         {
@@ -267,7 +266,7 @@ public class MftIndexSessionTests
                 broker.CreateSession(), broker.CacheDirectory, null, CancellationToken.None, configureOptions: broker.ConfigureOptions);
             // The drive channels and the control pipe read EOF independently, so the open can return
             // before the process end is observed; IsFaulted is defined once the end has completed.
-            await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+            await broker.Shutdown;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(session.IsFaulted, Is.True, "Broker death during opening must remain latched.");
@@ -306,7 +305,7 @@ public class MftIndexSessionTests
             Assert.That(session.IndexSet.Search(new SearchQuery("HEAD", NameMatchMode.Exact)).Single().IsDirectory, Is.False);
             Assert.That(session.IndexSet.Search(new SearchQuery("ordinary.txt", NameMatchMode.Exact)), Has.Count.EqualTo(1));
             Assert.That(session.IndexSet.Search(new SearchQuery("repo", NameMatchMode.Exact)).Single().IsDirectory, Is.True);
-            Assert.That(session.Indices.Single().Root().RecordKey.ProducerKind, Is.EqualTo(ProducerKind.Mft));
+            Assert.That(session.Indices.Single().RootEntry().RecordKey.ProducerKind, Is.EqualTo(ProducerKind.Mft));
         }
     }
 
@@ -354,13 +353,13 @@ public class MftIndexSessionTests
     {
         await using var broker = new BlockBrokerFixture();
         broker.ParseProgressToReport = (600_000, 1_200_000);
-        var samples = new ConcurrentQueue<IndexScanProgress>();
+        var samples = new AwaitableLog<IndexScanProgress>();
         // The host keeps only the newest unsent progress sample, so hold the scan until the client has
         // relayed the parse sample; the block writer's own progress would otherwise replace it.
-        broker.AfterParseProgressAsync = _ => AsyncCondition.WaitUntilAsync(
-            () => samples.Any(sample => sample.Phase == IndexScanPhase.Scanning));
+        broker.AfterParseProgressAsync = cancellationToken => samples
+            .WhenAsync(sample => sample.Phase == IndexScanPhase.Scanning).WaitAsync(cancellationToken);
         await using var session = await MftIndexSession.OpenAsync([broker.Drive('X')],
-            broker.CreateSession(), broker.CacheDirectory, new ProgressSink<IndexScanProgress>(samples.Enqueue),
+            broker.CreateSession(), broker.CacheDirectory, new ProgressSink<IndexScanProgress>(samples.Add),
             CancellationToken.None, configureOptions: broker.ConfigureOptions);
 
         Assert.That(samples.Where(sample => sample.Phase == IndexScanPhase.Scanning).ToArray(), Has.Length.EqualTo(1));

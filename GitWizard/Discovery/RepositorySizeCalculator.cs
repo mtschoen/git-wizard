@@ -81,7 +81,7 @@ static class RepositorySizeCalculator
     {
         try
         {
-            return member.Root(cancellationToken).Path;
+            return member.RootEntry(cancellationToken).Path;
         }
         catch (Exception exception) when (exception is InvalidOperationException or InvalidDataException or ObjectDisposedException)
         {

@@ -238,15 +238,15 @@ public partial class RepositoryDiscoveryCoordinator
 
     FileIndexSet? AddIndexedCandidates(FileIndexSet index, DiscoveryAccumulator accumulator, CancellationToken cancellationToken)
     {
-        if (accumulator.ObservedDrives.Count == 0)
+        if (accumulator.QueryableDrives.Count == 0)
         {
             return null;
         }
 
-        var observed = new FileIndexSet([.. index.Indices.Where(member =>
-            accumulator.ObservedDrives.Contains(member.Status.Root.ToString()))]);
-        accumulator.CandidateScope = ResolvedDiscoveryScope.Create(observed, accumulator.Scope);
-        foreach (var candidate in GitWizardApi.SelectRepositoryCandidates(observed, accumulator.CandidateScope, cancellationToken))
+        var queryable = new FileIndexSet([.. index.Indices.Where(member =>
+            accumulator.QueryableDrives.Contains(member.Status.Root.ToString()))]);
+        accumulator.CandidateScope = ResolvedDiscoveryScope.Create(queryable, accumulator.Scope);
+        foreach (var candidate in GitWizardApi.SelectRepositoryCandidates(queryable, accumulator.CandidateScope, cancellationToken))
         {
             if (Dependencies.CandidateExists(candidate.Path, candidate.Kind))
             {
@@ -254,7 +254,7 @@ public partial class RepositoryDiscoveryCoordinator
             }
         }
 
-        return observed;
+        return queryable;
     }
 
     void StartRepositorySizePass(FileIndexSet observed, DiscoveryAccumulator accumulator, CancellationToken cancellationToken)

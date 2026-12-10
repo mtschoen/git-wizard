@@ -7,12 +7,9 @@ namespace GitWizardTests;
 /// Verifies <c>Refresh</c> swallows a handler that throws from the worktree-creation and submodule-creation
 /// callbacks (initialized and uninitialized), so one bad handler can't abort a scan.
 /// </summary>
-[NonParallelizable]
+[Category("Slow")]
 public class GitWizardSubmoduleCallbackTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public void Refresh_SwallowsThrowingUninitializedSubmoduleCallback()
     {

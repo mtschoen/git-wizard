@@ -31,6 +31,7 @@ public class InventoryCommandOutputTests
     [TearDown]
     public void TearDown()
     {
+        GitWizardLog.SilentMode = true;
         _sandbox?.Dispose();
         _sandbox = null;
     }

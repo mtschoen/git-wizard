@@ -1,12 +1,19 @@
+using System.Threading.Channels;
+
 namespace GitWizardTests.TestSupport;
 
 sealed class ControlledDelayClock : TimeProvider
 {
     long _timestamp;
+    readonly Channel<ScheduledTimer> _createdTimers = Channel.CreateUnbounded<ScheduledTimer>();
 
     public ScheduledTimer? Timer { get; private set; }
 
     public int CreatedTimerCount { get; private set; }
+
+    // Completes with each timer in creation order, once per timer, so a test awaits the arming instead of polling Timer.
+    public ValueTask<ScheduledTimer> NextTimerAsync(CancellationToken cancellationToken = default) =>
+        _createdTimers.Reader.ReadAsync(cancellationToken);
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -20,15 +27,22 @@ sealed class ControlledDelayClock : TimeProvider
         TimeSpan dueTime, TimeSpan period)
     {
         CreatedTimerCount++;
-        return Timer = new ScheduledTimer(callback, state, dueTime, period);
+        var timer = new ScheduledTimer(callback, state, dueTime, period);
+        Timer = timer;
+        _createdTimers.Writer.TryWrite(timer);
+        return timer;
     }
 
     internal sealed class ScheduledTimer(TimerCallback callback, object? state,
         TimeSpan dueTime, TimeSpan period) : ITimer
     {
+        readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TimeSpan DueTime { get; private set; } = dueTime;
         public TimeSpan Period { get; private set; } = period;
         public bool IsDisposed { get; private set; }
+
+        // Completes when the timer is disposed, so a test awaits a cancellation made off its thread instead of polling IsDisposed.
+        public Task Disposed => _disposed.Task;
 
         public void Fire()
         {
@@ -50,7 +64,11 @@ sealed class ControlledDelayClock : TimeProvider
             return true;
         }
 
-        public void Dispose() => IsDisposed = true;
+        public void Dispose()
+        {
+            IsDisposed = true;
+            _disposed.TrySetResult();
+        }
 
         public ValueTask DisposeAsync()
         {

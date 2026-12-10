@@ -25,7 +25,9 @@ sealed class DiscoveryAccumulator
     public CancellationTokenSource? RepositorySizeCancellation { get; set; }
     public List<RootObservation> Observations { get; } = [];
     public HashSet<string> RescannedDrives { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, int> AccessDeniedSubtreeCounts { get; } = new(WatchPath.StringComparer);
     public HashSet<string> ObservedDrives { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> QueryableDrives { get; } = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyList<MftRootStatus> FinalStatuses { get; set; } = [];
 
     public void RecordDriveStatuses(IReadOnlyList<MftRootStatus> statuses)
@@ -33,6 +35,7 @@ sealed class DiscoveryAccumulator
         FinalStatuses = statuses;
         foreach (var status in statuses)
         {
+            var hadPriorError = Errors.ContainsKey(status.Drive);
             if (status.IdentityFailure is not null)
             {
                 Errors[status.Drive] = status.IdentityFailure;
@@ -44,10 +47,20 @@ sealed class DiscoveryAccumulator
             else if (IsFailed(indexStatus))
             {
                 Errors[status.Drive] = GetIndexStatusFailureMessage(indexStatus);
+                if (indexStatus.Block is { AccessDeniedSubtreeCount: > 0 } block)
+                {
+                    AccessDeniedSubtreeCounts[status.Drive] = ToSubtreeCount(block.AccessDeniedSubtreeCount);
+                }
+
+                if (!hadPriorError && HasOnlyDeniedSubtrees(indexStatus))
+                {
+                    QueryableDrives.Add(status.Drive);
+                }
             }
-            else if (!Errors.ContainsKey(status.Drive))
+            else if (!hadPriorError)
             {
                 ObservedDrives.Add(status.Drive);
+                QueryableDrives.Add(status.Drive);
             }
         }
     }
@@ -109,6 +122,11 @@ sealed class DiscoveryAccumulator
             Errors[key] = message;
         }
 
+        if (crawlResult.AccessDeniedSubtreeCount > 0)
+        {
+            AccessDeniedSubtreeCounts[root] = crawlResult.AccessDeniedSubtreeCount;
+        }
+
         var isComplete = crawlResult.Errors.Count == 0 && crawlResult.FailedSubtrees.Count == 0;
         var crawlError = isComplete ? null : crawlResult.Errors.GetValueOrDefault(root);
         var observedRoot = isComplete ? crawlResult.ResolvedRoot ?? root : root;
@@ -152,6 +170,8 @@ sealed class DiscoveryAccumulator
             Observations = Observations,
             RootStatuses = FinalStatuses,
             Errors = Errors,
+            MissingSearchPaths = [.. Scope.ExpansionErrors.Keys],
+            AccessDeniedSubtreeCounts = AccessDeniedSubtreeCounts,
             WatchExcludedRoots = Array.AsReadOnly<string>([.. FinalStatuses
                 .Where(item => item.IndexStatus?.Producer != ProducerKind.Mft || Errors.ContainsKey(item.Drive))
                 .Select(item => item.Drive)])
@@ -172,8 +192,21 @@ sealed class DiscoveryAccumulator
             return pathCount == 0 ? DiscoveryOutcome.CompleteEmpty : DiscoveryOutcome.CompleteNonempty;
         }
 
-        return Observations.Any(item => item.Complete) ? DiscoveryOutcome.Partial : DiscoveryOutcome.Unusable;
+        return pathCount > 0 || Observations.Any(item => item.Complete)
+            ? DiscoveryOutcome.Partial
+            : DiscoveryOutcome.Unusable;
     }
+
+    internal static int ToSubtreeCount(uint count) => (int)Math.Min(count, int.MaxValue);
+
+    static bool HasOnlyDeniedSubtrees(RootStatus indexStatus) =>
+        indexStatus is
+        {
+            State: RootState.Ready,
+            Producer: ProducerKind.Enumeration,
+            Failure: null,
+            Block: { IsCapacityExhausted: false, AccessDeniedSubtreeCount: > 0 }
+        };
 
     static bool IsFailed(RootStatus indexStatus) =>
         indexStatus.State is RootState.Failed or RootState.Offline ||
@@ -188,7 +221,7 @@ sealed class DiscoveryAccumulator
         }
         if (indexStatus.Block is { AccessDeniedSubtreeCount: > 0 } block)
         {
-            return $"{block.AccessDeniedSubtreeCount} subtree(s) under {indexStatus.Root} could not be entered.";
+            return $"{block.AccessDeniedSubtreeCount} subtree(s) under {indexStatus.Root} were access-denied.";
         }
         return indexStatus.Failure?.Message ?? $"Drive is {indexStatus.State}.";
     }

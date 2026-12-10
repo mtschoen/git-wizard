@@ -1,14 +1,14 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class GitWizardSummaryTests
 {
     [Test]
     public void FromReport_CountsDirtyRepos()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
         var clean = new GitWizardRepository("c:\\clean");
         clean.Refresh();
@@ -26,7 +26,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_CountsMergedBranches()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
 
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -50,10 +49,10 @@ public class GitWizardSummaryTests
         Assert.That(attention.Reasons, Contains.Item("merged-branches"));
     }
 
+    [Category("Slow")]
     [Test]
     public void FromReport_BehindRemote_CountsItAndRecordsTheReason()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
 
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -88,7 +87,6 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_DirtyRepo_CountsItAndRecordsTheReasons()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         File.WriteAllText(Path.Combine(fixture.Path, "uncommitted.txt"), "dirty");
         var repository = new GitWizardRepository(fixture.Path);
@@ -117,9 +115,9 @@ public class GitWizardSummaryTests
     [Test]
     public void FromReport_StaleRepo_CountsItAsStale()
     {
-        GitWizardLog.SilentMode = true;
-        using var fixture = TempRepoFixture.CreateWithInitialCommit(DateTimeOffset.Now.AddDays(-60));
-        var repository = new GitWizardRepository(fixture.Path);
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        using var fixture = TempRepoFixture.CreateWithInitialCommit(clock.GetLocalNow().AddDays(-60));
+        var repository = new GitWizardRepository(fixture.Path) { RefreshClock = clock };
         repository.Refresh();
 
         var report = new GitWizardReport();

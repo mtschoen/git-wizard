@@ -42,8 +42,7 @@ public class IndexVolumeChangeSourceTests
         Assert.That(broker.ConnectionCount, Is.Zero);
         var growth = await source.GrowUsnJournalAsync('X',
                 new UsnJournalSettings { MaximumSize = requestedMaximumSize, AllocationDelta = 512 }, CancellationToken.None,
-                allowAboveMaximumRecommendedSize: allowAboveMaximumRecommendedSize)
-            .WaitAsync(TestTimeouts.HangGuard);
+                allowAboveMaximumRecommendedSize: allowAboveMaximumRecommendedSize);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(growth.Outcome, Is.EqualTo(expectedOutcome));
@@ -85,18 +84,18 @@ public class IndexVolumeChangeSourceTests
         var observed = new TaskCompletionSource<FileChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         index.Changed += change => observed.TrySetResult(change);
         await index.StartWatchingAsync(CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(6, 5, "first", SyntheticJournalReason.RenameNewName, true),
             Entry(6, 5, "second", SyntheticJournalReason.RenameNewName, true)
-        ], new SyntheticJournalCursor(JournalIdentifier, 1002));
-        var change = await observed.Task.WaitAsync(TestTimeouts.HangGuard);
+        ], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        var change = await observed.Task;
         await index.StopWatchingAsync(CancellationToken.None);
         await TestContext.Out.WriteLineAsync($"Entry.Path = '{change.Entry.Path}'; Path = '{change.Path}'");
         // This test subscribes to MFTLib's raw FileIndex.Changed event directly, bypassing
         // IndexVolumeChangeSource's drive-letter-root rewrite, so every path here renders
         // MFTLib's real indexed root directory rather than the synthetic "X:\" shape (MFTLib #143).
-        var root = index.Root().Path;
+        var root = index.RootEntry().Path;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(change.Kind, Is.EqualTo(FileChangeKind.Renamed));
@@ -212,12 +211,12 @@ public class IndexVolumeChangeSourceTests
             }
             Assert.That(fresh.IsDisposed, Is.True);
         }
-        await using var failedIndex = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        await using var failedIndex = await FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('X'),
             CacheMode = CacheMode.Disabled,
             MftSource = SyntheticIndexSource.Create(new SyntheticMftProducer(_ => throw new IOException("cannot scan X")))
-        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
+        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
         var failedOwner = Owner(failedIndex, "X");
         await using var failedSource = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(failedOwner));
         var failedArm = await failedSource.ArmAndCatchUpAsync(["X"], CancellationToken.None);
@@ -265,8 +264,8 @@ public class IndexVolumeChangeSourceTests
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         var starts = scripted.Starts;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        using var cancellation = new CancellationTokenSource();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var firstRead = reader.MoveNextAsync().AsTask();
         Assert.That(starts, Is.EquivalentTo([
             new ScriptedWatchStart('X', new SyntheticJournalCursor(JournalIdentifier, NextUsn)),
@@ -278,7 +277,7 @@ public class IndexVolumeChangeSourceTests
             Entry(50, 6, "file.txt", SyntheticJournalReason.FileCreate),
             Entry(50, 6, "renamed.txt", SyntheticJournalReason.RenameNewName),
             Entry(50, 6, "renamed.txt", SyntheticJournalReason.FileDelete)
-        ], new SyntheticJournalCursor(JournalIdentifier, 1004));
+        ], new SyntheticJournalCursor(JournalIdentifier, 1004), TestContext.CurrentContext.CancellationToken);
         var firstReadResult = await firstRead;
         Assert.That(firstReadResult, Is.True);
         var firstBatch = reader.Current;
@@ -299,13 +298,13 @@ public class IndexVolumeChangeSourceTests
         var thirdEntries = reader.Current.Entries;
         Assert.That(thirdEntries.Single(), Is.EqualTo(
             new VolumeChangeEntry(@"X:\repo\renamed.txt", VolumeEntryKind.Deleted)));
-        await scripted.WatchFor('Y').PublishBatchAsync([Entry(51, 6, "other.txt", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(JournalIdentifier, 1002));
+        await scripted.WatchFor('Y').PublishBatchAsync([Entry(51, 6, "other.txt", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         Assert.That(await reader.MoveNextAsync(), Is.True);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(reader.Current.Volume, Is.EqualTo("Y"));
             Assert.That(reader.Current.Entries.Single().FullPath, Is.EqualTo(@"Y:\repo\other.txt"));
-            Assert.That(owner.IndexSet.Search(new SearchQuery("other.txt", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
+            Assert.That(owner.IndexSet.Search(new SearchQuery("other.txt", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken).Single().Parent!.Value.Name, Is.EqualTo("repo"));
         }
     }
 
@@ -329,11 +328,11 @@ public class IndexVolumeChangeSourceTests
         owner.Indices.Single().Changed += change => observed.TrySetResult(change);
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        using var cancellation = new CancellationTokenSource();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-        await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002));
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
+        await scripted.WatchFor('X').PublishBatchAsync([Entry(50, 6, "ordinary.txt", reason)], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         Assert.That(await pending, Is.True);
         using (Assert.EnterMultipleScope())
         {
@@ -342,7 +341,7 @@ public class IndexVolumeChangeSourceTests
             // configured drive letter (MFTLib #143), so this stays the pre-existing synthetic shape.
             Assert.That(reader.Current.Entries.Single(), Is.EqualTo(new VolumeChangeEntry(@"X:\repo\ordinary.txt", expected)));
         }
-        var change = await observed.Task.WaitAsync(TestTimeouts.HangGuard);
+        var change = await observed.Task;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(change.Entry.Name, Is.EqualTo("ordinary.txt"));
@@ -367,10 +366,10 @@ public class IndexVolumeChangeSourceTests
             try
             {
                 await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-                using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-                await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+                using var cancellation = new CancellationTokenSource();
+                await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
                 var pending = reader.MoveNextAsync().AsTask();
-                await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+                await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
                 if (disposeSource)
                 {
                     await source.DisposeAsync();
@@ -385,7 +384,7 @@ public class IndexVolumeChangeSourceTests
                     Assert.CatchAsync<OperationCanceledException>(async () => await pending);
                 }
 
-                var readEnded = await scripted.WatchFor('X').ReadEnded.WaitAsync(TestTimeouts.HangGuard);
+                var readEnded = await scripted.WatchFor('X').ReadEnded;
                 Assert.That(readEnded, Is.True);
                 var deathCount = deaths;
                 Assert.That(deathCount, Is.Zero);
@@ -464,7 +463,7 @@ new Dictionary<string, string>());
         var liveLoss = FakeJournalSettingsSource.TrimmedLoss('X', 32L * 1024 * 1024, 136L * 1024 * 1024,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
         var ready = RootStatuses.CreateRootStatus('X', RootState.Ready,
-            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, DateTime.UtcNow),
+            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, FixedTime.Utc),
             watchSupported: true);
         var status = ready with { VolumeSerial = 12345u, Watch = ready.Watch with { FailureMessage = "watch reached a position the journal no longer holds", CheckpointLoss = liveLoss, State = WatchState.Faulted, IsRecoveryStopped = true } };
 
@@ -502,7 +501,7 @@ new Dictionary<string, string>());
         var liveLoss = FakeJournalSettingsSource.TrimmedLoss('X', 32L * 1024 * 1024, 136L * 1024 * 1024,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
         var recreated = RootStatuses.CreateRootStatus('X', RootState.Ready,
-            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, DateTime.UtcNow),
+            SyntheticNotifications.CreateRootBlockStatus(BlockOrigin.ProducedByScan, 10, false, FixedTime.Utc),
             watchSupported: true);
         var status = recreated with { VolumeSerial = 12345u, Watch = recreated.Watch with { CheckpointLoss = liveLoss } };
 

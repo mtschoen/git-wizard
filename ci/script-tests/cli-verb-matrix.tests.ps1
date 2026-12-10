@@ -368,6 +368,12 @@ Options:
     Assert-True ($firstDiscovery.ContainsKey('Fatal') -and $firstDiscovery.Fatal) 'the first discovering row is the fatal sentinel check'
     Assert-True ($shipped[-1].ContainsKey('Terminal') -and $shipped[-1].Terminal) 'the last row is terminal'
 
+    # --index-cache-status prints the platform notice off Windows, so the shipped row must accept the text this platform prints (issue 878).
+    Assert-Equal 'Index cache status' (Get-IndexCacheStatusExpectedText $true) 'the Windows index-cache-status text'
+    Assert-Equal 'not applicable on this platform' (Get-IndexCacheStatusExpectedText $false) 'the non-Windows index-cache-status text'
+    $cacheStatusRow = $shipped | Where-Object { $_.Name -eq 'index-cache-status' }
+    Assert-Equal (Get-IndexCacheStatusExpectedText $IsWindows) ($cacheStatusRow.Contains -join '|') 'the shipped index-cache-status row expects this platform''s text'
+
     # The fixture builds three repositories with the shapes the rows expect, ignoring ambient Git
     # command-scope config overrides, repository/index routing and inherited templates.
     $gitCommand = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -477,7 +483,7 @@ Options:
     $realMatrixProcess = ${function:Invoke-MatrixProcess}
     $script:matrixStubOutput = ''
     function Invoke-MatrixProcess {
-        [pscustomobject]@{ ExitCode = 0; TimedOut = $false; OutputTruncated = $false; Combined = $script:matrixStubOutput }
+        [pscustomobject]@{ ExitCode = 0; TimedOut = $false; OutputTruncated = $false; Output = $script:matrixStubOutput; Combined = $script:matrixStubOutput + "`n" }
     }
     function Invoke-StubOutputRow([string]$Output, [hashtable]$Context) {
         $script:matrixStubOutput = $Output
@@ -486,6 +492,37 @@ Options:
     $prCrewRoot = Join-Path $scratch '.pr-crew\gw-verb-matrix-x'
     $prCrewContext = @{ workroot = $prCrewRoot }
     try {
+        $scanRows = @(Get-MatrixRows | Where-Object { $_.Name -in 'scan-only-sentinel', 'scan-only-filter' })
+        foreach ($workRoot in @('/scratch/matrix-fixture', 'C:\scratch\matrix-fixture')) {
+            $separator = if ($workRoot.StartsWith('/')) { '/' } else { '\' }
+            $repositories = "$workRoot${separator}repos"
+            $context = @{
+                workroot = $workRoot
+                workname = 'matrix-fixture'
+                clean = "$repositories${separator}clean"
+                dirty = "$repositories${separator}dirty"
+                prunable = "$repositories${separator}prunable"
+            }
+            foreach ($row in $scanRows) {
+                $expected = if ($row.Name -eq 'scan-only-sentinel') {
+                    @($context.dirty, $context.prunable, $context.clean)
+                } else {
+                    @($context.prunable)
+                }
+                $escaped = "$workRoot-sibling${separator}repos${separator}prunable"
+                $cases = @(
+                    @{ Label = 'exact fixture paths'; Paths = $expected; Status = 'PASS' }
+                    @{ Label = 'missing fixture path'; Paths = @($expected | Select-Object -Skip 1); Status = 'FAIL' }
+                    @{ Label = 'same-suffix path outside the fixture'; Paths = @($expected + $escaped); Status = 'FAIL' }
+                )
+                foreach ($case in $cases) {
+                    $script:matrixStubOutput = $case.Paths -join "`n"
+                    $result = Invoke-MatrixRow -Row $row -ExecutablePath 'unused.exe' -Context $context
+                    Assert-Equal $case.Status $result.Status "issue 812 $($row.Name) $($case.Label) under $workRoot"
+                }
+            }
+        }
+
         $fixturePath = Join-Path $prCrewRoot 'repos\clean'
         $jsonPath = [System.Text.Json.JsonSerializer]::Serialize[string]($fixturePath)
         $result = Invoke-StubOutputRow "$fixturePath`n$jsonPath" $prCrewContext

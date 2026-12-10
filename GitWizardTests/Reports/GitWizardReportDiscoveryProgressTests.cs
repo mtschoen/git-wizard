@@ -1,20 +1,20 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
+using MFTLibTestExtensions;
 
 namespace GitWizardTests;
 
 /// <summary>
-/// Regression coverage for hazard 8 in docs/refresh-concurrency-review.md: the discovery loop in
-/// <see cref="GitWizardReport.GetRepositoryPathsAsync(System.Collections.Generic.ICollection{System.String},GitWizard.IUpdateHandler,bool,bool,GitWizard.GitWizardReportOptions,System.Threading.CancellationToken)"/>
-/// incremented a shared counter with a plain
-/// <c>++count</c> inside <see cref="Parallel.ForEach{TSource}(System.Collections.Generic.IEnumerable{TSource},System.Action{TSource})"/>,
-/// so concurrent workers could lose updates and the progress bar could undercount and never reach
-/// the search-path total. <see cref="RepeatAttribute"/> rather than a timing assertion makes the
-/// race observable without relying on wall-clock behavior.
+/// Discovery progress must reach the search-path total: every recursive root crawled reports its
+/// completed count, so the progress bar ends at 100 percent and hides. <see cref="RepeatAttribute"/>
+/// rather than a timing assertion keeps the check free of wall-clock behavior.
 /// </summary>
 [NonParallelizable]
 public class GitWizardReportDiscoveryProgressTests
 {
+    // NoMft skips MFT discovery (which would pop UAC on Windows) and the repository list is not consulted.
+    static GitWizardReportOptions NoMftWithoutRepositoryList => new() { NoMft = true, AllowRepositoryList = false };
+
     readonly List<string> _searchPaths = [];
     readonly List<TempDirectory> _searchDirectories = [];
 
@@ -38,19 +38,23 @@ public class GitWizardReportDiscoveryProgressTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     [Repeat(50)]
     public async Task GetRepositoryPaths_ParallelProgress_ReachesTotal()
     {
-        GitWizardLog.SilentMode = true;
         var configuration = new GitWizardConfiguration { SearchPaths = [.. _searchPaths] };
         var report = new GitWizardReport(configuration);
+        using var cache = new MemoryCacheDirectory(new FrozenCacheClock());
+        var coordinator = new RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies.CreateDefault(cache.Apply));
         var handler = new RecordingUpdateHandler();
         var discoveredPaths = new SortedSet<string>();
 
         // noMft: true skips MFT discovery (which would pop UAC on Windows), so this always runs
-        // the parallel per-search-path fallback loop that hazard 8 lives in.
-        await report.GetRepositoryPathsAsync(discoveredPaths, handler, noMft: true);
+        // the recursive-root crawl that reports discovery progress.
+        await report.GetRepositoryPathsAsync(discoveredPaths, handler,
+            new GitWizardReportOptions { DiscoveryCoordinator = coordinator, AllowRepositoryList = false, NoMft = true },
+            retainDiscoveryIndex: false);
 
         Assert.That(handler.ProgressCounts.Max(), Is.EqualTo(_searchPaths.Count));
     }
@@ -68,7 +72,7 @@ public class GitWizardReportDiscoveryProgressTests
             IgnoredPaths = []
         };
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(1));
         Assert.That(paths.Single(), Does.Contain("myrepo").IgnoreCase);
     }
@@ -91,7 +95,7 @@ public class GitWizardReportDiscoveryProgressTests
             StartingProgress = (_, _) => throw new InvalidOperationException("boom"),
             UpdatingProgress = _ => throw new InvalidOperationException("boom")
         };
-        Assert.DoesNotThrowAsync(() => report.GetRepositoryPathsAsync(paths, handler, noMft: true));
+        Assert.DoesNotThrowAsync(() => report.GetRepositoryPathsAsync(paths, handler, NoMftWithoutRepositoryList, retainDiscoveryIndex: false));
     }
 
     [Test]
@@ -110,18 +114,17 @@ public class GitWizardReportDiscoveryProgressTests
             IgnoredPaths = []
         };
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(2));
     }
 
     [Test]
     public async Task GetRepositoryPaths_EmptyOrNonExistentSearchPath_FindsNothing()
     {
-        GitWizardLog.SilentMode = true;
         var report = new GitWizardReport();
         report.SearchPaths.Add("/nonexistent/search/path");
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Is.Empty);
     }
 }

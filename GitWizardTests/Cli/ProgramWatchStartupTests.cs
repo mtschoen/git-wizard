@@ -13,6 +13,7 @@ namespace GitWizardTests;
 public class ProgramWatchStartupTests
 {
     LocalFilesSandbox? _sandbox;
+    MemoryCacheDirectory? _cache;
     string? _previousInvokingUser;
     string _root = null!;
 
@@ -22,8 +23,8 @@ public class ProgramWatchStartupTests
         VolumeChangeSourceFactory._isElevatedOverride = () => true;
         _previousInvokingUser = Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable);
         Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, null);
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
+        _cache = new MemoryCacheDirectory(new FrozenCacheClock());
         _root = Path.Combine(_sandbox.Path, "search");
         Directory.CreateDirectory(_root);
     }
@@ -33,6 +34,9 @@ public class ProgramWatchStartupTests
     {
         try
         {
+            GitWizardLog.SilentMode = true;
+            _cache?.Dispose();
+            _cache = null;
             _sandbox?.Dispose();
             _sandbox = null;
         }
@@ -133,7 +137,7 @@ public class ProgramWatchStartupTests
             () => source,
             async (_, _, cancellationToken) =>
             {
-                await recorder.LogFileRepaired.WaitAsync(TestTimeouts.HangGuard, cancellationToken);
+                await recorder.LogFileRepaired.WaitAsync(cancellationToken);
                 return new RecursiveDiscovery([repositoryPath], [], new Dictionary<string, string>());
             });
         var originalLogMethod = GitWizardLog.LogMethod;
@@ -150,7 +154,7 @@ public class ProgramWatchStartupTests
             var configuration = new GitWizardConfiguration { SearchPaths = { _root }, IncludeTempDirectories = true };
             var watchTask = Program.RunWatchCommandAsync(CliParser.Parse(["--watch"]), configuration, coordinator,
                 (stdout, stderr), () => Program.BeginDataFolderOwnership(recorder.Reassign, _ => new MemoryStream()), cancellation.Token);
-            await source.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+            await source.WatchStarted;
             var whileWatching = recorder.Snapshot();
             var logFolderPath = GitWizardApi.GetLogFolderPath();
             var logFilePath = Directory.GetFiles(logFolderPath, "GitWizardLog_*.log").Single();
@@ -164,18 +168,17 @@ public class ProgramWatchStartupTests
             }
 
             await cancellation.CancelAsync();
-            var exitCode = await watchTask.WaitAsync(TestTimeouts.HangGuard);
+            var exitCode = await watchTask;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.Zero);
                 Assert.That(GitWizardApi.LocalEntryCreated, Is.Null);
-                Assert.That(await File.ReadAllTextAsync(listPath), Is.EqualTo(repositoryPath));
+                Assert.That(await File.ReadAllTextAsync(listPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(repositoryPath));
             }
         }
         finally
         {
             GitWizardLog.CloseCurrentLogFile();
-            GitWizardLog.SilentMode = true;
             GitWizardLog.LogMethod = originalLogMethod;
             Environment.SetEnvironmentVariable("GITWIZARD_HOME", _sandbox.Path);
         }
@@ -423,7 +426,7 @@ public class ProgramWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = async (request, root, token) =>
             {
-                var crawl = await EnumerationDiscovery.DiscoverAsync(request, root, token);
+                var crawl = await EnumerationDiscovery.DiscoverAsync(request, root, token, configureOptions: _cache!.Apply);
                 if (WatchPath.Parse(restored).IsUnderOrEqual(WatchPath.Parse(root)))
                 {
                     Assert.That(crawl.Paths, Does.Contain(expandedRestored).IgnoreCase);

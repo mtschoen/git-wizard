@@ -48,24 +48,10 @@ public static class TestUtilities
         // GitWizardConfiguration.SaveGlobalConfigurationAsync -> File.WriteAllTextAsync(config.json)
         // without being awaited. Deleting the temp home while that write holds config.json throws
         // IOException "the process cannot access the file ... because it is being used by another
-        // process" - flaky under CI timing, never reproduced locally. Retry briefly so the async
-        // write finishes, then give up (a throwaway temp dir must not red CI; %TEMP% is reclaimed).
-        for (var attempt = 0; attempt < 40; attempt++)
-        {
-            try
-            {
-                if (Directory.Exists(temp))
-                {
-                    TempDirectory.DeleteTree(temp);
-                }
-
-                return;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(25);
-            }
-        }
+        // process" - flaky under CI timing, never reproduced locally. The cleanup is best effort and
+        // reports what it could not delete (a throwaway temp dir must not red CI); the run-root
+        // teardown tries again and reports any remaining failure when the assembly finishes.
+        TempDirectoryCleanup.DeleteOrReport(temp);
     }
 
     public static bool IsBrokerConnectionFailure(string error) =>

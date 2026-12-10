@@ -29,9 +29,20 @@ public static partial class Pruner
             })
             .ToList();
 
+        var unreadable = candidates.Find(candidate => candidate.SkipReason == PruneSkipReasons.Unreadable);
+        if (unreadable != null)
+        {
+            context.AddError($"{unreadable.Name} ({unreadable.Sha}) is unreadable; stash list positions are unreliable, so no stashes can be dropped.");
+        }
+
         var eligible = new List<PruneCandidate>();
         foreach (var candidate in candidates)
         {
+            if (unreadable != null)
+            {
+                candidate.SkipReason ??= PruneSkipReasons.StashDropsStopped;
+            }
+
             if (candidate.SkipReason != null)
             {
                 candidate.Action = PruneCandidate.Skipped;
@@ -67,6 +78,11 @@ public static partial class Pruner
 
     static string? StashSkipReason(RepositoryContext context, StashInventoryInfo stash)
     {
+        if (stash.IsUnreadable)
+        {
+            return PruneSkipReasons.Unreadable;
+        }
+
         if (context.IsExcluded(stash.Sha))
         {
             return PruneSkipReasons.NotConfirmed;

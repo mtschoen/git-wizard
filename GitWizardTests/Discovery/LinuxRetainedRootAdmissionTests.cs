@@ -6,9 +6,15 @@ namespace GitWizardTests.Discovery;
 [TestFixture]
 public class LinuxRetainedRootAdmissionTests
 {
+    TempDirectory? _directory;
 
-    static readonly string Root = Path.Combine(TempDirectory.SystemTempPath, "gw-linux-admission");
+    string Root => _directory!.Path;
 
+    [SetUp]
+    public void CreateRoot() => _directory = new TempDirectory("gw-linux-admission-");
+
+    [TearDown]
+    public void DeleteRoot() => _directory?.Dispose();
 
     [Test]
     public async Task RetainedRootOutsideSearchRoots_IsAdmitted()

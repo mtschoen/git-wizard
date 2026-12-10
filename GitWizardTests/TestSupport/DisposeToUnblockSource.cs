@@ -8,8 +8,9 @@ namespace GitWizardTests.UI;
 sealed class DisposeToUnblockSource : IVolumeChangeSource
 {
     readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource _armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public bool IsArmed { get; private set; }
+    public Task Armed => _armed.Task;
     public int DisposeCount { get; private set; }
 
     // Never dies on its own; a plain field-like event that is never invoked trips CS0067.
@@ -22,7 +23,7 @@ sealed class DisposeToUnblockSource : IVolumeChangeSource
     public Task<VolumeArmResult> ArmAndCatchUpAsync(
         IReadOnlyCollection<string> volumes, CancellationToken ct)
     {
-        IsArmed = true;
+        _armed.TrySetResult();
         return Task.FromResult(new VolumeArmResult(
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), []));
     }

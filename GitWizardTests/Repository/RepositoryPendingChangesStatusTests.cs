@@ -269,6 +269,7 @@ public class RepositoryPendingChangesStatusTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     [NonParallelizable]
     public void Refresh_TwoArgumentCallAtDefaultThreshold_Issue476UsesCliStatus()
@@ -300,7 +301,7 @@ public class RepositoryPendingChangesStatusTests
                 Assert.That(File.Exists(tracePath), Is.True, "The default call must start git status.");
             }
 
-            Assert.That(File.ReadAllText(tracePath), Does.Contain("--porcelain=v2"));
+            Assert.That(GitTraceFile.ReadAllText(tracePath), Does.Contain("--porcelain=v2"));
         }
         finally
         {
@@ -314,7 +315,6 @@ public class RepositoryPendingChangesStatusTests
     public async Task GenerateReportAsync_CarriesCachedStatusRoutingForSmallRepository(
         double cachedStatusSeconds, bool cachedUseCliStatus)
     {
-        GitWizardLog.SilentMode = true;
         using var sandbox = new LocalFilesSandbox();
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var cachedReport = new GitWizardReport();
@@ -342,7 +342,7 @@ public class RepositoryPendingChangesStatusTests
                 Assert.That(File.Exists(tracePath), Is.True, "Cached slow status routing must start git status.");
             }
 
-            Assert.That(await File.ReadAllTextAsync(tracePath), Does.Contain("--porcelain=v2"));
+            Assert.That(await GitTraceFile.ReadAllTextAsync(tracePath), Does.Contain("--porcelain=v2"));
         }
         finally
         {
@@ -432,16 +432,6 @@ public class RepositoryPendingChangesStatusTests
         output.TrySetResult("inherited stdout finally closed");
 
         Assert.CatchAsync<OperationCanceledException>(async () => await reading.ConfigureAwait(false));
-    }
-
-    sealed class RecordedTimestampClock(params double[] timestampsInSeconds) : TimeProvider
-    {
-        int _index;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public override long GetTimestamp() =>
-            TimeSpan.FromSeconds(timestampsInSeconds[_index++]).Ticks;
     }
 
     [TestCase("1 .M", "Invalid porcelain v2 status columns", TestName = "Parse_OrdinaryRecordWithTooFewColumns_IsRejected")]

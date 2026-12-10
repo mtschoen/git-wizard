@@ -28,7 +28,7 @@ public class DirectoryRootWatchTests
         var second = await files.OpenMftIndexAsync(indexSource, 'X', secondRoot);
         var secondNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         var caughtUpNotifications = 0;
         void HoldSecondCaughtUp(WatchStateChange change)
@@ -49,7 +49,7 @@ public class DirectoryRootWatchTests
         source.ReadinessChanged += snapshots.Enqueue;
         var arming = source.ArmAndCatchUpAsync(roots, token);
         await source.PumpStarted.WaitAsync(token);
-        var publishing = scripted.WatchFor('X').PublishCaughtUpAsync();
+        var publishing = scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         try
         {
             await secondNotification.Task.WaitAsync(token);
@@ -88,7 +88,7 @@ public class DirectoryRootWatchTests
         await scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(100, FirstDirectoryRow, "inside-first.txt", SyntheticJournalReason.FileCreate),
             PackedIndexFixture.Entry(101, SecondDirectoryRow, "inside-second.txt", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         await Task.WhenAll(firstApplied.Task, secondApplied.Task).WaitAsync(token);
 
         var delivered = source.CompleteStartupBuffer().SelectMany(batch => batch.Entries)
@@ -122,8 +122,8 @@ public class DirectoryRootWatchTests
         var source = IndexVolumeChangeSource.CreatePrepared(owner);
         source.StartStartupBuffering();
         var arming = source.ArmAndCatchUpAsync(roots, CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await arming;
         return (source, owner, scripted, outerRoot, nestedRoot);
     }
@@ -136,8 +136,8 @@ public class DirectoryRootWatchTests
         owner.Indices[0].Changed += _ => outerApplied.TrySetResult();
         owner.Indices[1].Changed += _ => nestedApplied.TrySetResult();
         await scripted.WatchFor('X').PublishBatchAsync(records,
-            new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await Task.WhenAll(outerApplied.Task, nestedApplied.Task).WaitAsync(TestTimeouts.HangGuard);
+            new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await Task.WhenAll(outerApplied.Task, nestedApplied.Task);
     }
 
     [Test]
@@ -183,8 +183,8 @@ public class DirectoryRootWatchTests
         var source = IndexVolumeChangeSource.CreatePrepared(owner);
         source.StartStartupBuffering();
         var arming = source.ArmAndCatchUpAsync(roots, CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await arming;
         return (source, owner, scripted);
     }
@@ -199,8 +199,8 @@ public class DirectoryRootWatchTests
             owner.Indices[index].Changed += _ => completion.TrySetResult();
         }
         await scripted.WatchFor('X').PublishBatchAsync(records,
-            new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await Task.WhenAll(applied.Select(item => item.Task)).WaitAsync(TestTimeouts.HangGuard);
+            new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await Task.WhenAll(applied.Select(item => item.Task));
     }
 
     static async Task<IReadOnlyList<RepositoryChangeEvent>> RunStartupServiceAsync(
@@ -242,7 +242,7 @@ public class DirectoryRootWatchTests
         var service = new RepositoryWatchService(startup, debounce: TimeSpan.Zero);
         service.Ready += _ => scripted.WatchFor('X').LoseChannel(new IOException("stop"));
         var events = new List<RepositoryChangeEvent>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         await foreach (var changeEvent in service.RunAsync(cancellation.Token))
         {
             events.Add(changeEvent);

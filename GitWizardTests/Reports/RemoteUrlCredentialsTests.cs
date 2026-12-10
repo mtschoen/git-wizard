@@ -73,17 +73,19 @@ public class RemoteUrlCredentialsTests
     }
 
     [Test]
-    public async Task TagLookup_StartFailureLogsDisplayUrl_Issue642()
+    public void TagLookup_StartFailureLogsDisplayUrl_Issue642()
     {
         using var emptyPath = new TempDirectory();
         var previousPath = Environment.GetEnvironmentVariable("PATH");
         var previousSink = GitWizardLog.TypedLogMethod;
         var messages = new List<string?>();
+        InvalidOperationException? failure;
         try
         {
             Environment.SetEnvironmentVariable("PATH", emptyPath.Path);
             GitWizardLog.TypedLogMethod = (message, _) => messages.Add(message);
-            await TagInventoryReport.FetchRemoteTagsAsync(RawUrl);
+            failure = Assert.ThrowsAsync<InvalidOperationException>(
+                () => TagInventoryReport.FetchRemoteTagsAsync(RawUrl));
         }
         finally
         {
@@ -93,6 +95,8 @@ public class RemoteUrlCredentialsTests
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(failure?.Message, Does.Contain($"Failed to fetch remote tags for {DisplayUrl}"));
+            Assert.That(failure?.Message, Does.Not.Contain("user:token"));
             Assert.That(messages, Has.Some.Contains($"Failed to fetch remote tags for {DisplayUrl}"));
             Assert.That(string.Join('\n', messages), Does.Not.Contain("user:token"));
         }

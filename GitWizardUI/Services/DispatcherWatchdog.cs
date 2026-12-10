@@ -71,9 +71,6 @@ public sealed class DispatcherWatchdog
     public static Action Wrap(string callbackName, Action callback) =>
         Default.Inspect(callbackName, callback);
 
-    public static Func<T> Wrap<T>(string callbackName, Func<T> callback) =>
-        Default.Inspect(callbackName, callback);
-
     void ReportIfSlow(string callbackName, long startTimestamp)
     {
         var elapsed = _timeProvider.GetElapsedTime(startTimestamp);

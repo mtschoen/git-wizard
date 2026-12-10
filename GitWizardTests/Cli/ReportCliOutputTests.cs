@@ -3,7 +3,6 @@ using System.Text.Json;
 using GitWizard;
 using GitWizard.CLI;
 using GitWizardTests.TestSupport;
-using MFTLib.Index;
 
 namespace GitWizardTests;
 
@@ -352,7 +351,7 @@ public class ReportCliOutputTests
 
             Action<string?> originalSink = _consoleOut.WriteLine;
             GitWizardLog.LogMethod = originalSink;
-            var exited = Program.TryHandleImmediateExitFlags(runConfiguration, stderr);
+            var exitCode = Program.GetImmediateExitCode(runConfiguration, stderr);
             if (lockedReport != null)
             {
                 await lockedReport.DisposeAsync();
@@ -369,7 +368,7 @@ public class ReportCliOutputTests
             using var document = JsonDocument.Parse(stdout.ToString());
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(exited, Is.False);
+                Assert.That(exitCode, Is.Null);
                 Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("2.1"));
                 Assert.That(stderr.ToString(), Does.Contain("Caught exception trying to clear cache"));
                 Assert.That(_consoleOut.ToString(), Is.Empty);
@@ -430,6 +429,35 @@ public class ReportCliOutputTests
             Assert.That(run.GetProperty("warnings")[0].GetString(), Is.EqualTo("ordering warning"));
         }
     }
+
+    [TestCase(false, TestName = "JsonReport_WhenCacheTargetIsDirectory_WritesDiagnosticToStderrAndExits4_Issue772")]
+    [TestCase(true, TestName = "JsonReport_WhenExplicitSavePathIsDirectory_WritesDiagnosticToStderrAndExits4_Issue772")]
+    public async Task JsonReport_WhenSaveTargetIsDirectory_WritesDiagnosticToStderrLeavesStdoutEmptyAndExits4(
+        bool explicitSavePath)
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        GitWizardApi.EnsureLocalFolderExists();
+        var failingTarget = explicitSavePath
+            ? Path.Combine(_temporaryHome, "existing-directory")
+            : GitWizardReport.GetCachedReportPath();
+        Directory.CreateDirectory(failingTarget);
+        string[] arguments = explicitSavePath
+            ? ["--no-mft", "--paths", repository.Path, "--no-local-commit-count", "--json", "--save-path", failingTarget]
+            : ["--no-mft", "--paths", repository.Path, "--no-local-commit-count", "--json"];
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunCommandCoreAsync(
+            CliParser.Parse(arguments), new GitWizardConfiguration(), stdout: stdout, stderr: stderr);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(4));
+            Assert.That(stdout.ToString(), Is.Empty);
+            Assert.That(stderr.ToString(), Does.Contain(failingTarget));
+            Assert.That(Directory.Exists(failingTarget), Is.True);
+        }
+    }
     [TestCase(false)]
     [TestCase(true)]
     public async Task CachedJson_PreservesGenerationMetadataWithoutRewriting(bool hasRun)
@@ -488,47 +516,46 @@ public class ReportCliOutputTests
         }
     }
 
-    [TestCase(CachedBlockDeletionOutcome.Deleted)]
-    [TestCase(CachedBlockDeletionOutcome.InUse)]
-    [TestCase(CachedBlockDeletionOutcome.Failed)]
-    public async Task DefaultReport_CachedPaths_ReclaimsOnlyLegacyBlocks(CachedBlockDeletionOutcome outcome)
+    [TestCase(false, false, TestName = "DefaultReport_MalformedCustomConfiguration_TextWritesPathToStderr")]
+    [TestCase(true, false, TestName = "DefaultReport_MalformedCustomConfiguration_JsonWritesPathToStderrAndLeavesStdoutEmpty")]
+    [TestCase(true, true, TestName = "DefaultReport_MalformedCustomConfiguration_SilentJsonSuppressesStreams")]
+    public async Task DefaultReport_MalformedCustomConfiguration_ReportsPathOnStderrUnlessSilent(bool json, bool silent)
     {
-        using var cache = new IndexCacheFixture(_temporaryHome);
-        cache.SeedLegacyAndUnknownLayout();
-        using var repository = TempRepoFixture.CreateWithInitialCommit();
-        var repositoryPath = GitWizardApi.NormalizePath(repository.Path);
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([repositoryPath]);
-        var configuration = new GitWizardConfiguration
+        var malformedConfigPath = Path.Combine(_temporaryHome, "malformed-config.json");
+        await File.WriteAllTextAsync(malformedConfigPath, "{");
+        List<string> arguments = ["--no-mft", "--config-path", malformedConfigPath];
+        if (json)
         {
-            SearchPaths = { repository.Path },
-            IncludeTempDirectories = true
-        };
-        GitWizardLog.TypedLogMethod = null;
-        await using var stdout = new StringWriter();
-        await using var stderr = new StringWriter();
-        using var legacyLock = cache.ApplyLegacyOutcome(outcome);
-        try
-        {
-            var exitCode = await Program.RunCommandCoreAsync(
-                CliParser.Parse(["--json", "--no-local-commit-count"]), configuration,
-                IndexCacheFixture.CreateCachedOnlyCoordinator(), stdout, stderr);
-
-            cache.AssertAfterAutomaticMaintenance(outcome, stderr.ToString());
-            using var document = JsonDocument.Parse(stdout.ToString());
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(exitCode, Is.Zero, "Maintenance must not change a clean report's exit code.");
-                Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("2.1"));
-                Assert.That(document.RootElement.GetProperty("Repositories").TryGetProperty(repositoryPath, out _), Is.True);
-                Assert.That(document.RootElement.GetProperty("run").GetProperty("warnings").GetArrayLength(), Is.Zero);
-                Assert.That(stdout.ToString(), Does.Not.Contain("Legacy index cache cleanup incomplete"));
-                Assert.That(_consoleOut.ToString(), Is.Empty);
-                Assert.That(_consoleError.ToString(), Is.Empty);
-            }
+            arguments.Add("--json");
         }
-        finally
+
+        if (silent)
         {
-            cache.RestoreLegacyAttributes();
+            arguments.Add("--silent");
+        }
+
+        var (exitCode, stdout, stderr) = await CliTestInvocation.RunCliInProcessAsync([.. arguments]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            if (silent)
+            {
+                Assert.That(stdout, Is.Empty);
+                Assert.That(stderr, Is.Empty);
+            }
+            else
+            {
+                Assert.That(stderr, Does.Contain(malformedConfigPath));
+                if (json)
+                {
+                    Assert.That(stdout, Is.Empty);
+                }
+                else
+                {
+                    Assert.That(stdout, Does.Contain("git-wizard Session Started"));
+                }
+            }
         }
     }
 }

@@ -2,10 +2,11 @@ using System.Text.Json;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using static GitWizardTests.CliProcess;
+using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
 
-// Entry-point tests are separated by command concern because the combined fixture exceeds 500 lines.
+// Real repositories supply discovery and report data; the process boundary is tested separately.
 [NonParallelizable]
 public class ProgramInventoryEntryPointTests
 {
@@ -15,7 +16,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOriginRemoteAndPush();
 
-        var result = await RunCliAsync("--sweep", "--paths", fixture.Path);
+        var result = await RunCliInProcessAsync("--sweep", "--paths", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         var repository = document.RootElement.GetProperty("Repositories")[0];
@@ -38,7 +39,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOriginRemoteAndPush();
 
-        var result = await RunCliAsync("--sweep", "--print-minified", "--paths", fixture.Path);
+        var result = await RunCliInProcessAsync("--sweep", "--print-minified", "--paths", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -53,7 +54,7 @@ public class ProgramInventoryEntryPointTests
     [Test]
     public async Task Main_SweepWithUnknownOption_ReturnsParseErrorWithoutJson()
     {
-        var result = await RunCliAsync("--sweep", "--unknown-sweep-option");
+        var result = await RunCliInProcessAsync("--sweep", "--unknown-sweep-option");
 
         using (Assert.EnterMultipleScope())
         {
@@ -74,6 +75,7 @@ public class ProgramInventoryEntryPointTests
         };
         await config.SaveAsync(tempConfigFile);
 
+        // Keep the executable boundary here to observe the actual stdout/stderr split.
         var result = await RunCliAsync("--config-path", tempConfigFile, "--scan-only", "--no-mft");
 
         using (Assert.EnterMultipleScope())
@@ -100,7 +102,7 @@ public class ProgramInventoryEntryPointTests
         };
         await config.SaveAsync(tempConfigFile);
 
-        var result = await RunCliAsync("--config-path", tempConfigFile, "--scan-only", "--no-mft");
+        var result = await RunCliInProcessAsync("--config-path", tempConfigFile, "--scan-only", "--no-mft");
 
         using (Assert.EnterMultipleScope())
         {
@@ -124,7 +126,7 @@ public class ProgramInventoryEntryPointTests
         };
         await config.SaveAsync(tempConfigFile);
 
-        var result = await RunCliAsync("--config-path", tempConfigFile, "--rebuild-report", "--no-mft");
+        var result = await RunCliInProcessAsync("--config-path", tempConfigFile, "--rebuild-report", "--no-mft");
 
         using (Assert.EnterMultipleScope())
         {
@@ -145,7 +147,7 @@ public class ProgramInventoryEntryPointTests
         };
         await config.SaveAsync(tempConfigFile);
 
-        var result = await RunCliAsync("--config-path", tempConfigFile, "--scan-only", "--filter", "nonexistentfilterpattern", "--no-mft");
+        var result = await RunCliInProcessAsync("--config-path", tempConfigFile, "--scan-only", "--filter", "nonexistentfilterpattern", "--no-mft");
 
         using (Assert.EnterMultipleScope())
         {
@@ -161,7 +163,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddTag("archive/v1");
 
-        var result = await RunCliAsync("tags", "-m", "archive/*", "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("tags", "-m", "archive/*", "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         var repository = document.RootElement.GetProperty("Repositories")[0];
@@ -186,7 +188,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddTag("v1.0.0");
 
-        var result = await RunCliAsync("tags", minifiedOption, "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("tags", minifiedOption, "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -204,7 +206,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.CommitOnNewBranch("feature-test", "f.txt");
 
-        var result = await RunCliAsync("branches", "--not-merged", "main", "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("branches", "--not-merged", "main", "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         var repository = document.RootElement.GetProperty("Repositories")[0];
@@ -230,7 +232,7 @@ public class ProgramInventoryEntryPointTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.CommitOnNewBranch("feature-min", "f.txt");
 
-        var result = await RunCliAsync("branches", minifiedOption, "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("branches", minifiedOption, "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -247,7 +249,7 @@ public class ProgramInventoryEntryPointTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var destination = Path.Combine(fixture.Path, "consumer-report.json");
-        var result = await RunCliAsync("-paths", fixture.Path, "-save-path", destination, "-silent");
+        var result = await RunCliInProcessAsync("-paths", fixture.Path, "-save-path", destination, "-silent");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.ExitCode, Is.AnyOf(0, 1));
@@ -267,7 +269,7 @@ public class ProgramInventoryEntryPointTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         await File.WriteAllTextAsync(Path.Combine(fixture.Path, "pending.txt"), "dirty");
-        var result = await RunCliAsync("--paths", fixture.Path);
+        var result = await RunCliInProcessAsync("--paths", fixture.Path);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.ExitCode, Is.EqualTo(1));
@@ -288,7 +290,7 @@ public class ProgramInventoryEntryPointTests
             arguments.Add("--minified");
         }
 
-        var result = await RunCliAsync([.. arguments]);
+        var result = await RunCliInProcessAsync([.. arguments]);
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
         {
@@ -296,6 +298,35 @@ public class ProgramInventoryEntryPointTests
             Assert.That(document.RootElement.GetProperty("run").GetProperty("created").GetInt32(), Is.EqualTo(1));
             Assert.That(document.RootElement.GetProperty("Repositories").EnumerateObject().Count(), Is.EqualTo(1));
             Assert.That(result.StandardOutput.TrimEnd().Contains('\n'), Is.EqualTo(!minified));
+        }
+    }
+
+    [Test]
+    public async Task Main_SubcommandHelp_WritesHelpToSuppliedStandardOutput()
+    {
+        var result = await RunCliInProcessAsync("tags", "--help");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.ExitCode, Is.Zero);
+            Assert.That(result.StandardOutput, Does.Contain("Usage:").And.Contain("tags"));
+            Assert.That(result.StandardError, Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Main_ScanOnly_MissingConfigPath_WritesDiagnosticsToSuppliedStandardError()
+    {
+        using var configDirectory = new TempDirectory("gw-missing-config-");
+        var missingConfigPath = Path.Combine(configDirectory.Path, "missing-config.json");
+
+        var result = await RunCliInProcessAsync("--scan-only", "--no-mft", "--config-path", missingConfigPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.ExitCode, Is.EqualTo(2));
+            Assert.That(result.StandardOutput, Is.Empty);
+            Assert.That(result.StandardError, Does.Contain(missingConfigPath));
         }
     }
 }

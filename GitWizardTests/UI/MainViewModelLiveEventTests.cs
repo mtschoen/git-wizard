@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -11,12 +10,9 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveEventTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
-    static MainViewModel NewViewModel()
+    static MainViewModel NewViewModel(TimeProvider? timeProvider = null)
     {
-        var viewModel = TestViewModels.Create();
+        var viewModel = TestViewModels.Create(timeProvider: timeProvider);
         viewModel.LiveWatch.IsLive = true;
         return viewModel;
     }
@@ -27,10 +23,6 @@ public class MainViewModelLiveEventTests
         repository.RefreshRemoteUrls(remotes);
         return repository;
     }
-
-    static Task WaitUntilAsync(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) =>
-        AsyncCondition.WaitUntilAsync(condition, TestTimeouts.ShortHangGuard, expression);
-
 
     [Test]
     public async Task ApplyLiveEvent_Changed_RefreshesAndUpdatesTargetNode()
@@ -196,7 +188,7 @@ public class MainViewModelLiveEventTests
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         var expire = dispatcher.TakeNext();
         await viewModel.LiveWatch.ToggleLiveAsync();
 
@@ -224,17 +216,13 @@ public class MainViewModelLiveEventTests
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         var expire = dispatcher.TakeNext();
         await viewModel.LiveWatch.ToggleLiveAsync();
         var running = viewModel.LiveWatch.ToggleLiveAsync();
         try
         {
-            await WaitUntilAsync(() =>
-            {
-                dispatcher.Drain();
-                return viewModel.LiveWatch.IsLive;
-            });
+            await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLive);
 
             expire();
 
@@ -267,15 +255,15 @@ public class MainViewModelLiveEventTests
             FakeLiveStartup.FromSourceArmedAsync(sources.Dequeue(), request, cancellationToken);
 
         var firstRun = viewModel.LiveWatch.ToggleLiveAsync();
-        await firstSource.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await firstSource.Started;
         dispatcher.Drain();
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/old", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         var expire = dispatcher.TakeNext();
         firstSource.KillSource("watch source died");
-        await firstRun.WaitAsync(TestTimeouts.ShortHangGuard);
+        await firstRun;
         dispatcher.Drain();
         expire();
         Assert.That(viewModel.LiveWatch.IsLive, Is.False, "Precondition: source death ended the run.");
@@ -284,12 +272,8 @@ public class MainViewModelLiveEventTests
         var secondRun = viewModel.LiveWatch.ToggleLiveAsync();
         try
         {
-            await secondSource.Started.WaitAsync(TestTimeouts.ShortHangGuard);
-            await WaitUntilAsync(() =>
-            {
-                dispatcher.Drain();
-                return viewModel.LiveWatch.IsLive;
-            });
+            await secondSource.Started;
+            await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLive);
 
             await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Created));
             dispatcher.Drain();
@@ -317,7 +301,7 @@ public class MainViewModelLiveEventTests
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         var expireOlder = dispatcher.TakeNext();
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
@@ -327,7 +311,7 @@ public class MainViewModelLiveEventTests
         Assert.That(viewModel.RepositoryList.Repositories, Has.Count.EqualTo(1),
             "An already-posted expiry must not consume a newer deletion's pending entry.");
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         dispatcher.Drain();
         Assert.That(viewModel.RepositoryList.Repositories, Is.Empty,
             "The newer deletion must retain its own ordinary expiry.");
@@ -336,15 +320,22 @@ public class MainViewModelLiveEventTests
     [Test]
     public async Task ApplyLiveEvent_DeletedUncorrelated_RemovesNodeAfterCorrelationWindow()
     {
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        viewModel.LiveWatch.IsLive = true;
         viewModel.RepositoryList.AddRepository(Repo("/a"), streaming: false);
 
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
+        dispatcher.Drain();
 
         // Buffered, not removed immediately - a matching Created could still turn this into a rename.
         Assert.That(viewModel.RepositoryList.Repositories, Has.Count.EqualTo(1));
 
-        await WaitUntilAsync(() => viewModel.RepositoryList.Repositories.Count == 0);
+        clock.Timer!.Fire();
+        await dispatcher.WhenQueuedAsync(1);
+        dispatcher.Drain();
+        Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);
     }
 
     [Test]
@@ -371,7 +362,7 @@ public class MainViewModelLiveEventTests
             "Deletion stays buffered until the rename-correlation window expires.");
 
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         dispatcher.Drain();
 
         using (Assert.EnterMultipleScope())
@@ -411,7 +402,7 @@ public class MainViewModelLiveEventTests
         Assert.That(boundRepositories.Any(node => node.WorkingDirectory == "/repos/alpha-deleted"), Is.True);
 
         clock.Timer!.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         dispatcher.Drain();
 
         RepositoryNodeViewModel[] expectedAfterDelete = [secondHeader, survivorNode, peerNode];
@@ -467,7 +458,10 @@ public class MainViewModelLiveEventTests
         var oldPath = Path.Combine(parentDirectory, "00-old-" + Path.GetFileName(fixture.Path));
         var peerPath = Path.Combine(parentDirectory, "zz-peer-" + Path.GetFileName(fixture.Path));
 
-        var viewModel = NewViewModel();
+        // The controlled clock never fires the 300 ms expiry window, so the Created event always lands
+        // while the old row is still pending, whatever the repository refresh's speed.
+        var clock = new ControlledDelayClock();
+        var viewModel = NewViewModel(clock);
         viewModel.RepositoryList.AddRepository(Repo(oldPath, remoteUrl), streaming: false);
         if (groupMode == GroupMode.RemoteUrl)
         {
@@ -516,14 +510,21 @@ public class MainViewModelLiveEventTests
     [Test]
     public async Task ApplyLiveEvent_Deleted_SecondDeleteOverwritesAndCancelsPreviousExpiry()
     {
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        viewModel.LiveWatch.IsLive = true;
         viewModel.RepositoryList.AddRepository(Repo("/a"), streaming: false);
 
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/a", RepositoryChangeKind.Deleted));
+        dispatcher.Drain();
 
         Assert.That(viewModel.RepositoryList.Repositories, Has.Count.EqualTo(1));
-        await WaitUntilAsync(() => viewModel.RepositoryList.Repositories.Count == 0);
+        clock.Timer!.Fire();
+        await dispatcher.WhenQueuedAsync(1);
+        dispatcher.Drain();
+        Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);
     }
 
     [Test]
@@ -544,7 +545,7 @@ public class MainViewModelLiveEventTests
         var repositoryDeletionTimer = clock.Timer!;
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Created));
         dispatcher.Drain();
-        await WaitUntilAsync(() => repositoryDeletionTimer.IsDisposed);
+        await repositoryDeletionTimer.Disposed;
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent("/marker", RepositoryChangeKind.Deleted));
         dispatcher.Drain();
         var markerDeletionTimer = clock.Timer!;
@@ -558,7 +559,7 @@ public class MainViewModelLiveEventTests
         // The expiry callback is queued on the dispatcher and runs only inside Drain on this thread, so the
         // collection is never read while a thread-pool timer continuation writes it (issue 583).
         markerDeletionTimer.Fire();
-        await WaitUntilAsync(() => dispatcher.QueuedCount == 1);
+        await dispatcher.WhenQueuedAsync(1);
         dispatcher.Drain();
 
         using (Assert.EnterMultipleScope())
@@ -572,7 +573,8 @@ public class MainViewModelLiveEventTests
     public async Task ApplyLiveEvent_DeletedThenCreatedThenDeletedSamePath_RemovesNode()
     {
         var dispatcher = new QueuedUiDispatcher();
-        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var clock = new ControlledDelayClock();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
         viewModel.LiveWatch.IsLive = true;
         viewModel.RepositoryList.AddRepository(Repo("/a"), streaming: false);
 
@@ -582,28 +584,31 @@ public class MainViewModelLiveEventTests
         await createdTask;
 
         dispatcher.Drain();
-        await WaitUntilAsync(() =>
-        {
-            dispatcher.Drain();
-            return viewModel.RepositoryList.Repositories.Count == 0;
-        });
+        clock.Timer!.Fire();
+        await dispatcher.DrainUntilAsync(() => viewModel.RepositoryList.Repositories.Count == 0);
 
         Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);
     }
 
     [Test]
-    public async Task ApplyLiveEvent_DeletedThenCreatedThenDeletedSamePath_Direct_RemovesNode()
+    public async Task ApplyLiveEvent_DeletedThenCreatedThenDeletedSamePath_OnDiskRepository_RemovesNode()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        var clock = new ControlledDelayClock();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        viewModel.LiveWatch.IsLive = true;
         viewModel.RepositoryList.AddRepository(new GitWizardRepository(fixture.Path), streaming: false);
 
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Deleted));
         var createdTask = viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Created));
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Deleted));
         await createdTask;
+        dispatcher.Drain();
 
-        await WaitUntilAsync(() => viewModel.RepositoryList.Repositories.Count == 0);
+        clock.Timer!.Fire();
+        await dispatcher.WhenQueuedAsync(1);
+        dispatcher.Drain();
         Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);
     }
 
@@ -612,7 +617,8 @@ public class MainViewModelLiveEventTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var dispatcher = new QueuedUiDispatcher();
-        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var clock = new ControlledDelayClock();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
         viewModel.LiveWatch.IsLive = true;
         viewModel.RepositoryList.AddRepository(Repo(fixture.Path), streaming: false);
 
@@ -623,11 +629,8 @@ public class MainViewModelLiveEventTests
         var applyCreated = dispatcher.TakeNext();
         await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(fixture.Path, RepositoryChangeKind.Deleted));
         dispatcher.Drain();
-        await WaitUntilAsync(() =>
-        {
-            dispatcher.Drain();
-            return viewModel.RepositoryList.Repositories.Count == 0;
-        });
+        clock.Timer!.Fire();
+        await dispatcher.DrainUntilAsync(() => viewModel.RepositoryList.Repositories.Count == 0);
 
         applyCreated();
         Assert.That(viewModel.RepositoryList.Repositories, Is.Empty);

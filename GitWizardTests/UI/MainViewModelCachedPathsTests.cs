@@ -9,9 +9,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelCachedPathsTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
 
     [Test]
     public async Task UpdateCachedPathsAfterScan_RemovesNonRepositoryPaths()

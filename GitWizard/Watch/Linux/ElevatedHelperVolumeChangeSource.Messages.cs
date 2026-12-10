@@ -8,8 +8,10 @@ public sealed partial class ElevatedHelperVolumeChangeSource
         string? diedReason = null;
         try
         {
+            // The reader ends at the helper's end of output; disposal closes the helper's input and joins it,
+            // so cancelling the read would skip EndAsync and fault that join.
             using var reader = new StreamReader(process.Output, Utf8WithoutMarker, false, 4096);
-            while (diedReason is null && await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            while (diedReason is null && await reader.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
             {
                 if (!LinuxWatchHelperProtocol.TryParse(line, out var frame, out var error))
                 {
@@ -128,7 +130,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource
     {
         try
         {
-            return await process.Exited.WaitAsync(_exitWait, _timeProvider).ConfigureAwait(false);
+            return await process.Exited.WaitAsync(_exitWait, _timeProvider, CancellationToken.None).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

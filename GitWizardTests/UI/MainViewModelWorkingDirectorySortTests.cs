@@ -12,12 +12,8 @@ namespace GitWizardTests;
 /// groups actually shown.
 /// </summary>
 // Covers RepositoryListViewModel.cs, RepositoryListViewModel.Groups.cs, RepositoryListViewModel.Rows.cs, RepositoryListViewModel.CachedRows.cs, RepositoryGroupKeys.cs, RepositorySortOrder.cs, and StatusHeaderViewModel.cs.
-[NonParallelizable]
 public class MainViewModelWorkingDirectorySortTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel NewViewModel() => TestViewModels.Create();
 
     static GitWizardRepository Repo(string workingDirectory) => new(workingDirectory);

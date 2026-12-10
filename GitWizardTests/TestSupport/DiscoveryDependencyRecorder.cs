@@ -51,12 +51,12 @@ sealed class DiscoveryDependencyRecorder : IDisposable
         // fixture even for that key; never enumerate a host directory in a routing test.
         var source = SyntheticIndexSource.Create(IndexFixture.Producer);
         var indices = await Task.WhenAll(drives.Select(root => FileIndex.OpenAsync(
-            SyntheticVolumeFacts.Apply(new FileIndexOptions
+            IndexFixture.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
             {
                 Root = RootKey.FromDirectory(root),
                 CacheMode = CacheMode.Disabled,
                 MftSource = source
-            }, 1, volume: new VolumeKey('X'), volumeRootDirectory: root), token))).ConfigureAwait(false);
+            }, 1, volume: new VolumeKey('X'), volumeRootDirectory: root)), token))).ConfigureAwait(false);
         return new MftIndexSession(indices, new CountingOwner(), drives, new Dictionary<string, string>());
     }
 

@@ -8,19 +8,8 @@ namespace GitWizard;
 public static partial class GitWizardApi
 {
     /// <summary>Transfers a successful discovery index session to the returned result.</summary>
-    public static Task<MftDiscoveryResult> TryDiscoverRepositoriesUsingMftAsync(
-        GitWizardConfiguration configuration, ICollection<string> paths,
-        IUpdateHandler? updateHandler = null, bool noMft = false)
-    {
-        if (noMft)
-        {
-            return Task.FromResult(new MftDiscoveryResult(false));
-        }
-        return TryDiscoverRepositoriesUsingMftAsync(configuration, paths, null, null, updateHandler);
-    }
-
     internal static Task<MftDiscoveryResult> TryDiscoverRepositoriesUsingMftAsync(
-        GitWizardConfiguration configuration, ICollection<string> paths, Func<string, bool>? brokerLauncher,
+        GitWizardConfiguration configuration, ICollection<string> paths, Func<string, bool> brokerLauncher,
         TimeSpan? connectTimeout = null,
         IUpdateHandler? updateHandler = null,
         Func<FileIndexOptions, FileIndexOptions>? configureOptions = null)
@@ -30,7 +19,6 @@ public static partial class GitWizardApi
             return Task.FromResult(new MftDiscoveryResult(false));
         }
 
-        brokerLauncher ??= BrokerLauncher.Launch;
         var roots = configuration.SearchPaths.Select(ExpandSearchPath).OfType<string>().ToArray();
         var ignored = ExpandIgnoredPaths(configuration.IgnoredPaths);
         return DiscoverRepositoriesWithIndexAsync(configuration, paths, roots, ignored, new IndexDiscoveryComposition(

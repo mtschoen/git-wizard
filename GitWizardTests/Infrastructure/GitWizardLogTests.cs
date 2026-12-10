@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using GitWizard;
 using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -47,7 +48,7 @@ public class GitWizardLogTests
         var writerTask = GitWizardLog._writerTask!;
         Assert.That(channel.Writer.TryComplete(), Is.True,
             "Test must own a live channel before completing it.");
-        await writerTask.WaitAsync(TestTimeouts.BrokerHangGuard);
+        await writerTask;
         GitWizardLog._logChannel = Channel.CreateBounded<string>(1);
     }
 
@@ -400,20 +401,28 @@ public class GitWizardLogTests
         GitWizardLog.LogException(exception, context);
 
         var expected = new List<string?>();
-        if (context != null && !silent)
+        if (silent)
         {
-            Assert.That(outputs[0], Does.Contain($"Error: {context} Exception follows:"));
-            expected.Add(outputs[0]);
+            expected.Add(exception.Message);
         }
-        for (var current = exception; current != null; current = current.InnerException)
+        else
         {
-            if (current != exception)
+            if (context != null)
             {
-                expected.Add("Inner exception:");
+                Assert.That(outputs[0], Does.Contain($"Error: {context} Exception follows:"));
+                expected.Add(outputs[0]);
             }
 
-            expected.Add(current.Message);
-            expected.Add(current.StackTrace);
+            for (var current = exception; current != null; current = current.InnerException)
+            {
+                if (current != exception)
+                {
+                    expected.Add("Inner exception:");
+                }
+
+                expected.Add(current.Message);
+                expected.Add(current.StackTrace);
+            }
         }
         Assert.That(outputs, Is.EqualTo(expected));
         GitWizardLog.LogMethod = _ => { };
@@ -540,22 +549,23 @@ public class GitWizardLogTests
     }
 
     [Test]
-    public async Task CleanLogFolder_DeletesOldFiles()
+    public async Task CleanLogFolder_DeletesOnlyFilesOlderThanThirtyDays()
     {
         using var sandbox = new LocalFilesSandbox();
         var logFolder = GitWizardApi.GetLogFolderPath();
         Directory.CreateDirectory(logFolder);
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var now = clock.GetUtcNow().UtcDateTime;
 
         var oldFile = Path.Combine(logFolder, "old.log");
         await File.WriteAllTextAsync(oldFile, "old content");
-        File.SetCreationTimeUtc(oldFile, DateTime.UtcNow.AddDays(-31));
+        File.SetCreationTimeUtc(oldFile, now.AddDays(-31));
 
         var newFile = Path.Combine(logFolder, "new.log");
         await File.WriteAllTextAsync(newFile, "new content");
+        File.SetCreationTimeUtc(newFile, now.AddDays(-30));
 
-        GitWizardLog.CleanLogFolder();
-
-        await AsyncCondition.WaitUntilAsync(() => !File.Exists(oldFile));
+        GitWizardLog.CleanLogFolder(clock);
 
         using (Assert.EnterMultipleScope())
         {

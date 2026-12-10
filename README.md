@@ -21,11 +21,13 @@ Scan, organize, and manage all the git repositories on your machine. Find duplic
 
 ## Getting Started
 
-The [GitWizardUI 0.4.0 build](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases/tag/v0.4.0) is available as a release asset.
+The GitWizardUI build is available as an asset on the [releases page](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases).
 
-Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a NuGet package - see [building and testing](docs/testing.md#build):
+Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a git submodule and built from source until it ships on NuGet - see [building and testing](docs/testing.md#build) for the shared native and managed recipe:
 
 ```bash
+git submodule update --init
+
 # CLI
 dotnet build git-wizard/git-wizard.csproj
 
@@ -35,7 +37,7 @@ dotnet build GitWizardUI/GitWizardUI.csproj
 
 On first run, configure your search paths in Settings. GitWizard will scan those paths for git repositories and cache the results for fast subsequent launches.
 
-The default CLI report prints a human-readable attention overview and repository paths,
+The default CLI report prints a human-readable attention overview listing the repositories that need attention,
 followed by one run summary (created, refreshed and skipped callback counts) and any
 ordering warnings. Dirty, unpushed, stale, merged-branch, behind-remote and index-needs-refresh reasons are
 shown. Use `git-wizard --json > report.json` for a strict JSON report, or add
@@ -108,10 +110,8 @@ The command exits after maintenance and takes precedence over other maintenance,
 report and watch flags; it does not scan, request elevation, rebuild a report,
 or restart Live. Help/version and invalid arguments are still handled first.
 
-The clear covers the current policy directory and existing direct
-`mft-index/v1-<64 uppercase hexadecimal characters>` policy directories,
-including superseded v1 policies. Unknown layouts and linked directories are
-not traversed. Each canonical block reports its drive, volume serial, path and
+The clear covers the current policy directory. Unknown layouts and linked
+directories are not traversed. Each canonical block reports its drive, volume serial, path and
 `Deleted`, `InUse`, or `Failed` outcome. Busy blocks remain while other drives
 are attempted. Failure reasons are shown; CLI exit status is 1 for incomplete
 maintenance and 0 for success, including an empty cache. Results are printed
@@ -131,23 +131,6 @@ The old **Clear Cache** / `--clear-cache` still only clears report/list files.
 including after successful block clearing. Configuration and report/list files
 are not removed by **Clear Index Cache**. Recursive discovery on Linux and with
 `--no-mft` walks the root into an uncached enumeration index on every run.
-
-#### Clearing pre-upgrade index blocks
-
-The new CLI reports canonical eight-digit cache blocks as skipped and returns 1;
-it does not lock or delete them. To clear them before or after upgrading, close
-index-owning GitWizard instances and build the [pre-pin revision `44dfbbcb`](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/commit/44dfbbcb76d4292ae93ceac489265fbda9d642ef)
-in a separate checkout. This revision has both the clear command and the MFTLib
-version that locks eight-digit blocks. In Git Bash on Windows with the .NET 10
-SDK, PowerShell 7 and Visual Studio's MSVC C++ workload, run as the cache owner:
-
-```bash
-git clone https://gitea.fleet.sticktoitive.net/schoen/git-wizard.git git-wizard-pre-pin
-cd git-wizard-pre-pin
-git checkout --detach 44dfbbcb76d4292ae93ceac489265fbda9d642ef
-git submodule update --init --recursive
-dotnet run --project git-wizard/git-wizard.csproj -c Release -- --clear-index-cache
-```
 
 `git-wizard --index-cache-status` reports the current Windows index cache directory, requested and stored cache tags, volume serial, size, directory-entry last-write time and age, validation and availability, then exits without discovery or elevation. Active sessions also report the observed producer and MFT-unavailability reason; an unreported serial prints `unavailable`. Linux and other platforms report that this cache is not applicable. Do not combine the status flag with cache deletion flags. Exit 0 means inspection succeeded, including invalid or busy blocks; exit 1 means inspection failed, and exit 2 means the arguments were invalid.
 
@@ -184,10 +167,12 @@ publishes an empty report. Complete-nonempty publishes normally. Unusable preser
 previous list and published report, exits the CLI nonzero, and surfaces a UI error, with no
 automatic crawl or second elevation attempt. Partial reports the failed drives, keeps
 watching healthy ones, and retains cached entries for failed or unobserved scope when
-reconciling the list; a partial zero-result is never globally empty. A report-producing CLI
-run whose discovery cannot publish a full inventory exits `3` (see
-[the report schema](docs/report-schema.md#exit-codes)); explicit `--paths` runs are
-unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
+reconciling the list; a partial zero-result is never globally empty. A full-inventory CLI
+report or `prune --apply` run whose discovery cannot publish a full inventory exits `3`;
+read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only`
+scan a partial discovery and exit `5` instead, exiting `3` (`1` for `--scan-only`) only when
+discovery is unusable (see [the report schema](docs/report-schema.md#exit-codes)); explicit
+`--paths` runs are unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
 discovery pass per start, then consume queued events; that per-start crawl adds
 filesystem-scan latency and uses no MFT cache.
 
@@ -283,9 +268,8 @@ While Live is running, Settings shows an **Enlarge** button next to each drive h
 elevated broker session without another broker or UAC prompt, rechecks the current size, and
 refuses before elevating when the journal already meets the effective target. The warning text and result message state the needed size, the recommended maximum, and the before/after sizes read back from Windows in bytes;
 NTFS may round the stored maximum, and if Windows accepts the request while keeping the existing maximum, Settings reports the kept size and disables **Enlarge** with the reason rather than claiming the size was applied. **Do not warn again** saves the volume serial in
-`config.json` under `ignoredJournalWarningsV2`, so the preference follows the volume rather than
-its drive letter. The full-width serial upgrade resets dismissals saved under the former
-`ignoredJournalWarnings` key; set them again after upgrading. Other settings are preserved.
+`config.json` under `ignoredJournalWarnings`, so the preference follows the volume rather than
+its drive letter.
 Re-arming refreshes each drive's hint. Stopping Live releases its resources;
 restarting can require a new scan and elevation prompt. Linux fanotify monitoring is unchanged.
 
@@ -302,7 +286,7 @@ git-wizard --sweep --print-minified
 git-wizard --sweep --paths /work/repo-a,/work/repo-b
 ```
 
-It emits stable JSON containing each repository path, dirty tracked files, local branches with commits absent from all local remote-tracking refs, and stash count. Without `--paths`, every sweep performs fresh discovery under the configured search paths and replaces `repositories.txt` on complete discovery; it does not reuse the cached repository list or a stale index snapshot. With `--paths`, only the supplied repositories are inspected. The sweep does not modify repositories or fetch, so remote-tracking freshness depends on the machine's last fetch. Ordinary reports retain their repository-list and snapshot cache behavior; sweep discovery remains fresh. See [the sweep schema](docs/report-schema.md#repository-sweep-output---sweep) and the local/SSH agent workflow in [skills-dev/sweeping-git-work](skills-dev/sweeping-git-work/SKILL.md).
+It emits stable JSON containing each repository path, dirty tracked files, local branches with commits absent from all local remote-tracking refs, and stash count. Without `--paths`, every sweep performs fresh discovery under the configured search paths and replaces `repositories.txt` on complete discovery; it does not reuse the cached repository list or a stale index snapshot. With `--paths`, only the supplied repositories are inspected. The sweep does not modify repositories or fetch, so remote-tracking freshness depends on the machine's last fetch. Ordinary reports retain their repository-list and snapshot cache behavior; sweep discovery remains fresh. See [the sweep schema](docs/report-schema.md#repository-sweep-output---sweep) and the agent workflow in [skills/using-git-wizard](skills/using-git-wizard/SKILL.md).
 
 ### Fleet-wide tag and branch inventory
 
@@ -357,7 +341,7 @@ See the [tag and branch inventory schemas](docs/report-schema.md#tag-inventory-o
 | **GitWizard/** | Core class library (cross-platform) |
 | **git-wizard/** | CLI tool |
 | **GitWizardUI/** | Avalonia desktop app (Windows, macOS, Linux); view models under `ViewModels/` |
-| **skills-dev/** | Agent skills developed alongside the CLI |
+| **skills/** | Agent skills published in this source repository, one directory per skill |
 
 ## License
 

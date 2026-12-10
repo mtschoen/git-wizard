@@ -6,12 +6,13 @@ namespace GitWizard;
 /// Compact repository-safety inventory for automation and fleet sweeps.
 /// </summary>
 [Serializable]
-public sealed class RepositorySweepReport
+public sealed class RepositorySweepReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.0";
 
     public string SchemaVersion { get; set; } = CurrentSchemaVersion;
     public List<RepositorySweepItem> Repositories { get; set; } = [];
+    public PartialDiscoverySummary? Discovery { get; set; }
 
     /// <summary>
     /// Inspect each repository independently, preserving failures as data so one unreadable
@@ -24,25 +25,27 @@ public sealed class RepositorySweepReport
         var report = new RepositorySweepReport();
         foreach (var path in new SortedSet<string>(repositoryPaths, StringComparer.Ordinal))
         {
-            report.Repositories.Add(ScanRepository(path));
+            report.Repositories.Add(ScanRepository(path, static repositoryPath => new Repository(repositoryPath)));
         }
 
         return report;
     }
 
-    static RepositorySweepItem ScanRepository(string path)
+    internal static RepositorySweepItem ScanRepository(string path, Func<string, Repository> openRepository)
     {
         var item = new RepositorySweepItem { Path = path };
         try
         {
-            using var repository = new Repository(path);
+            using var repository = openRepository(path);
             item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository);
             item.UnpushedBranches = CollectUnpushedBranches(repository);
             item.StashCount = repository.Stashes.Count();
         }
         catch (Exception exception)
         {
-            item.Error = exception.Message;
+            item.Error = GitWizardRepository.IsOwnershipBlocked(exception)
+                ? GitWizardRepository.OwnershipBlockedError
+                : exception.Message;
         }
 
         return item;

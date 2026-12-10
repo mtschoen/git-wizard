@@ -1,6 +1,21 @@
-param([Parameter(Mandatory)][ValidateSet('inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
+param([Parameter(Mandatory)][ValidateSet('native', 'msbuild', 'inspect')][string]$Gate, [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
+if ($Gate -eq 'native' -or $Gate -eq 'msbuild') {
+    $msbuild = Get-Command msbuild -ErrorAction SilentlyContinue
+    if (-not $msbuild) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+        $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/amd64/MSBuild.exe' | Select-Object -First 1
+    }
+    if (-not $msbuild) { throw 'Visual Studio amd64 MSBuild is required' }
+    # init.py reports this gate as a prerequisite: print the MSBuild the native gate would use.
+    if ($Gate -eq 'msbuild') { Write-Output "$msbuild"; exit 0 }
+    # Debug is a documented input too: jb inspectcode's own build pass compiles the
+    # solution in Debug, so the aislop quality gate needs x64/Debug/MFTLibNative.dll
+    # for CopyMFTLibNativeWindows (Directory.Build.targets).
+    & $msbuild external/MFTLib/MFTLibNative/MFTLibNative.vcxproj -t:Build "-p:Configuration=$Configuration" -p:Platform=x64 -nologo -v:minimal
+    exit $LASTEXITCODE
+}
 function Test-HasNewerMajorDirectory {
     param([string]$ParentPath, [int]$MaximumMajor)
     if (-not (Test-Path -LiteralPath $ParentPath -PathType Container)) { return $false }
@@ -150,7 +165,8 @@ foreach ($entry in [Environment]::GetEnvironmentVariables().GetEnumerator()) {
 try {
     $effectiveRoot = $sourceRoot
     if ($isMixedInstall) {
-        $viewDirectory = Join-Path $directory ("dotnet10-" + [Guid]::NewGuid().ToString('N'))
+        # WPF native DLL loading still requires a legacy-length path on some runners.
+        $viewDirectory = Join-Path ([IO.Path]::GetTempPath()) ("d10-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Force -Path $viewDirectory | Out-Null
         Copy-Item -LiteralPath $hostExecutable -Destination (Join-Path $viewDirectory (Split-Path -Leaf $hostExecutable))
         New-DirectoryViewLink (Join-Path $viewDirectory 'host') (Join-Path $sourceRoot 'host')

@@ -8,7 +8,10 @@ on:
     branches: [main]
   schedule:
     # Scheduled runs skip every job while the repository variable NIGHTLY_CI is "off" (unset runs them).
+    # The nightly run is the one that enforces the tracked coverage thresholds (ci/coverage-thresholds.json),
+    # comments on a decrease and publishes TEST-REPORT.md; workflow_dispatch runs the same jobs by hand.
     - cron: '53 4 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,10 +25,15 @@ jobs:
     timeout-minutes: 30
     outputs:
       pin_only: ${{ steps.changed-files.outputs.pin_only }}
+      verified_run: ${{ steps.verified.outputs.run_id }}
+      verified_commit: ${{ steps.verified.outputs.commit }}
+      coverage_gate_failed: ${{ steps.coverage_gate.outcome == 'failure' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       # Pin-only PRs (a bump of .aislop/fork-commit, opened by the aislop fork's
       # sync-consumers workflow) don't touch anything this job builds or tests.
@@ -35,7 +43,9 @@ jobs:
       # workflow-level paths/paths-ignore for this: on Gitea that leaves the
       # required check permanently pending for any PR that doesn't touch the
       # matched paths (gitea issue 36895).
-      - name: Determine changed files (pin-only PR early exit)
+      #
+      # Docs-only PRs take the same exit unless the diff contains a contract input.
+      - name: Determine changed files (pin-only and docs-only PR early exit)
         id: changed-files
         shell: bash
         env:
@@ -44,9 +54,21 @@ jobs:
         run: |
           python3 ci/checkout.py pin-only
 
+      # A main push whose tree is byte-identical to a commit that already passed ci.yml and
+      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
+      # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
+      - name: Reuse the run that verified this exact tree (main pushes)
+        id: verified
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
+        continue-on-error: true
+        env:
+          VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+        run: python3 ci/verified_tree.py --download test-results-linux
+
       - name: Fetch pinned timing reporter
         id: timing_fetch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         continue-on-error: true
         shell: bash
         env:
@@ -68,36 +90,42 @@ jobs:
           DIRECTORY: ${{ steps.timing_fetch.outputs.directory }}
         run: python3 "$DIRECTORY/timing_report.py" --write-start-stamp "$DIRECTORY/start.json"
 
-      # The fleet Linux image bakes the .NET 10 SDK and mounts the per-host NuGet cache;
-      # restores run in locked mode (ci/gates.sh) to keep the build and tests off the
-      # public internet.
+      # The fleet Linux image bakes the .NET 10 SDK, cmake, ninja and g++, and mounts the
+      # per-host NuGet cache; restores run in locked mode (ci/gates.sh) to keep
+      # the build and tests off the public internet.
+      # MFTLib is a source submodule (external/MFTLib) until 0.3.0 ships to NuGet.
+      # Native via CMake (POSIX path is real: platform_posix.cpp), managed via dotnet;
+      # Directory.Build.targets consumes both from fixed paths.
+      - name: Build MFTLib (native + managed)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        run: bash ci/gates.sh native
+
       - name: Restore (cross-platform projects)
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh restore
 
-      - name: Format check (dotnet format --verify-no-changes)
-        if: steps.changed-files.outputs.pin_only != 'true'
-        # Same tool as the on-save hook, in check mode: fails on any whitespace/
-        # style drift from .editorconfig. MFTLib (outside this repo) fails to load
-        # on Linux and is skipped; the git-wizard projects are still verified.
-        run: bash ci/gates.sh format
-
       - name: Build (cross-platform projects)
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) makes this the analyzer
         # gate: any CA*/IDE*/RCS* warning on a git-wizard project fails the build.
         run: bash ci/gates.sh build
 
+      # Main pushes run without coverage instrumentation; every other event collects it.
       - name: Test
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh test
+        env:
+          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}
+          CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}
 
       - name: Preflight contract tests
-        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
+        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.skip_gates != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         run: bash ci/gates.sh contracts
+        env:
+          CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}
 
       - name: Upload test results
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         # Gitea-native action: actions/upload-artifact@v3 uploads are not listed by the
         # artifacts REST API that reviews read.
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
@@ -106,29 +134,35 @@ jobs:
           path: TestResults/**/*.trx
           if-no-files-found: warn
 
+      # Pull requests and merge-train pushes post an advisory status that never fails; the nightly run
+      # and manual dispatches post the measurement and gate on it below. Main pushes measure nothing.
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml"
+        run: python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--advisory' || '' }}
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
-        # Supplementary artifact only - the coverage GATE runs in "Post coverage status" /
-        # "Coverage gate" above (which read the cobertura file directly).
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        # Supplementary artifact only - the coverage gate runs in "Coverage summary or nightly gate" below
+        # (which reads the cobertura file directly); the nightly report publisher reads these artifacts.
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: coverage-cobertura
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
 
-      # Gate the build on line coverage and write a line/branch table to the job
-      # summary. Re-baselined to the whole GitWizardUI assembly after the VM fold
-      # (2026-05-26) - the app's untestable Avalonia glue (Views/App/Program) now
-      # sits in coverage scope. Ratchet up as ViewModel coverage grows (issue #36).
-      - name: Coverage gate
-        if: steps.changed-files.outputs.pin_only != 'true'
-        run: bash ci/gates.sh coverage
+      # Write a line/branch table to the job summary. Only the nightly run (and manual dispatches) fails
+      # below this platform's tracked line threshold in ci/coverage-thresholds.json; pull requests and
+      # merge-train pushes are advisory. The whole GitWizardUI assembly is in scope: the app's untestable
+      # Avalonia glue (Views/App/Program) counts. Ratchet the thresholds up as ViewModel coverage grows (issue #36).
+      - name: Coverage summary or nightly gate
+        id: coverage_gate
+        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
 
       - name: Write test timings even if tests failed
         id: timing_report
@@ -158,10 +192,15 @@ jobs:
     timeout-minutes: 45
     outputs:
       pin_only: ${{ steps.changed-files.outputs.pin_only }}
+      verified_run: ${{ steps.verified.outputs.run_id }}
+      verified_commit: ${{ steps.verified.outputs.commit }}
+      coverage_gate_failed: ${{ steps.coverage_gate.outcome == 'failure' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       # Pin-only PRs (a bump of .aislop/fork-commit, opened by the aislop fork's
       # sync-consumers workflow) don't touch anything this job builds or tests.
@@ -171,7 +210,9 @@ jobs:
       # workflow-level paths/paths-ignore for this: on Gitea that leaves the
       # required check permanently pending for any PR that doesn't touch the
       # matched paths (gitea issue 36895).
-      - name: Determine changed files (pin-only PR early exit)
+      #
+      # Docs-only PRs take the same exit unless the diff contains a contract input.
+      - name: Determine changed files (pin-only and docs-only PR early exit)
         id: changed-files
         shell: pwsh
         env:
@@ -180,6 +221,19 @@ jobs:
         run: |
           python ci/checkout.py pin-only
 
+      # A main push whose tree is byte-identical to a commit that already passed ci.yml and
+      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
+      # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
+      - name: Reuse the run that verified this exact tree (main pushes)
+        id: verified
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+        run: python ci/verified_tree.py --download test-results-windows
+
       # No setup-dotnet here: windows-latest is a host-mode runner whose .NET 10 SDK
       # is provisioned on the host (workflow provisioning policy; setup actions are
       # permitted only in Linux containers). VS MSBuild below is located, not installed.
@@ -187,29 +241,36 @@ jobs:
       # VS MSBuild is the only toolchain that can compile MFTLib's native C++ vcxproj
       # (file-wizard CI precedent on this runner).
       - name: Setup MSBuild
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
 
       - name: Preflight contract tests
-        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.pin_only != 'true' && steps.changed-files.outputs.run_contracts != 'false')
+        if: github.event_name != 'pull_request' || (steps.changed-files.outputs.skip_gates != 'true' && steps.changed-files.outputs.run_contracts != 'false')
         shell: bash
         run: bash ci/gates.sh contracts
+        env:
+          CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}
+
+      - name: Build MFTLib (native + managed)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh native
 
       - name: Restore (full solution)
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh restore
 
       - name: Build (full solution)
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) gates analyzer warnings here.
         shell: bash
         run: bash ci/gates.sh build
 
       - name: Select runner-provisioned jb
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         # Selects the jb the runner provisions (fleet default, no repository
         # pin); installs nothing. GITHUB_PATH applies to later steps, so the
@@ -221,7 +282,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
 
       - name: JetBrains InspectCode (deep lint gate)
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         # Deep ReSharper inspection; the gate's bar is zero findings
         # (ci/windows-gates.ps1 inspect exits non-zero otherwise; ci/parse-jb-report.py
@@ -234,13 +295,17 @@ jobs:
         # and deterministic.
         run: pwsh -NoProfile -File ci/windows-gates.ps1 inspect
 
+      # Main pushes run without coverage instrumentation; every other event collects it.
       - name: Test
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh test
+        env:
+          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}
+          CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}
 
       - name: Upload test results
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: test-results-windows
@@ -248,36 +313,40 @@ jobs:
           if-no-files-found: warn
 
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" --context pr-crew/coverage-windows
+        run: python ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" --context pr-crew/coverage-windows ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--advisory' || '' }}
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.pin_only != 'true'
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: coverage-cobertura-windows
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
 
-      - name: Coverage gate
-        if: steps.changed-files.outputs.pin_only != 'true'
+      - name: Coverage summary or nightly gate
+        id: coverage_gate
+        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         shell: bash
-        run: bash ci/gates.sh coverage
+        run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
 
       # The screenshot generator is a manually run development tool; running it here keeps it
       # from rotting unseen. It renders the real window through headless Avalonia and writes to
       # an untracked path so the tracked docs image (and the clean-tree check below) stay intact.
       - name: Generate headless screenshot
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         timeout-minutes: 10
         run: pwsh -NoProfile -NonInteractive -File scripts/update-screenshots.ps1 -OutputPath artifacts/GitWizardUI-ci.png -TimeoutSeconds 180
 
       - name: Upload screenshot
-        if: steps.changed-files.outputs.pin_only != 'true'
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: GitWizardUI-screenshot
@@ -290,7 +359,7 @@ jobs:
       # a tracked fixture causes git status --porcelain to fail. Main pushes only;
       # full post-clean init restore/build verification runs in the init-verify job below.
       - name: Verify git clean -ffxd leaves a clean tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.pin_only != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
         shell: pwsh
         run: python ci/checkout.py clean
 
@@ -306,8 +375,9 @@ jobs:
   # required from this job; the required names are the two test jobs above.
   #
   # `needs: test-windows` keeps the old ordering (verification only after the job's own
-  # build and test pass) and carries the pin-only early exit: a fork-commit pin bump
-  # touches nothing this job exercises.
+  # build and test pass) and carries the `pin_only` early exit: on `main`, a generated-
+  # report-only (`TEST-REPORT.md`) push still suppresses `init-verify`, whereas a
+  # `.aislop/fork-commit`-only push does not.
   init-verify:
     name: Post-clean init (Windows, main only)
     runs-on: windows-latest
@@ -318,6 +388,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Verify git clean -ffxd leaves a clean tree
         shell: pwsh
@@ -410,14 +482,15 @@ jobs:
             exit 1
           fi
 
+  # The report carries coverage, which only the nightly run (or a dispatch on main) measures, so main pushes do not publish.
   publish-report:
     needs: [test-linux, test-windows]
     # The shared pin/report-only early exit also suppresses report-only bot pushes.
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'schedule' && vars.NIGHTLY_CI != 'off')) &&
-      needs.test-linux.result == 'success' &&
-      (needs.test-windows.result == 'success' || needs.test-windows.result == 'skipped') &&
+      ((github.event_name == 'schedule' && vars.NIGHTLY_CI != 'off') || github.event_name == 'workflow_dispatch') &&
+      (needs.test-linux.result == 'success' || (needs.test-linux.result == 'failure' && needs.test-linux.outputs.coverage_gate_failed == 'true')) &&
+      (needs.test-windows.result == 'success' || needs.test-windows.result == 'skipped' || (needs.test-windows.result == 'failure' && needs.test-windows.outputs.coverage_gate_failed == 'true')) &&
       needs.test-linux.outputs.pin_only != 'true' && needs.test-windows.outputs.pin_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -427,12 +500,18 @@ jobs:
           ref: ${{ github.sha }}
           token: ${{ secrets.CI_REPORT_TOKEN }}
       - name: Download the Windows test results artifact
-        if: needs.test-windows.result == 'success'
+        if: needs.test-windows.result != 'skipped'
         # Gitea-native fork, paired with the upload pin: the stock download action cannot read artifacts uploaded by it.
         uses: ChristopherHX/gitea-download-artifact@75635f32b4c1c41c4b3d64e8f85210112ed4c9c7
         with:
           name: test-results-windows
           path: ${{ runner.temp }}/test-report-windows
+      - name: Download the Windows coverage artifact
+        if: needs.test-windows.result != 'skipped'
+        uses: ChristopherHX/gitea-download-artifact@75635f32b4c1c41c4b3d64e8f85210112ed4c9c7
+        with:
+          name: coverage-cobertura-windows
+          path: ${{ runner.temp }}/test-report-windows-coverage
       - name: Download the Linux test results artifact
         uses: ChristopherHX/gitea-download-artifact@75635f32b4c1c41c4b3d64e8f85210112ed4c9c7
         with:
@@ -453,14 +532,13 @@ jobs:
           SOURCE_COMMIT: ${{ github.sha }}
           WORKFLOW_RUN: ${{ github.run_id }}
           WINDOWS_RESULT: ${{ needs.test-windows.result }}
+          LINUX_VERIFIED_RUN: ${{ needs.test-linux.outputs.verified_run }}
+          LINUX_VERIFIED_COMMIT: ${{ needs.test-linux.outputs.verified_commit }}
+          WINDOWS_VERIFIED_RUN: ${{ needs.test-windows.outputs.verified_run }}
+          WINDOWS_VERIFIED_COMMIT: ${{ needs.test-windows.outputs.verified_commit }}
         run: |
           set -euo pipefail
           git fetch origin main
-          main_commit=$(git rev-parse FETCH_HEAD)
-          if [[ "$main_commit" != "$SOURCE_COMMIT" ]]; then
-            echo 'Main advanced; a newer run owns report publication.'
-            exit 0
-          fi
           run=$(curl --fail --silent --show-error -H "Authorization: token $GITEA_TOKEN" \
             "$SERVER_URL/api/v1/repos/$REPOSITORY/actions/runs/$WORKFLOW_RUN")
           if [[ $(jq -er '.head_sha' <<< "$run") != "$SOURCE_COMMIT" ]]; then
@@ -471,13 +549,26 @@ jobs:
 
           shopt -s globstar nullglob
           windows_arguments=(--windows-skipped)
-          if [[ "$WINDOWS_RESULT" == success ]]; then
+          if [[ "$WINDOWS_RESULT" != skipped ]]; then
             windows_results=("$RUNNER_TEMP"/test-report-windows/**/*.trx)
             if [[ ${#windows_results[@]} != 1 || ! -f "${windows_results[0]}" ]]; then
               echo 'Expected exactly one Windows TRX' >&2
               exit 1
             fi
-            windows_arguments=(--windows-trx "${windows_results[0]}")
+            windows_coverage=()
+            for candidate in "$RUNNER_TEMP"/test-report-windows-coverage/**/coverage.cobertura.xml; do
+              if [[ -f "$candidate" && ${candidate,,} != */in/* ]]; then
+                windows_coverage+=("$candidate")
+              fi
+            done
+            if [[ ${#windows_coverage[@]} != 1 ]]; then
+              echo 'Expected exactly one Windows Cobertura XML' >&2
+              exit 1
+            fi
+            windows_arguments=(--windows-trx "${windows_results[0]}" --windows-cobertura "${windows_coverage[0]}")
+            if [[ -n "$WINDOWS_VERIFIED_RUN" ]]; then
+              windows_arguments+=(--windows-reused-from "$WINDOWS_VERIFIED_RUN" "$WINDOWS_VERIFIED_COMMIT")
+            fi
           fi
           linux_results=("$RUNNER_TEMP"/test-report-linux/**/*.trx)
           coverage_files=()
@@ -490,17 +581,57 @@ jobs:
             echo 'Expected exactly one Linux TRX and one Cobertura XML' >&2
             exit 1
           fi
-          python3 scripts/generate_test_report.py "${windows_arguments[@]}" \
+          linux_arguments=()
+          if [[ -n "$LINUX_VERIFIED_RUN" ]]; then
+            linux_arguments=(--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT")
+          fi
+          python3 scripts/generate_test_report.py "${windows_arguments[@]}" "${linux_arguments[@]}" \
             --linux-trx "${linux_results[0]}" --linux-cobertura "${coverage_files[0]}" \
-            --commit "$SOURCE_COMMIT" --run-id "$WORKFLOW_RUN" --generated-at "$timestamp"
+            --commit "$SOURCE_COMMIT" --run-id "$WORKFLOW_RUN" --generated-at "$timestamp" \
+            --output-path "$RUNNER_TEMP/TEST-REPORT.md"
+
+          previous="$RUNNER_TEMP/previous-TEST-REPORT.md"
+          git show FETCH_HEAD:TEST-REPORT.md > "$previous"
+          # The generator normalizes creation times to fixed-width UTC for ordering.
+          export LC_ALL=C
+          report_timestamp() { sed -n 's/^Generated at: \(.*\) (workflow run creation time)\.$/\1/p' "$1"; }
+          previous_at=$(report_timestamp "$previous")
+          candidate_at=$(report_timestamp "$RUNNER_TEMP/TEST-REPORT.md")
+          if [[ -z "$previous_at" || -z "$candidate_at" ]]; then
+            echo 'Missing workflow run creation time in a generated test report' >&2
+            exit 1
+          fi
+          if [[ "$candidate_at" < "$previous_at" ]]; then
+            echo "Skipping run $WORKFLOW_RUN ($candidate_at): main already has a newer report ($previous_at)."
+            exit 0
+          fi
           printf 'publish=true\n' >> "$GITHUB_OUTPUT"
-      - name: Commit the generated report as the bot
+      # A coverage decrease against the report main carries (the previous nightly's) is filed as the open issue
+      # "Nightly coverage decreased"; it is advisory. A failed delivery stops publication so the baseline remains.
+      - name: Report any coverage decrease
         if: steps.summary.outputs.publish == 'true'
+        shell: bash
+        env:
+          GITEA_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 ci/coverage_decrease.py --previous "$RUNNER_TEMP/previous-TEST-REPORT.md" \
+            --current "$RUNNER_TEMP/TEST-REPORT.md" --file-issue
+      - name: Commit the generated report as the bot
+        if: >-
+          steps.summary.outputs.publish == 'true' &&
+          needs.test-linux.result == 'success' &&
+          (needs.test-windows.result == 'success' || needs.test-windows.result == 'skipped')
         shell: bash
         env:
           WORKFLOW_RUN: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          git checkout --detach FETCH_HEAD
+          cp "$RUNNER_TEMP/TEST-REPORT.md" TEST-REPORT.md
           git add -- TEST-REPORT.md
           if git diff --cached --quiet -- TEST-REPORT.md; then
             echo 'Report is unchanged.'
@@ -512,3 +643,27 @@ jobs:
           git -c user.name=test-report-bot -c user.email=test-report-bot@fleet.sticktoitive.net \
             commit -m "chore: regenerate TEST-REPORT.md from $WORKFLOW_RUN"
           git push origin HEAD:main
+
+  # Final pull request job: its success is the last status event of a pull request run, after the
+  # skipped main-only jobs, so Gitea re-checks a scheduled auto-merge (merge_when_checks_succeed),
+  # which a trailing `skipped` status does not trigger. `needs` lists every other job;
+  # ci/test_ci_complete_job.py fails when a job is missing from it.
+  ci-complete:
+    name: CI complete
+    if: always() && github.event_name == 'pull_request'
+    needs: [test-linux, test-windows, init-verify, report-guard, publish-report]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job to be success or skipped
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key' <<< "$NEEDS")
+          if [[ -n "$failed" ]]; then
+            echo "Not success or skipped: $failed" >&2
+            exit 1
+          fi

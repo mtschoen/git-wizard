@@ -10,9 +10,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class GitWizardConfigurationErrorPathTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public void Save_LogsAndSwallows_WhenPathIsADirectory()
     {

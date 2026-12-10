@@ -26,7 +26,7 @@ sealed class FakeFanotifyNative : IFanotifyNative
 
     public Queue<FanotifyNativeCallResult> MarkResults { get; } = new();
     public Action? OnMark { get; init; }
-    public Action? OnPoll { get; init; }
+    public Action? OnPoll { get; set; }
     public Action<int>? OnClose { get; init; }
     public List<FanotifyMarkCall> MarkCalls { get; } = [];
     public List<int> ClosedDescriptors { get; } = [];

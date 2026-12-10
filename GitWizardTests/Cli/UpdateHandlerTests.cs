@@ -145,6 +145,34 @@ public class UpdateHandlerTests
         }
     }
 
+    [Test]
+    public void Progress_OutOfOrderUpdates_StayMonotonicAndResetOnNextStart_Issue775()
+    {
+        var handler = new UpdateHandler();
+        handler.StartProgress("Refreshing", 4);
+        handler.UpdateProgress(2);
+        handler.UpdateProgress(1);
+        handler.UpdateProgress(4);
+        handler.UpdateProgress(3);
+        var firstSession = _capturedError.ToString();
+
+        _capturedError.GetStringBuilder().Clear();
+        handler.StartProgress("Refreshing", 4);
+        handler.UpdateProgress(1);
+        var secondSession = _capturedError.ToString();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_capturedOut.ToString(), Is.Empty);
+            Assert.That(firstSession, Does.Contain("0/4")
+                .And.Contain("2/4")
+                .And.Not.Contain("1/4")
+                .And.Not.Contain("3/4")
+                .And.EndsWith($"4/4  {Environment.NewLine}"));
+            Assert.That(secondSession, Does.Contain("0/4").And.Contain("1/4"));
+        }
+    }
+
     [TestCase(0)]
     [TestCase(-1)]
     public void Progress_NonpositiveTotal_WritesNothing(int total)
@@ -248,11 +276,17 @@ public class UpdateHandlerTests
         handler.StartProgress("Parallel test", 32);
         await Task.WhenAll(Enumerable.Range(1, 32)
             .Select(count => Task.Run(() => handler.UpdateProgress(count))));
+        var renderedCounts = writer.Lines
+            .Select(static line => int.Parse(
+                line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1].Split('/')[0],
+                System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(writer.UnlockedWrites, Is.Zero);
-            Assert.That(writer.Lines, Has.Count.EqualTo(33));
-            Assert.That(writer.Lines, Has.Some.Contains("32/32"));
+            Assert.That(renderedCounts[0], Is.Zero);
+            Assert.That(renderedCounts[^1], Is.EqualTo(32));
+            Assert.That(renderedCounts, Is.Ordered.Ascending.And.Unique);
             Assert.That(writer.Newlines, Is.EqualTo(1));
         }
     }

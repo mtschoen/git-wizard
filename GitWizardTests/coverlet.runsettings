@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RunSettings>
+  <!-- Carries the same test-host hang bound as GitWizardTests.runsettings (issue 841); coverage
+       runs use this file instead of that one, so the blame hang collector is configured here too. -->
   <LoggerRunSettings>
     <Loggers>
       <Logger friendlyName="trx" enabled="True" />
+      <Logger friendlyName="blame" enabled="True" />
     </Loggers>
   </LoggerRunSettings>
   <DataCollectionRunSettings>
     <DataCollectors>
+      <DataCollector friendlyName="blame" enabled="True">
+        <Configuration>
+          <CollectDumpOnTestSessionHang TestTimeout="10m" HangDumpType="Full" />
+        </Configuration>
+      </DataCollector>
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
           <Format>cobertura</Format>

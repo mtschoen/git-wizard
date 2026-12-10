@@ -10,7 +10,7 @@ public sealed class StubUserDialogs : IUserDialogs
     public List<AlertCall> ConfirmCalls { get; } = [];
     public bool NextConfirmResult { get; set; }
 
-    public Task ShowAlertAsync(string title, string message, string okLabel = "OK")
+    public Task ShowAlertAsync(string title, string message)
     {
         AlertCalls.Add(new AlertCall(title, message));
         return Task.CompletedTask;

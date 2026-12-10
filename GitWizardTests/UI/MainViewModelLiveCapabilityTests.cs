@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
@@ -10,9 +9,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveCapabilityTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel NewViewModel()
         => TestViewModels.Create();
 

@@ -4,7 +4,6 @@ using GitWizardTests.TestSupport;
 using GitWizardUI.Services;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.UI;
 
@@ -30,7 +29,7 @@ public class LiveWatchControllerTests
             [@"X:\repo", @"Y:\repo"], [], change => changed.TrySetResult(change), stopped.Add, () => true);
         var errorUpdates = new List<IReadOnlyDictionary<string, string>>();
         controller.ScanErrorsChanged += () => errorUpdates.Add(controller.ScanErrors);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = controller.StartAsync(cancellation.Token);
         RepositoryWatchService service;
         try
@@ -104,7 +103,7 @@ public class LiveWatchControllerTests
                 new VolumeChangeBatch(volume, [new VolumeChangeEntry(Path.Combine(newRepository, ".git"), VolumeEntryKind.Created)]),
             ]);
 
-        var events = new List<RepositoryChangeEvent>();
+        var events = new AwaitableLog<RepositoryChangeEvent>();
         var controller = NewController(
             () => source,
             trackedRoots: [trackedRoot],
@@ -113,18 +112,19 @@ public class LiveWatchControllerTests
             onStopped: _ => { },
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => events.Count >= 2);
+        await events.WhenAsync(observedEvent => observedEvent.RepoRoot == newRepository);
         await controller.StopAsync();
         await startTask;
 
-        Assert.That(events, Has.Count.EqualTo(2));
+        var observed = events.ToList();
+        Assert.That(observed, Has.Count.EqualTo(2));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(events[0], Is.EqualTo(new RepositoryChangeEvent(trackedRoot, RepositoryChangeKind.Changed)));
-            Assert.That(events[1], Is.EqualTo(new RepositoryChangeEvent(newRepository, RepositoryChangeKind.Created)));
+            Assert.That(observed[0], Is.EqualTo(new RepositoryChangeEvent(trackedRoot, RepositoryChangeKind.Changed)));
+            Assert.That(observed[1], Is.EqualTo(new RepositoryChangeEvent(newRepository, RepositoryChangeKind.Created)));
         }
     }
     [Test]
@@ -132,7 +132,7 @@ public class LiveWatchControllerTests
     {
         var source = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
         var sourceFactoryCallCount = 0;
-        var stoppedReasons = new List<string>();
+        var stoppedReasons = new AwaitableLog<string>();
         var controller = NewController(
             Factory,
             trackedRoots: [],
@@ -141,19 +141,19 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
         source.KillSource("volume unmounted");
 
-        await WaitUntilAsync(() => stoppedReasons.Count >= 1);
+        await stoppedReasons.WhenAsync(_ => true);
         await startTask;
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(sourceFactoryCallCount, Is.EqualTo(1));
-            Assert.That(stoppedReasons, Is.EqualTo(["volume unmounted"]));
+            Assert.That(stoppedReasons.ToList(), Is.EqualTo(["volume unmounted"]));
         }
         return;
 
@@ -171,6 +171,7 @@ public class LiveWatchControllerTests
         var secondSource = new ScriptedVolumeChangeSource([]);
         var sources = new Queue<IVolumeChangeSource>([firstSource, secondSource]);
         var sourceFactoryCallCount = 0;
+        var respawned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stoppedReasons = new List<string>();
         var controller = NewController(
             Factory,
@@ -180,13 +181,13 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => true);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => firstSource.IsArmed);
+        await firstSource.Armed;
         firstSource.KillSource("driver hiccup");
 
-        await WaitUntilAsync(() => sourceFactoryCallCount >= 2);
+        await respawned.Task;
         await cts.CancelAsync();
         await startTask;
 
@@ -201,7 +202,10 @@ public class LiveWatchControllerTests
 
         IVolumeChangeSource Factory()
         {
-            sourceFactoryCallCount++;
+            if (++sourceFactoryCallCount >= 2)
+            {
+                respawned.TrySetResult();
+            }
             return sources.Dequeue();
         }
     }
@@ -224,7 +228,7 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => true);
 
-        using var cancellation = new CancellationTokenSource(TestTimeouts.BrokerHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = controller.StartAsync(cancellation.Token);
         try
         {
@@ -292,10 +296,10 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => true);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
         await controller.StopAsync();
         await startTask;
 
@@ -335,13 +339,13 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => true);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => firstSource.IsArmed);
+        await firstSource.Armed;
         firstSource.KillSource("driver hiccup");
 
-        await WaitUntilAsync(() => firstSource.DisposeStarted);
+        await firstSource.DisposeStartedSignal;
         await controller.StopAsync();
         firstSource.ReleaseDispose();
 
@@ -364,7 +368,7 @@ public class LiveWatchControllerTests
 
     // Minor: StopAsync force-disposes the source without awaiting the in-flight run to unwind, so
     // it can stop a source whose WatchAsync ignores its CancellationToken and only surfaces via
-    // DisposeAsync. Without that force-dispose this would hang past the 5s guard.
+    // DisposeAsync. Without that force-dispose this would hang until the test-host hang guard.
     [Test]
     public async Task StopAsync_UnblocksSourceThatIgnoresCancellation()
     {
@@ -377,10 +381,10 @@ public class LiveWatchControllerTests
             onStopped: _ => { },
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
         await controller.StopAsync();
         await startTask;
 
@@ -415,10 +419,19 @@ public class LiveWatchControllerTests
             onStopped: _ => { },
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        var errorsPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.ScanErrorsChanged += () =>
+        {
+            if (controller.ScanErrors.Count > 0)
+            {
+                errorsPublished.TrySetResult();
+            }
+        };
+
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
 
-        await WaitUntilAsync(() => controller.ScanErrors.Count > 0);
+        await errorsPublished.Task;
         await controller.StopAsync();
         await startTask;
 
@@ -429,12 +442,12 @@ public class LiveWatchControllerTests
     public async Task Start_WhenNoDrivesWatchable_CallsOnStopped()
     {
         using var files = new PackedIndexFixture();
-        await using var failedIndex = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        await using var failedIndex = await FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('X'),
             CacheMode = CacheMode.Disabled,
             MftSource = SyntheticIndexSource.Create(new SyntheticMftProducer(_ => throw new IOException("cannot scan X")))
-        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
+        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
         var owner = new MftIndexSession([failedIndex], null, ["X"], new Dictionary<string, string>());
         var stoppedReasons = new List<string>();
         var controller = NewController(
@@ -445,7 +458,7 @@ public class LiveWatchControllerTests
             onStopped: stoppedReasons.Add,
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await controller.StartAsync(cts.Token);
 
         Assert.That(stoppedReasons, Has.Count.EqualTo(1));
@@ -456,7 +469,7 @@ public class LiveWatchControllerTests
     public async Task Start_ForwardsScanProgressFromSource()
     {
         var source = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
-        var samples = new List<VolumeScanProgress>();
+        var samples = new AwaitableLog<VolumeScanProgress>();
         var controller = NewController(
             () => source,
             trackedRoots: [@"C:\repo"],
@@ -466,16 +479,16 @@ public class LiveWatchControllerTests
             isElevated: () => false);
         controller.ScanProgress += samples.Add;
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var startTask = controller.StartAsync(cts.Token);
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
         var sample = new VolumeScanProgress("C", 1, 1, 600_000u, 1_200_000u);
         source.ReportScanProgress(sample);
-        await WaitUntilAsync(() => samples.Count >= 1);
+        await samples.WhenAsync(_ => true);
         await controller.StopAsync();
         await startTask;
 
-        Assert.That(samples, Is.EqualTo([sample]));
+        Assert.That(samples.ToList(), Is.EqualTo([sample]));
     }
 
 
@@ -497,7 +510,7 @@ public class LiveWatchControllerTests
             onStopped: _ => { },
             isElevated: () => false);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await controller.StartAsync(cts.Token);
 
         Assert.That(events, Is.Empty);
@@ -521,7 +534,7 @@ public class LiveWatchControllerTests
             isElevated: () => false,
             includeTempDirectories: true);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await controller.StartAsync(cts.Token);
 
         Assert.That(events, Is.EqualTo([
@@ -548,7 +561,7 @@ public class LiveWatchControllerTests
             ignoredPaths: [ignoredTempSubtree],
             includeTempDirectories: true);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await controller.StartAsync(cts.Token);
 
         Assert.That(events, Is.Empty);
@@ -582,7 +595,7 @@ public class LiveWatchControllerTests
             isElevated: () => false,
             ignoredPaths: [ignoredRoot]);
 
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         await controller.StartAsync(cts.Token);
 
         Assert.That(events, Is.EqualTo([
@@ -607,11 +620,11 @@ public class LiveWatchControllerTests
     {
         var source = new ReadinessVolumeChangeSource();
         var controller = NewController(() => source, [@"X:\repo"], [], _ => { }, _ => { }, () => false);
-        var ready = new List<WatchReadiness>();
+        var ready = new AwaitableLog<WatchReadiness>();
         var snapshots = new List<VolumeReadinessSnapshot>();
         controller.Ready += ready.Add;
         controller.VolumeReadinessChanged += snapshots.Add;
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = controller.StartAsync(cancellation.Token);
         RepositoryWatchService service;
         try
@@ -621,14 +634,16 @@ public class LiveWatchControllerTests
             source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Cold));
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(ready, Is.Empty);
+                Assert.That(ready.ToList(), Is.Empty);
                 Assert.That(controller.Readiness, Is.Null);
             }
             source.SetVolume(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Cold));
-            await WaitUntilAsync(() => ready.Count == 1);
+            await ready.WhenAsync(_ => true);
+            var readySnapshot = ready.ToList();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(controller.Readiness, Is.SameAs(ready[0]));
+                Assert.That(readySnapshot, Has.Count.EqualTo(1));
+                Assert.That(controller.Readiness, Is.SameAs(readySnapshot[0]));
                 Assert.That(snapshots[^1].CaughtUpVolumes, Is.EqualTo(["X"]));
             }
         }
@@ -660,9 +675,11 @@ public class LiveWatchControllerTests
             },
             _ => { }, _ => { }, () => false);
         controller.StartupProgress += report => phases.Add(report.Phase);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.Ready += _ => ready.TrySetResult();
+        using var cancellation = new CancellationTokenSource();
         var running = controller.StartAsync(cancellation.Token);
-        await WaitUntilAsync(() => controller.Readiness is not null);
+        await ready.Task;
         await controller.StopAsync();
         await running;
         Assert.That(phases, Is.EqualTo([WatchStartupPhase.Opening, WatchStartupPhase.CatchingUp]));

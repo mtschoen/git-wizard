@@ -60,12 +60,12 @@ static class StatusSessions
             ? throw new IOException(ProducerFailureMessage(root.ToString()[0])) : Task.CompletedTask;
         var source = SyntheticIndexSource.Create(files.Producer, watchSource ?? new ScriptedWatchSource());
         var indices = await Task.WhenAll(roots.Select((root, position) => FileIndex.OpenAsync(
-            SyntheticVolumeFacts.Apply(new FileIndexOptions
+            files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
             {
                 Root = RootKey.FromDirectory(root),
                 CacheMode = CacheMode.Disabled,
                 MftSource = source
-            }, 1, volume: new VolumeKey(drives.Length == 1 ? drives[0].Letter : drives[position].Letter), volumeRootDirectory: root),
+            }, 1, volume: new VolumeKey(drives.Length == 1 ? drives[0].Letter : drives[position].Letter), volumeRootDirectory: root)),
             CancellationToken.None))).ConfigureAwait(false);
         var errors = indices.Select(index => index.Status)
             .Where(status => status.State is RootState.Failed or RootState.Offline)
@@ -104,7 +104,7 @@ static class StatusSessions
         {
             var volume = options.Root!.Value.TryGetVolume(out var value) ? value : throw new InvalidOperationException();
             return drives.Single(item => item.Letter == volume.Letter).Behavior == SyntheticDriveBehavior.Offline
-                ? SyntheticVolumeFacts.Apply(options, 1, volume: volume, volumeRootDirectory: absentRoot)
+                ? files.WithCache(SyntheticVolumeFacts.Apply(options, 1, volume: volume, volumeRootDirectory: absentRoot))
                 : files.ConfigureOptions(options);
         }
     }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Using git-wizard"
+  short_description: "Fleet-wide git inventory, sweep and merged-branch cleanup"
+  default_prompt: "Use $using-git-wizard to find unpushed, dirty, stashed and already-merged git work on this machine."

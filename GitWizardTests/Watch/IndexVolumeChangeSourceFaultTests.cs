@@ -5,7 +5,6 @@ using GitWizardTests.TestSupport;
 using MFTLib;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -24,11 +23,12 @@ public class IndexVolumeChangeSourceFaultTests
         await using var harness = await FaultHarness.StartAsync('X', 'Y');
         harness.Inject(kind, 'X');
 
-        await WaitUntilAsync(() => harness.Scripted.Watches.Count(watch => watch.Volume == 'X') == 2);
-        await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
+        await harness.Scripted.WaitForStartAsync(new VolumeKey('X'), 2, TestContext.CurrentContext.CancellationToken);
+        await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
                                    harness.StatusOf('X').Watch.State == WatchState.CaughtUp);
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(harness.Scripted.Starts.Count(start => start.Volume == 'X'), Is.EqualTo(2));
             Assert.That(harness.Failures, Is.Empty);
             Assert.That(harness.Deaths, Is.Empty);
             Assert.That(harness.States('X'), Does.Contain(VolumeWatchState.CatchingUp),
@@ -44,7 +44,7 @@ public class IndexVolumeChangeSourceFaultTests
             ]), "The recovered drive's surviving repository is refreshed.");
         }
 
-        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(60, 6, "after-recovery", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(60, 6, "after-recovery", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
         Assert.That(await harness.ReadAsync(), Is.True);
         using (Assert.EnterMultipleScope())
         {
@@ -61,7 +61,7 @@ public class IndexVolumeChangeSourceFaultTests
             token => release.Task.WaitAsync(token));
         harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await WaitUntilAsync(() => harness.StatusOf('X').Watch.State == WatchState.Recovering &&
+        await harness.WhenAsync(() => harness.StatusOf('X').Watch.State == WatchState.Recovering &&
                                    harness.ReadinessOf('X') == VolumeWatchState.CatchingUp);
         using (Assert.EnterMultipleScope())
         {
@@ -71,8 +71,8 @@ public class IndexVolumeChangeSourceFaultTests
         }
 
         release.SetResult();
-        await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
-        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(60, 6, "recovered", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
+        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(60, 6, "recovered", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
         var recovered = await harness.ReadAsync();
         using (Assert.EnterMultipleScope())
         {
@@ -88,7 +88,7 @@ public class IndexVolumeChangeSourceFaultTests
         await using var harness = await FaultHarness.StartAsync('X', 'Y');
         harness.Inject(kind, 'X');
 
-        await WaitUntilAsync(() => harness.Failures.Length == 1 &&
+        await harness.WhenAsync(() => harness.Failures.Length == 1 &&
                                    harness.ReadinessOf('X') == VolumeWatchState.Excluded);
         using (Assert.EnterMultipleScope())
         {
@@ -99,7 +99,7 @@ public class IndexVolumeChangeSourceFaultTests
                 "A lost channel is not recovered automatically.");
         }
 
-        await harness.Scripted.WatchFor('Y').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "survivor", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        await harness.Scripted.WatchFor('Y').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "survivor", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
         var survivor = await harness.ReadAsync();
         Assert.That(survivor, Is.True);
         var current = harness.Current;
@@ -121,7 +121,7 @@ public class IndexVolumeChangeSourceFaultTests
         harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
         Assert.That(await harness.ReadAsync(), Is.False);
-        await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.Excluded);
+        await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.Excluded);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(harness.Failures.Single().Drive, Is.EqualTo("X"));
@@ -138,7 +138,7 @@ public class IndexVolumeChangeSourceFaultTests
 
         await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None);
 
-        await WaitUntilAsync(() => harness.Failures.Length == 1 &&
+        await harness.WhenAsync(() => harness.Failures.Length == 1 &&
                                    harness.ReadinessOf('X') == VolumeWatchState.Excluded);
         using (Assert.EnterMultipleScope())
         {
@@ -160,13 +160,13 @@ public class IndexVolumeChangeSourceFaultTests
 
         if (recovers)
         {
-            await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
+            await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
                                        harness.StatusOf('X').Watch.State == WatchState.CaughtUp);
             Assert.That(harness.Failures, Is.Empty);
         }
         else
         {
-            await WaitUntilAsync(() => harness.Failures.Length >= 1 &&
+            await harness.WhenAsync(() => harness.Failures.Length >= 1 &&
                                        harness.ReadinessOf('X') == VolumeWatchState.Excluded);
             using (Assert.EnterMultipleScope())
             {
@@ -187,7 +187,7 @@ public class IndexVolumeChangeSourceFaultTests
     {
         await using var harness = await FaultHarness.StartAsync('X', 'Y');
         harness.Owner.IndexFor(new VolumeKey('X'))!.Changed += _ => throw new InvalidOperationException("subscriber failed");
-        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "changed", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+        await harness.Scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(50, 6, "changed", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
 
         Assert.That(await harness.ReadAsync(), Is.True);
         var exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await harness.ReadAsync());
@@ -225,11 +225,11 @@ public class IndexVolumeChangeSourceFaultTests
         try
         {
             harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-            await WaitUntilAsync(() => harness.StatusOf('X').Watch.State == WatchState.Recovering);
+            await harness.WhenAsync(() => harness.StatusOf('X').Watch.State == WatchState.Recovering);
         }
         finally
         {
-            await harness.DisposeAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+            await harness.DisposeAsync().AsTask();
         }
 
         using (Assert.EnterMultipleScope())
@@ -256,7 +256,7 @@ public class IndexVolumeChangeSourceFaultTests
         try
         {
             var rescan = harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(cancellationToken);
-            Assert.That(async () => await rescan.WaitAsync(TestTimeouts.HangGuard),
+            Assert.That(async () => await rescan.WaitAsync(TestContext.CurrentContext.CancellationToken),
                 Throws.InstanceOf<OperationCanceledException>());
         }
         finally
@@ -266,7 +266,7 @@ public class IndexVolumeChangeSourceFaultTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact))
+            Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
                     .Select(entry => entry.Parent!.Value.Name), Is.EqualTo(["repo"]));
             Assert.That(harness.Scripted.WatchFor('X'), Is.SameAs(originalWatch));
             Assert.That(harness.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp));
@@ -274,9 +274,9 @@ public class IndexVolumeChangeSourceFaultTests
             Assert.That(harness.Deaths, Is.Empty);
         }
 
-        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-        await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
-        Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact))
+        await harness.Owner.IndexFor(new VolumeKey('X'))!.RescanAsync(CancellationToken.None).WaitAsync(TestContext.CurrentContext.CancellationToken);
+        await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
+        Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
             .Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["repo", "after-cancellation"]));
     }
 
@@ -296,8 +296,7 @@ public class IndexVolumeChangeSourceFaultTests
         var failures = new ConcurrentQueue<(string Drive, string Message)>();
         source.DriveFailed += (drive, message) => failures.Enqueue((drive, message));
 
-        var result = await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None)
-            .WaitAsync(TestTimeouts.HangGuard);
+        var result = await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {
@@ -332,12 +331,12 @@ public class IndexVolumeChangeSourceFaultTests
         source.DriveFailed += (drive, _) => failures.Add(drive);
 
         var arming = source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         scripted.WatchFor('X').FailVolume(new IOException("X failed during catch-up"));
-        await scripted.WaitForStartAsync('X', 2, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WaitForStartAsync('X', 2, CancellationToken.None);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
-        var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+        var result = await arming;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Errors, Is.Empty);
@@ -352,7 +351,7 @@ public class IndexVolumeChangeSourceFaultTests
 
     internal sealed class FaultHarness : IAsyncDisposable
     {
-        readonly CancellationTokenSource _cancellation = new(TestTimeouts.HangGuard);
+        readonly CancellationTokenSource _cancellation = new();
         readonly List<VolumeReadinessSnapshot> _snapshots = [];
         IAsyncEnumerator<VolumeChangeBatch>? _reader;
 
@@ -384,7 +383,12 @@ public class IndexVolumeChangeSourceFaultTests
                     _snapshots.Add(snapshot);
                 }
             };
+            _signals = new WatchSignals(source, owner.Indices);
         }
+
+        readonly WatchSignals _signals;
+
+        public Task WhenAsync(Func<bool> condition) => _signals.WhenAsync(condition);
 
         public ScriptedWatchSource Scripted { get; }
         public PackedIndexFixture Files { get; }
@@ -447,7 +451,7 @@ public class IndexVolumeChangeSourceFaultTests
             var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
             var harness = new FaultHarness(files, scripted, owner, source);
             await source.ArmAndCatchUpAsync(names, CancellationToken.None);
-            harness._reader = source.WatchAsync(harness._cancellation.Token).GetAsyncEnumerator();
+            harness._reader = source.WatchAsync(harness._cancellation.Token).GetAsyncEnumerator(harness._cancellation.Token);
             harness.PendingRead = harness._reader.MoveNextAsync().AsTask();
             return harness;
         }
@@ -480,7 +484,7 @@ public class IndexVolumeChangeSourceFaultTests
             }
 
             _pendingReadConsumed = true;
-            return PendingRead.WaitAsync(TestTimeouts.HangGuard);
+            return PendingRead.WaitAsync(TestContext.CurrentContext.CancellationToken);
         }
 
         public RootStatus StatusOf(char drive) => Owner.Indices.Select(owned => owned.Status).Single(status => status.Root == new VolumeKey(drive));
@@ -509,7 +513,7 @@ public class IndexVolumeChangeSourceFaultTests
                     await _cancellation.CancelAsync();
                     try
                     {
-                        await PendingRead.WaitAsync(TestTimeouts.HangGuard);
+                        await PendingRead.WaitAsync(TestContext.CurrentContext.CancellationToken);
                     }
                     catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException)
                     {
@@ -519,6 +523,7 @@ public class IndexVolumeChangeSourceFaultTests
             }
             finally
             {
+                _signals.Dispose();
                 _cancellation.Dispose();
                 Files.Dispose();
             }

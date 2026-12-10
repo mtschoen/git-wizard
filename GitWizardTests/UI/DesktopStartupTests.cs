@@ -1,5 +1,4 @@
 using System.Runtime.ExceptionServices;
-using GitWizardTests.TestSupport;
 using GitWizardUI;
 using UiProgram = GitWizardUI.Program;
 
@@ -28,8 +27,9 @@ public class DesktopStartupTests
             IsBackground = true
         };
         thread.Start();
-        Assert.That(thread.Join(TestTimeouts.HangGuard), Is.True,
-            "Startup did not finish; the guard must not block for ownership.");
+        // Startup must not block for ownership; a blocked join hangs the test and the test
+        // host's blame hang collector bounds the run (issue 841).
+        thread.Join();
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
@@ -47,7 +47,8 @@ public class DesktopStartupTests
     {
         var name = UniqueName();
         using var owner = DesktopInstance.CreateMutex(name);
-        Assert.That(owner.WaitOne(0), Is.True);
+        // A fresh uniquely named mutex is free, so this untimed wait acquires it at once.
+        Assert.That(owner.WaitOne(), Is.True);
         try
         {
             string? message = null;
@@ -99,7 +100,7 @@ public class DesktopStartupTests
 
     static int AcquireOnOtherThread(Mutex mutex) => OnOtherThread(() =>
     {
-        Assert.That(mutex.WaitOne(0), Is.True);
+        Assert.That(mutex.WaitOne(), Is.True);
         return 0;
     });
 

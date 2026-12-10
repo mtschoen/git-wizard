@@ -59,14 +59,12 @@ public partial class GitWizardReport
         GC.SuppressFinalize(this);
     }
 
-    public Task GetRepositoryPathsAsync(ICollection<string> repositoryPaths,
-        IUpdateHandler? updateHandler = null, bool noMft = false, bool retainDiscoveryIndex = false) =>
-        GetRepositoryPathsAsync(repositoryPaths, updateHandler, noMft, retainDiscoveryIndex, null, CancellationToken.None);
-
     public async Task GetRepositoryPathsAsync(ICollection<string> repositoryPaths,
-        IUpdateHandler? updateHandler, bool noMft, bool retainDiscoveryIndex,
-        GitWizardReportOptions? options, CancellationToken cancellationToken = default)
+        IUpdateHandler? updateHandler, GitWizardReportOptions options, bool retainDiscoveryIndex,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         var configuration = new GitWizardConfiguration
         {
             SearchPaths = SearchPaths,
@@ -75,11 +73,9 @@ public partial class GitWizardReport
             IncludeTempDirectories = IncludeTempDirectories
         };
 
-        var coordinator = options?.DiscoveryCoordinator ?? new RepositoryDiscoveryCoordinator();
-        var purpose = options?.DiscoveryPurpose ?? DiscoveryPurpose.Ordinary;
-        var allowList = options?.AllowRepositoryList ?? false;
-
-        var request = new DiscoveryRequest(configuration, purpose, allowList, noMft, []);
+        var coordinator = options.DiscoveryCoordinator ?? new RepositoryDiscoveryCoordinator();
+        var request = new DiscoveryRequest(configuration, options.DiscoveryPurpose, options.AllowRepositoryList,
+            options.NoMft, []);
         var result = await DiscoverRepositoryPathsAsync(request, coordinator, updateHandler, cancellationToken).ConfigureAwait(false);
 
         foreach (var path in result.Inventory.Paths)

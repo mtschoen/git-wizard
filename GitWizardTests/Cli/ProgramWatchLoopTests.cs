@@ -29,7 +29,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"C:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, line =>
         {
             lines.Enqueue(line);
@@ -54,7 +54,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, line =>
         {
             lines.Enqueue(line);
@@ -111,7 +111,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, line =>
         {
             lines.Enqueue(line);
@@ -173,7 +173,7 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
 
         using (Assert.EnterMultipleScope())
@@ -210,7 +210,7 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
 
         using (Assert.EnterMultipleScope())
@@ -231,7 +231,7 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var loopTask = Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
 
         source.KillSource("volume unmounted");
@@ -256,7 +256,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         var exitCodes = new List<int>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
 
         await Program.RunWatchLoopAsync(service, lines.Add, exitCodes.Add, cts.Token);
 
@@ -275,16 +275,23 @@ public class ProgramWatchLoopTests
         [
             new VolumeChangeEntry(@"C:\repo\a\file.txt", VolumeEntryKind.Modified),
         ]);
-        var source = new ThrowingWatchVolumeChangeSource(batch, "pipe broken unexpectedly");
+        var changedWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new ThrowingWatchVolumeChangeSource(batch, "pipe broken unexpectedly", changedWritten.Task);
         var service = new RepositoryWatchService(
             source,
             trackedRoots: [@"C:\repo\a"],
             searchRoots: [],
-            debounce: TimeSpan.FromMilliseconds(10));
+            debounce: TimeSpan.Zero);
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, line =>
+        {
+            lines.Add(line);
+            if (line == @"changed: C:\repo\a")
+            {
+                changedWritten.TrySetResult();
+            }
+        }, NoExit, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(stopped, Is.True);
         using (Assert.EnterMultipleScope())
@@ -298,12 +305,12 @@ public class ProgramWatchLoopTests
     public async Task RunWatchLoopAsync_NoWatchableDrives_PrintsBrokerDiedAndReturnsTrue()
     {
         using var files = new PackedIndexFixture();
-        await using var failedIndex = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        await using var failedIndex = await FileIndex.OpenAsync(files.WithCache(SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = (RootKey)new VolumeKey('X'),
             CacheMode = CacheMode.Disabled,
             MftSource = SyntheticIndexSource.Create(new SyntheticMftProducer(_ => throw new IOException("cannot scan X")))
-        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
+        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
         var owner = new MftIndexSession([failedIndex], null, ["X"], new Dictionary<string, string>());
         var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         var service = new RepositoryWatchService(
@@ -313,7 +320,7 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
 
         using (Assert.EnterMultipleScope())
@@ -332,7 +339,7 @@ public class ProgramWatchLoopTests
         source.ArmWarnings.Add(new JournalWarning { DriveLetter = "X", VolumeSerial = 12345, Loss = loss });
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, lines.Enqueue, NoExit, cancellation.Token);
         await source.Started;
 
@@ -358,7 +365,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"C:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var liveHintPrinted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, line =>
         {
             lines.Enqueue(line);
@@ -388,7 +395,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"C:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var printed = System.Threading.Channels.Channel.CreateUnbounded<string>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, line =>
         {
             lines.Enqueue(line);
@@ -431,7 +438,7 @@ public class ProgramWatchLoopTests
         });
         var service = new RepositoryWatchService(source, [@"C:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cancellation = new CancellationTokenSource();
         var running = Program.RunWatchLoopAsync(service, lines.Enqueue, NoExit, cancellation.Token);
         await source.Started;
         source.Complete();
@@ -463,7 +470,7 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        using var cts = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
+        using var cts = new CancellationTokenSource();
         var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
 
         using (Assert.EnterMultipleScope())

@@ -343,12 +343,12 @@ public class GitWizardRepositoryInvalidUpstreamTests
         {
             File.WriteAllText(Path.Combine(tempRoot, "README.md"), "initial");
             Commands.Stage(repo, "README.md");
-            repo.Commit("initial", new Signature("Test", "t@t.com", DateTimeOffset.Now), new Signature("Test", "t@t.com", DateTimeOffset.Now));
+            repo.Commit("initial", new Signature("Test", "t@t.com", FixedTime.Offset), new Signature("Test", "t@t.com", FixedTime.Offset));
             repo.Branches.Add("url-remote", repo.Head.Tip);
             Commands.Checkout(repo, repo.Branches["url-remote"]);
             File.WriteAllText(Path.Combine(tempRoot, "url-remote.txt"), "test");
             Commands.Stage(repo, "url-remote.txt");
-            repo.Commit("add url-remote.txt", new Signature("Test", "t@t.com", DateTimeOffset.Now), new Signature("Test", "t@t.com", DateTimeOffset.Now));
+            repo.Commit("add url-remote.txt", new Signature("Test", "t@t.com", FixedTime.Offset), new Signature("Test", "t@t.com", FixedTime.Offset));
             Commands.Checkout(repo, repo.Branches["master"] ?? repo.Branches["main"]);
         }
         SetUpstreamRemote(tempRoot, "url-remote", "https://example.invalid/owner/repo.git");

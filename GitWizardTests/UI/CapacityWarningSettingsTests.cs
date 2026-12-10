@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -13,7 +12,7 @@ namespace GitWizardTests.UI;
 public class CapacityWarningSettingsTests
 {
     LocalFilesSandbox? _sandbox;
-    readonly QueuedUiDispatcher _dispatcher = new();
+    readonly PostCountingUiDispatcher _dispatcher = new();
     ConcurrentQueue<DiscoveryRequest> _preparations = [];
     ConcurrentQueue<DiagnosticVolumeChangeSource> _sources = [];
     MainViewModel _main = null!;
@@ -23,7 +22,6 @@ public class CapacityWarningSettingsTests
     [SetUp]
     public async Task SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _preparations = [];
         _sources = [];
@@ -108,13 +106,24 @@ public class CapacityWarningSettingsTests
         }
     }
 
+    // Every step toward "live on the count-th source" ends in a posted callback (the controller's Started event posts
+    // the IsLive change), so draining after each post settles the view model without polling.
+    // DiagnosticVolumeChangeSource.WatchAsync completes Started on its first read without posting to the UI dispatcher,
+    // so once the count-th source exists and IsLive is true, await Started directly.
     async Task WaitForStartedSourceAsync(int count)
     {
-        await AsyncCondition.WaitUntilAsync(() =>
+        while (true)
         {
+            var observedPostCount = _dispatcher.PostCount;
             _dispatcher.Drain();
-            return _sources.Count == count && _sources.Last().Started.IsCompleted && _main.LiveWatch.IsLive;
-        });
-        _dispatcher.Drain();
+            if (_sources.Count == count && _main.LiveWatch.IsLive)
+            {
+                await _sources.Last().Started;
+                _dispatcher.Drain();
+                return;
+            }
+
+            await _dispatcher.WhenPostedAfterAsync(observedPostCount);
+        }
     }
 }

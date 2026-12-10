@@ -6,7 +6,8 @@ Run `bash tools/ci-preflight.sh --all` before pushing, or
 `bash tools/ci-preflight.sh --changed-from main`. The latter validates the ref
 and conservatively runs every host gate; it never guesses which gates a diff can skip.
 Use `--only format` (repeatable) for diagnosis. Scopes: `native`, `restore`,
-`format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`.
+`format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`; `coverage-gate`
+(the nightly's tracked-threshold gate) runs only with `--only coverage-gate`, never in `--all`.
 Every selected gate completes even after another fails; the final exit is nonzero
 on failure (2 for invalid arguments or unsupported platforms).
 
@@ -17,15 +18,20 @@ The protocol's fixed gate-set labels (`gates`, `node`, `python`, `test-delta`)
 identify a complete publication run, not this repository's scope names.
 
 Linux runs the native/managed MFTLib build, project restore/build and analyzer gate,
-solution format check, NUnit with coverage, the 90% coverage gate,
+solution format check, NUnit with coverage, the advisory coverage summary,
 preflight contracts, and pinned aislop. Windows (Git Bash + Python 3 + PowerShell 7)
-runs its native/full-solution build, format, NUnit with coverage, the 90% coverage gate,
+runs its native/full-solution build, format, NUnit with coverage, the advisory coverage summary,
 contracts, pinned aislop and InspectCode; provision `jb` on PATH with the runner's
-global naming configuration. Each platform gates its own Cobertura report at the same
-line threshold, and a missing or unreadable report fails that platform's gate.
-Linux explicitly skips Windows InspectCode. Neither host proves the other host's platform-specific tests. macOS is
+global naming configuration. The `coverage` gate never fails on a low figure; `--only coverage-gate`
+applies this platform's tracked threshold, and a missing or unreadable report fails it.
+Linux explicitly skips Windows InspectCode. In CI, aislop replaces the separate Linux format
+step. The Windows CI job still runs the InspectCode wrapper; removing that step
+is tracked separately in [the duplicate-gate retirement issue](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/817).
+Neither host proves the other host's platform-specific tests. macOS is
 refused because there is no matching CI job. Missing required tools fail their gate.
-The contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests. Linux reports an explicit PowerShell skip when pwsh is absent.
+In full scope (`CONTRACT_SCOPE=all`, used by local preflight, the nightly and a manual `workflow_dispatch` replay of it), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests (and reports an explicit skip for the PyYAML workflow contract when PyYAML is absent), and Linux requires PyYAML for the workflow contract (and reports an explicit PowerShell skip when pwsh is absent).
+
+On pull requests and on pushes to `main` and the merge train the contracts split by platform: both `Preflight contract tests` steps set `CONTRACT_SCOPE=platform`, so `ci/run_contracts.py` runs only the tests classified for that job's platform plus test IDs with no matching module or dotted prefix in `CLASSIFICATION`. `ci/contract_platforms.py` is the reviewable table (module or dotted test id, platform, reason; the longest entry wins). Platform-neutral modules (text, JSON, YAML, Python, Bash or Node checks, simulated hosts) are `linux` and run in the Linux job only; the tests that spawn PowerShell (`test_jb_log_gate`, the two PowerShell tests in `test_developer_tools`, and the bootstrap and single-quote round-trip tests in `test_verify_windows`) are `windows` and run in the Windows job only. Only IDs with no matching module or dotted prefix run on both jobs; a new test inside an already-classified module inherits that module's platform, so contributors must add a dotted-ID override when a test in a classified module requires the other platform. `ci/test_contract_platforms.py` pins that rule, the table's entries and the workflow wiring. The nightly, a manual `workflow_dispatch` run and local preflight (`ci/preflight.py` forces `CONTRACT_SCOPE=all`) run every test on the host, as does `bash ci/gates.sh contracts` when `CONTRACT_SCOPE` is unset. The changed-path skip below is unchanged and still decides whether the step runs at all.
 
 For direct native-Windows Python contract discovery, select Git Bash from Git's
 `usr\bin` directory, not its `bin` launcher. The `bin\bash.exe` launcher prepends
@@ -57,7 +63,7 @@ or `${XDG_STATE_HOME:-$HOME/.local/state}` elsewhere, outside the scanned checko
 to an owned cache elsewhere. With populated tool/NuGet caches no network services
 or forge credentials are required for gate verdicts. Results use unique directories
 outside the checkout as described in [testing](testing.md). Set `CI_RESULTS_DIRECTORY` explicitly to
-reuse a results root, including separate `--only test` and `--only coverage` invocations.
+reuse a results root, including separate `--only test` and `--only coverage` (or `coverage-gate`) invocations.
 Each test invocation writes a fresh child directory and replaces the root's
 `current-test-directory` pointer. Coverage evaluates only that invocation's reports;
 older results remain available for diagnosis but never contribute to the verdict.
@@ -75,49 +81,114 @@ and attended elevation/desktop tests are explicitly skipped at runtime, not pass
 
 The bar is **0 findings** across every configured analyzer.
 
-- **Analyzers + naming (CA*/IDE*/RCS*)** - `Directory.Build.props` sets `EnableNETAnalyzers`, `AnalysisLevel=latest-Recommended`, `EnforceCodeStyleInBuild`, and **`TreatWarningsAsErrors`**, so a normal `dotnet build`/MSBuild build *is* the gate. Roslynator 4.15.0 contributes only the explicitly pinned RCS1001 and RCS1003 (braces for multi-line statements), RCS1161 (explicit enum values), RCS1168 (contract-consistent parameter names), RCS1238 (no nested conditional operators), and RCS1249 (no unnecessary null-forgiving operator) rules from `.editorconfig`; every other RCS rule remains disabled by default, so dependency updates cannot silently expand the gate. AsyncFixer supplies the async checks, and `CA2000`/`CA1849`/`CA2016` the disposal, blocking-call, and token-forwarding ones. `EnforceCodeStyleInBuild` also turns the `.editorconfig` naming ruleset (IDE1006, at `warning`) into a **build error** - so the editorconfig is the **authoritative naming gate**, not just an IDE hint. MFTLib does not inherit these.
+- **Analyzers + naming (CA*/IDE*/RCS*)** - `Directory.Build.props` sets `EnableNETAnalyzers`, `AnalysisLevel=latest-Recommended`, `EnforceCodeStyleInBuild`, and **`TreatWarningsAsErrors`**, so a normal `dotnet build`/MSBuild build *is* the gate. Roslynator 4.15.0 contributes only the explicitly pinned RCS1001 and RCS1003 (braces for multi-line statements), RCS1161 (explicit enum values), RCS1168 (contract-consistent parameter names), RCS1238 (no nested conditional operators), and RCS1249 (no unnecessary null-forgiving operator) rules from `.editorconfig`; every other RCS rule remains disabled by default, so dependency updates cannot silently expand the gate. AsyncFixer supplies the async checks, and `CA2000`/`CA1849`/`CA2016` the disposal, blocking-call, and token-forwarding ones (`CA2000` is disabled under `GitWizardTests`). `EnforceCodeStyleInBuild` also turns the `.editorconfig` naming ruleset (IDE1006, at `warning`) into a **build error** - so the editorconfig is the **authoritative naming gate**, not just an IDE hint. MFTLib does not inherit these.
 
-- **Formatting + naming** - `.editorconfig` is the canonical C# standard: **utf-8 (no BOM)**, CRLF, 4-space, and the full naming ruleset at `warning` -> build error (PascalCase types/members/const/static-readonly; `_camelCase` **all** private/internal fields incl. mutable static; camelCase params/locals; no `m_`/`k_`/`s_`). Formatting/charset check: `dotnet format git-wizard.slnx --verify-no-changes`; apply: `dotnet format git-wizard.slnx`. Local on-save hooks (`scripts/format-on-save.py`, wired in the tracked `.claude/settings.json` for Claude and `.agents/hooks.json` for Antigravity/AGY) run whitespace formatting per edit. The Python entry point is the single cross-platform implementation for both harnesses: it parses the hook JSON from stdin and runs `dotnet format whitespace` directly via `subprocess`, reporting one of three outcomes the calling harness can tell apart - a benign `skipped` (not applicable, or `dotnet` unavailable, exit 0), a successful `applied` (exit 0), or a loud `FAILED` when the formatter ran and returned a nonzero exit code (stderr, exit 2). (`dotnet format` fixes charset/whitespace/style but **cannot** auto-fix IDE1006 naming - rename via Rider/`jb cleanupcode`.)
+- **Formatting + naming** - `.editorconfig` is the canonical C# standard: **utf-8 (no BOM)**, CRLF, 4-space, and the full naming ruleset at `warning` -> build error (PascalCase types/members/const/static-readonly; `_camelCase` **all** private/internal fields incl. mutable static; camelCase params/locals; no `m_`/`k_`/`s_`). Formatting/charset check: `dotnet format git-wizard.slnx --verify-no-changes` (CI runs it through the aislop gate's format engine, subcommands `whitespace`, `style` and `analyzers`, so IDE0003 and IDE0049 are reported as `csharp-formatting/<id>`); apply: `dotnet format git-wizard.slnx`. Local on-save hooks (`scripts/format-on-save.py`, wired in the tracked `.claude/settings.json` for Claude and `.agents/hooks.json` for Antigravity/AGY) run whitespace formatting per edit. The Python entry point is the single cross-platform implementation for both harnesses: it parses the hook JSON from stdin and runs `dotnet format whitespace` directly via `subprocess`, reporting one of three outcomes the calling harness can tell apart - a benign `skipped` (not applicable, or `dotnet` unavailable, exit 0), a successful `applied` (exit 0), or a loud `FAILED` when the formatter ran and returned a nonzero exit code (stderr, exit 2). (`dotnet format` fixes charset/whitespace/style but **cannot** auto-fix IDE1006 naming - rename via Rider/`jb cleanupcode`.)
 
-- **Deep inspection** - `jb inspectcode git-wizard.slnx -o=jb-report.json --settings=git-wizard.slnx.DotSettings --severity=WARNING --no-updates --properties:Configuration=Release --properties:NuGetLockFilePath=obj/packages.lock.json`, gated by `ci/windows-gates.ps1 inspect` (run locally through `bash tools/ci-preflight.sh --only inspect` or `bash ci/gates.sh inspect`). Root `global.json` selects `.NET SDK 10.0.x` (`10.0.100` with `rollForward: latestFeature`), which fixes the MSBuild SDK and `latest-Recommended` analyzer level, but does not constrain `jb` or its `inspectcode` child: both tool apphosts target `.NET 8` (`Microsoft.NETCore.App` and `Microsoft.WindowsDesktop.App`) with `rollForward: LatestMajor`. `ci/windows-gates.ps1 inspect` therefore also selects a `.NET 10` tool runtime for the inspection process tree, reusing a `.NET <= 10` installation directly or exposing a temporary gate-owned view of the installed host, selected `10.0.x` SDK and `10.0` shared frameworks (`DOTNET_ROOT`, architecture-specific `DOTNET_ROOT_<ARCH>`, `DOTNET_MULTILEVEL_LOOKUP=0` and `PATH`) when `.NET 11` or newer is installed alongside `.NET 10`, and fails fast if required `10.0` components are missing. The gate captures jb's stdout and stderr to `jb-stdout.log` and `jb-stderr.log` beside the report, echoes them, then parses the SARIF report, prints per-rule counts and exits non-zero on any finding, on an absent or empty report, or when `ci/jb-log-gate.ps1` finds `Roslyn error`, `AssemblyLoading`, `ReflectionTypeLoadException` or `LoggerException` in either log. jb exits 0 with a valid report when its own Roslyn host could not load an analyzer dependency (for example `Roslyn error AssemblyLoading from Microsoft.CodeAnalysis.CodeStyle` naming `Microsoft.Bcl.AsyncInterfaces, Version=10.0.0.10`, written to stderr), so a zero exit does not prove every analyzer ran; the gate prints each offending log line. `ci/test_jb_log_gate.py` covers runtime isolation, missing-component checks and the log/SARIF gates. Its configuration-specific restore uses per-project disposable locks under `obj/` while retaining Release analysis; redirect local reports outside the checkout. To locate findings, run `python ci/parse-jb-report.py <report> [--max N]` on the same report (it prints each finding as `uri:line`); `ci/test_parse_jb_report.py` exercises it in the contracts gate. Match the gate's invocation exactly - omitting `--settings`/`--severity` reports suggestion-tier findings the gate never sees; run `bash tools/ci-preflight.sh --only inspect` on mixed-SDK Windows hosts so both SDK and tool-runtime selection apply. Rules promoted to WARNING by the issue 382 ruling are pinned in `.editorconfig`: the if/foreach/for/while/using/lock brace rules and `UseCollectionExpression`, `SuggestVarOrType_*`, `RedundantVerbatimStringPrefix` and `RedundantStringInterpolation` through `resharper_*_highlighting` keys (jb honors these, not a `.DotSettings` severity, so this gate fails on any new finding), and RCS1001, RCS1003 and RCS1249 through `dotnet_diagnostic` keys (the build fails on them via `TreatWarningsAsErrors`). `NUnit2045` and `NUnit2056` are pinned to WARNING only under `GitWizardTests/**.cs` and fail the test build through `TreatWarningsAsErrors`. The editorconfig is the primary naming gate. **jb-CLI binds `InconsistentNaming` to the machine's global ReSharper config, not the solution `.DotSettings`**; provision that configuration consistently with `.editorconfig`.
+- **Deep inspection** - CI keeps the Windows `ci/windows-gates.ps1 inspect` step in `.gitea/workflows/ci.yml` as a separate check. The pinned aislop adapter also rejects jb analyzer-load errors (see [the scanner fix](https://gitea.fleet.sticktoitive.net/schoen/aislop/pulls/229)). `quality-gate` also runs jb inspectcode with `lint.csharp.jbExcludeTypes: []` in `.aislop/config.yml` (honoring `.editorconfig` promotions and `InconsistentNaming`), and `ci/windows-gates.ps1 inspect` remains the local and manual recipe (`bash ci/gates.sh inspect`, preflight `inspect`). `jb inspectcode git-wizard.slnx -o=jb-report.json --settings=git-wizard.slnx.DotSettings --severity=WARNING --no-updates --properties:Configuration=Release --properties:NuGetLockFilePath=obj/packages.lock.json`, gated by `ci/windows-gates.ps1 inspect` (run locally through `bash tools/ci-preflight.sh --only inspect` or `bash ci/gates.sh inspect`). Root `global.json` selects `.NET SDK 10.0.x` (`10.0.100` with `rollForward: latestFeature`), which fixes the MSBuild SDK and `latest-Recommended` analyzer level, but does not constrain `jb` or its `inspectcode` child: both tool apphosts target `.NET 8` (`Microsoft.NETCore.App` and `Microsoft.WindowsDesktop.App`) with `rollForward: LatestMajor`. `ci/windows-gates.ps1 inspect` therefore also selects a `.NET 10` tool runtime for the inspection process tree, reusing a `.NET <= 10` installation directly or exposing a temporary gate-owned view of the installed host, selected `10.0.x` SDK and `10.0` shared frameworks (`DOTNET_ROOT`, architecture-specific `DOTNET_ROOT_<ARCH>`, `DOTNET_MULTILEVEL_LOOKUP=0` and `PATH`) when `.NET 11` or newer is installed alongside `.NET 10`, and fails fast if required `10.0` components are missing. The gate captures jb's stdout and stderr to `jb-stdout.log` and `jb-stderr.log` beside the report, echoes them, then parses the SARIF report, prints per-rule counts and exits non-zero on any finding, on an absent or empty report, or when `ci/jb-log-gate.ps1` finds `Roslyn error`, `AssemblyLoading` or `ReflectionTypeLoadException` in either log (`LoggerException` alone is not a load failure: jb wraps a crashed built-in inspection in it). jb exits 0 with a valid report when its own Roslyn host could not load an analyzer dependency (for example `Roslyn error AssemblyLoading from Microsoft.CodeAnalysis.CodeStyle` naming `Microsoft.Bcl.AsyncInterfaces, Version=10.0.0.10`, written to stderr), so a zero exit does not prove every analyzer ran; the gate prints each offending log line. `ci/test_jb_log_gate.py` covers runtime isolation, missing-component checks and the log/SARIF gates. Its configuration-specific restore uses per-project disposable locks under `obj/` while retaining Release analysis; redirect local reports outside the checkout. To locate findings, run `python ci/parse-jb-report.py <report>` on the same report (it prints each finding as `uri:line`); `ci/test_parse_jb_report.py` exercises it in the contracts gate. Match the gate's invocation exactly - omitting `--settings`/`--severity` reports suggestion-tier findings the gate never sees; run `bash tools/ci-preflight.sh --only inspect` on mixed-SDK Windows hosts so both SDK and tool-runtime selection apply. Rules promoted to WARNING by the issue 382 ruling are pinned in `.editorconfig`: the if/foreach/for/while/using/lock brace rules and `UseCollectionExpression`, `SuggestVarOrType_*`, `RedundantVerbatimStringPrefix` and `RedundantStringInterpolation` through `resharper_*_highlighting` keys (jb honors these, not a `.DotSettings` severity, so this gate fails on any new finding), and RCS1001, RCS1003 and RCS1249 through `dotnet_diagnostic` keys (the build fails on them via `TreatWarningsAsErrors`). `NUnit2045` and `NUnit2056` are pinned to WARNING only under `GitWizardTests/**.cs` and fail the test build through `TreatWarningsAsErrors`. The editorconfig is the primary naming gate. **jb-CLI binds `InconsistentNaming` to the machine's global ReSharper config, not the solution `.DotSettings`**; provision that configuration consistently with `.editorconfig`.
 
 Keep manually run tools and their contract tests, including parse-jb-report and
 verify-windows; lack of a production caller is not grounds for deletion.
 
-- **aislop** - `.gitea/workflows/aislop.yml` gates C# and Python at `failBelow: 100` in `.aislop/config.yml`. The workflow uses the fork pinned in `.aislop/fork-commit` through `ci/aislop-gate.sh`, including its build lifecycle and minimum C# file-count check. Do not substitute the public npm scanner: it does not supply this fork's C# engine. `lint.csharp.projectEvaluation` is `true` (issue 381): the scan runs jb inspectcode on `git-wizard.slnx` and roslynator on the restored projects from a prepared Windows workspace (submodule checkout, native MFTLib in Release and Debug because jb's own build pass compiles the solution in Debug, managed MFTLib, full restore); aislop reports a skipped or incomplete C# pass itself. On success and failure the gate prints each engine's elapsed time and issue count, each C# analyzer execution record (tool, status, elapsed seconds, targets, and every analyzed project), and finding counts per engine and severity, so the job log shows which projects jb and roslynator covered. Findings map to fixes, not mutes: oversized files split into partials, long functions extracted, TODOs tracked as issues, narrative comments retain why-rationale. Pin updates are deliberate commit changes, not a moving branch reference.
+- **aislop** - `.gitea/workflows/aislop.yml` gates C# and Python at `failBelow: 100` in `.aislop/config.yml`. The workflow uses the fork pinned in `.aislop/fork-commit` through `ci/aislop-gate.sh`, including its build lifecycle and minimum C# file-count check. Do not substitute the public npm scanner: it does not supply this fork's C# engine. `lint.csharp.projectEvaluation` is `true` (issue 381): the scan runs jb inspectcode on `git-wizard.slnx` and roslynator on the restored projects from a prepared workspace (submodule checkout, native MFTLib, managed MFTLib, full restore). The job runs once per trigger on the `platform-agnostic-light` label, so whichever Linux or Windows runner is free takes it (owner ruling 2026-12-08): git-wizard has no C++ project and every project targets `net10.0`, so both operating systems analyze the same projects with the same manifest-pinned jb and roslynator. Only the workspace preparation differs: Windows builds the native library with VS MSBuild in Release and Debug, because jb's own build pass compiles the solution in Debug; Linux builds it once with CMake, which serves every configuration, and puts the image's baked Node on PATH. aislop reports a skipped or incomplete C# pass itself. On success and failure the gate prints each engine's elapsed time and issue count, each C# analyzer execution record (tool, status, elapsed seconds, targets, and every analyzed project), and finding counts per engine and severity, so the job log shows which projects jb and roslynator covered. Findings map to fixes, not mutes: oversized files split into partials, long functions extracted, TODOs tracked as issues, narrative comments retain why-rationale. Pin updates are deliberate commit changes, not a moving branch reference. The config's two opt-ins (issue 817) are `lint.csharp.jbExcludeTypes: []` and `format.csharp.subcommands: [whitespace, style, analyzers]`; this makes the gate the only format check in CI. The workflow also runs on a nightly schedule (05:53 UTC, skipped while the repository variable `NIGHTLY_CI` is `off`): the same single job, on whichever runner is free.
 
 The aislop gate disables MSBuild node reuse, MSBuild servers and shared compilation for its child builds, and reaps both its heartbeat shell and timer, so descendants cannot retain the runner's output pipes after the gate exits.
 
-Run evidence is not tracked in the repository: coverage verdicts live in the informational `pr-crew/coverage` commit status and the CI job summary, and attended verification passes are recorded as comments on the issue they verify.
+Run evidence is not tracked in the repository: coverage figures live in the informational `pr-crew/coverage` commit status and the CI job summary, and attended verification passes are recorded as comments on the issue they verify.
 
 ## CI infrastructure
 
 Workflows live in `.gitea/workflows/`; YAML is the source of truth for jobs and
 steps. Preserve job names and required checks. `ci/checkout.py pin-only` is the
-single early-exit implementation for Linux and Windows. Only a successful diff
-containing exactly `.aislop/fork-commit` or `TEST-REPORT.md` skips expensive steps. Probe failures
-run the job in full. The same command writes `run_contracts`, which is `false` only
+single early-exit implementation for Linux and Windows. It sets `pin_only` only for a successful diff
+containing exactly `TEST-REPORT.md`, or exactly `.aislop/fork-commit` on a pull request; on a push to `main` or the
+merge train, the pin-only classifier does not skip gates for a `.aislop/fork-commit`-only diff (exact-tree reuse below still applies).
+Either singleton or a
+docs-only pull request (below) sets `skip_gates`. The same command writes `run_contracts`, which is `false` only
 when the diff succeeded, is nonempty and touches none of the contract tests' inputs
 (`CONTRACT_INPUT_*` in `ci/checkout.py`: `ci/`, `scripts/`, `tools/`, `.gitea/workflows/`,
 `.preview/`, `.aislop/`, `docs/`, `AGENTS.md`, `.gitignore`, `TEST-REPORT.md`,
 `Directory.Build.props`, `git-wizard.slnx`, root `global.json`, depth-one project files (and anything beneath a depth-one name) with a
 case-insensitive `.csproj` suffix, lock files, and `.gitattributes` files at any depth; every comparison case-folds the path, so spellings such as U+017F in `.csproj` match as on Windows, while the
-`pin_only` singleton stays exact). The diff is against the fetched base tip, not the merge base, so base-side
-changes absent from the pull request can conservatively run the contracts. On pull requests, the
+`pin_only` singleton stays exact). On pull requests the diff runs from the merge base
+of the fetched base tip and HEAD (the checkout is unshallowed first), so base-side changes that landed after the
+branch was cut never count; an unreachable merge base runs everything. On pull requests, the
 `Preflight contract tests` steps skip pin/report-only changes or a diff with
 `run_contracts=false`. A failed fetch or diff, an empty diff or missing outputs
 run the contracts. Push and scheduled events always select the contracts on enabled jobs,
-including pin/report-only pushes; the Windows job switch (`WINDOWS_CI`, `.gitea/workflows/ci.yml`) still disables
+including pin/report-only pushes and main pushes that reuse a verified tree (below); the Windows job switch (`WINDOWS_CI`, `.gitea/workflows/ci.yml`) still disables
 the Windows backstop while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
 
-Both test jobs use shared restore, build and test recipes; MFTLib arrives as a NuGet
-package, so no job builds it. Screenshots use Release consistently.
+### Docs-only pull requests
 
-- **Windows toolchain:** `windows-latest` is a host-mode runner; the .NET SDK is provisioned on the host, so Windows jobs in `ci.yml` carry no `actions/setup-dotnet` step under the runner provisioning policy (setup actions are permitted only in Linux containers; `preview.yml`, `release.yml`, and `screenshot.yml` still use setup-dotnet until updated).
+Owner decision of 2026-12-05
+([issue 1205 on MFTLib](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1205#issuecomment-203395)):
+on a pull request whose whole diff qualifies as docs-only, the test jobs skip their heavy steps.
+Measured cost: 13% of pull request runs were docs-only. `ci/checkout.py pin-only` writes `skip_gates`,
+which is `true` for a pin/report-only diff (the `pin_only` rule above) or a docs-only diff, and every
+heavy step in `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
+pass. `pin_only` stays a separate output because `publish-report` and `init-verify` read it.
+
+A diff is docs-only when the event is `pull_request`, the diff computed successfully and is nonempty, and
+every path (case-folded) matches `DOCS_ONLY_*` in `ci/checkout.py` without matching a contract input:
+
+| Candidate path | Why the skipped test-job steps do not need it |
+| --- | --- |
+| `README.md`, `PLAN.md`, `CLAUDE.md` (repository root) | No project, script or test opens the repository's own copy; `README.md` in test sources names fixture files inside temporary repositories |
+| `LICENSE.txt` (repository root) | No project packs it |
+| `.gitea/pull_request_template.md` | Template for the forge's PR form |
+| Markdown under `.agents/rules/` | Agent rule text |
+
+`AGENTS.md` and `docs/**` are test inputs. `TEST-REPORT.md`, `Screenshots/` and non-markdown
+paths under the prefixes above also do not qualify. Failed or empty diffs never qualify.
+The prose shortcut applies only to pull requests. It leaves pin/report-only exits and verified-tree
+reuse on main unchanged. A `TEST-REPORT.md`-only PR takes the singleton exit, but the report guard
+rejects it. The `aislop / quality-gate` job still runs on docs-only PRs: the aislop
+non-ASCII punctuation rule scans `.md` and `.txt` files, so a prose-only diff can still fail it.
+
+### Verified-tree reuse on main pushes
+
+A push to `main` does not repeat the gates on a tree that already passed them
+(owner decision of 2026-12-05,
+[issue 655 design option A](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/655#issuecomment-200881)).
+`ci/verified_tree.py` runs right after the pin-only check in `test-linux` and `test-windows`, and first
+in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and takes, among the newest
+200 runs, the newest completed `ci.yml` run whose event is `pull_request` or a push to
+`pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
+completed run of each commit counts. That run is reused only when it concluded `success` with both test
+jobs successful, it has exactly one unexpired `test-results-linux`, `coverage-cobertura`,
+`test-results-windows` and `coverage-cobertura-windows` artifact (pull request and merge-train runs collect coverage), and the newest completed `aislop.yml`
+run on the same commit succeeded with its `quality-gate` job. The lookup searches runs by commit, never
+a pull request's `head.sha`, which the pin-bump bot moves when it reuses a branch. A tree that differs
+anywhere, including only `TEST-REPORT.md`, is not a match.
+
+On reuse the test jobs skip build, analyzers, InspectCode, tests,
+the screenshot and the timings, and still succeed; contracts still run, and aislop skips every step
+after the lookup. Every caller validates all four archives before any reuse is allowed. Each test job
+extracts only its platform's test-results artifact from the reused run into `TestResults/verified`
+and uploads it again under the same name in the current run. Main pushes measure no coverage, so the
+coverage steps do not run for them and no coverage artifact is extracted.
+`init-verify` and the Windows clean-tree step run as on every main push.
+
+Any doubt runs every gate: an API, git, download or archive error, no match, a matched run that failed
+or did not succeed in a required job, a missing, duplicated, expired or content-less artifact, a missing
+or failed aislop run, or an empty token. The step has `continue-on-error: true`, so a crash also leaves
+its `run_id` output empty. Pull requests, merge-train pushes, nightly runs and manual dispatches never
+call it. The step log names the reused run and commit, or says why nothing was reused.
+
+Both test jobs initialize the submodule and use shared native, restore, build and
+test recipes. Release, preview and screenshot builds also use
+`bash ci/gates.sh native`; screenshots use Release consistently.
+
+- **Windows toolchain:** `windows-latest` is a host-mode runner; the .NET SDK is provisioned on the host, so Windows jobs in `ci.yml`, `preview.yml`, and `screenshot.yml` carry no `actions/setup-dotnet` step under the runner provisioning policy (setup actions are permitted only in Linux containers; only `release.yml` still retains `actions/setup-dotnet` until updated).
 - **Runners:** `ci.yml` uses `ubuntu-latest` for cross-platform build and NUnit with coverage, and `windows-latest` for full-solution build and NUnit with coverage. Both runners run the suite and collect coverage.
-- **Coverage gate:** `ci/post-coverage-status.py` posts informational `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`), writes the summary table and enforces the 90% line threshold on each platform via `ci/gates.sh coverage`. A missing or unreadable report fails the gate and the error names the searched glob. Gating both platforms independently is an owner ruling (2026-11-08), recorded in the [issue 531 owner-ruling and reproduction record](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/531#issuecomment-166167). The test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the report publisher reads only the Linux artifact.
+- **Coverage:** pull requests and merge-train pushes collect Cobertura and post an advisory `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`) that is always success (`N% line coverage`, or `coverage unavailable: <cause>` for an unreadable report) with the line and branch table in the job summary; nothing fails on a figure. Main pushes run the suite without coverage instrumentation (`CI_COLLECT_COVERAGE=false` for `ci/gates.sh test`), post no coverage status and upload no Cobertura. The nightly run (04:53 UTC) and manual `workflow_dispatch` runs measure coverage and fail below the tracked line threshold of each platform through `ci/gates.sh coverage-gate`; the nightly's `pr-crew/coverage` status is posted as a measurement, `error` when unreadable. Owner ruling 2026-12-07 on [issue 829](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/829#issuecomment-212295), following MFTLib's arrangement ([MFTLib issue 1292](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1292)); it replaces the 2026-11-08 ruling that gated every run on both platforms ([issue 531 record](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/531#issuecomment-166167)).
+  - **Tracked thresholds:** `ci/coverage-thresholds.json` holds one line threshold per measurement (`linux`, `windows`), each starting at 90 percent, the previous gate value. Measured at the ruling (the `pr-crew/coverage` statuses on main commit `669af94d`): Linux 92.95 percent, Windows 90.87 percent. To ratchet one up, raise its number in that file in a pull request after the nightly has measured above it; `ci/test_post_coverage_status.py` pins the file's shape. A missing or unreadable report fails the nightly gate and the error names the searched glob.
+  - **Decrease comment:** after a nightly generates `TEST-REPORT.md`, the `Report any coverage decrease` step compares it with the report main carries (the previous nightly's) using `ci/coverage_decrease.py`. Any decrease in a platform's managed line or branch coverage, with no tolerance, is filed as the open issue "Nightly coverage decreased" or added to it as a comment (closed by hand). A decrease is advisory; a delivery failure stops publication so the previous report stays as the baseline. The step uses the job's `github.token`.
+  - **Collector note:** the test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the nightly report publisher reads both.
+  - **Slow tests:** pull requests, main pushes and merge-train pushes run the fast selection (`ci/gates.sh test` filters `Category!=Slow`); the nightly run and manual dispatches set `CI_TEST_SELECTION=full` and run every test, including the `Slow` category ([fast and slow tests](testing.md#fast-and-slow-tests)). Owner ruling 2026-12-07 on [issue 900](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/900), after file-wizard issue 1134. `publish-report` runs from the nightly or a manual dispatch on main, so `TEST-REPORT.md` always carries the full suite's totals. Local `bash tools/ci-preflight.sh` runs the fast selection too; `CI_TEST_SELECTION=full bash tools/ci-preflight.sh` runs everything. This repository has no dump-file tests (they live in MFTLib's suite).
 - **Release identity:** the release workflow reads `CI_GITEA_TOKEN` for repository releases/assets. Provision a write collaborator and a repository-scoped token. Rotate by replacing the repository Actions secret, not by editing code.
 - **GitHub release mirror:** after a tag push creates the Gitea release and uploads all assets, `release.yml` creates the matching GitHub release and uploads the same zip files. The mirror is deliberately skipped by PR publish-smoke runs. PR smoke runs create a draft Gitea release (which produces no Git tag), upload the staged zip assets, and run an `always()` cleanup step that deletes the draft release (accepting HTTP 204 or already-absent 404), verifies HTTP 404 absence for the release ID, `/releases/tags/{tag}` and `/tags/{tag}`, and fails on remaining resources or unexpected HTTP/transport errors. A mirror failure fails the release job loudly; the Gitea release may already exist, so repair or remove the partial releases before rerunning the tag workflow.
 - **GitHub mirror secret:** store a GitHub PAT with `repo` scope for the configured mirror repository as `GITHUB_RELEASE_TOKEN`. The workflow validates that credential before creating the Gitea release, so a missing or revoked token fails without leaving a Gitea-only release. Before first release, use a throwaway branch/version/tag to verify both prerelease pages and assets, then remove the test releases/tag.
@@ -126,14 +197,22 @@ package, so no job builds it. Screenshots use Release consistently.
 
 ### Generated test summary
 
+`CI / CI complete (pull_request)` is the last job of every pull request run. It `needs` every other job of the
+workflow, runs under `always()`, and fails unless each needed job ended `success` or `skipped`. Main-only jobs
+(`init-verify`, `publish-report`) are skipped on pull requests, and a trailing `skipped` status does not make Gitea
+re-check a scheduled auto-merge (`merge_when_checks_succeed`); the final job's success does. It has no checkout
+and no restore. `ci/test_ci_complete_job.py` parses the workflow YAML and fails when a job is missing from its `needs`.
+
 `CI / report-guard` runs on every pull request and rejects any PR diff touching
 `TEST-REPORT.md`, including additions and deletions. The report is generated on main
 by CI, never edited in a PR or written by local coverage scripts.
 
-The `CI` workflow also runs nightly at 04:53 UTC. `publish-report` runs on
-`ubuntu-latest` only for main pushes and scheduled main runs with `NIGHTLY_CI`
-enabled. It requires `test-linux` to succeed and accepts a successful or skipped
-`test-windows` job. Failed or cancelled Windows jobs still block publication.
+The `CI` workflow also runs nightly at 04:53 UTC, and `workflow_dispatch` runs the same jobs by hand.
+`publish-report` runs on `ubuntu-latest` only for scheduled main runs with `NIGHTLY_CI`
+enabled and dispatches on main: the report carries coverage, which main pushes do not measure,
+so main pushes do not publish it. A readable below-threshold measurement can still trigger a decrease
+notification if only the coverage gate failed. This leaves the run red and does not replace the report.
+Committing the report requires `test-linux` to succeed and `test-windows` to succeed or be skipped.
 The shared early-exit check in `ci/checkout.py pin-only` skips the .NET tests
 and publication for report-only pushes, preventing a bot publication loop without
 workflow-level path filters. Nightly runs collect fresh results even when main has
@@ -141,9 +220,11 @@ not changed.
 
 The publisher downloads the current run's `test-results-linux` and `coverage-cobertura`
 artifacts with the pinned `ChristopherHX/gitea-download-artifact` action, paired with
-the upload pin. It also downloads `test-results-windows` when Windows succeeded.
+the upload pin. It also downloads `test-results-windows` and `coverage-cobertura-windows` when Windows was not skipped.
 Required artifacts must contain exactly one matching file each. If Windows was skipped,
-the report says Windows CI did not run. The publisher runs `scripts/generate_test_report.py`
+the report says Windows CI did not run. When a test job reused a verified run, the downloaded artifacts
+are that run's copies (reuse happens only on main pushes, which do not publish, so a nightly report currently names none) and the report names the reused run and its commit under the platform heading
+(`--linux-reused-from`, `--windows-reused-from`). The publisher runs `scripts/generate_test_report.py`
 with Python 3.11 or newer. The summary stays below 4096 UTF-8 bytes: per-project TRX Counters totals, passed, failed and
 skipped counts, managed Cobertura line and branch coverage, source commit and workflow
 run id as plain text (no host links), and the run's creation timestamp. Skipped counts
@@ -154,9 +235,9 @@ inputs produce identical bytes.
 Publication uses `CI_REPORT_TOKEN` (the `test-report-bot` account, a write collaborator
 scoped to `write:repository`, the only bot allowed to push to `main`) and commits as
 `test-report-bot` with `chore: regenerate TEST-REPORT.md from <run id>`. An identical file is not committed.
-A run whose source is no longer main's tip does not publish; a concurrent main update
-makes the ordinary non-force push fail safely. The first report is created by CI after
-this workflow reaches main.
+The report records the tested SHA, even if its commit lands on a newer fetched main tip.
+A run whose creation time predates the report on that tip skips both notification and publication.
+A concurrent main update makes the ordinary non-force push fail safely.
 
 Run the offline fixtures with `python3 scripts/generate_test_report.py` or through the
 `contracts` gate. To generate a local sample, supply `--windows-trx` (or `--windows-skipped`),
@@ -211,9 +292,16 @@ deleting `WINDOWS_CI`, rerun the full workflow for that tag. Running Windows CI 
 ## Verification sources
 
 `tools/ci-preflight.sh` / `ci/preflight.py` implement host selection, aggregation,
-stamp publication and skip reporting; `ci/test_preflight.py` tests those paths.
-`ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
-clean/status failures. Analyzer settings are in `Directory.Build.props` and
+stamp publication and skip reporting; `ci/test_preflight.py` tests those paths, `ci/test_aislop_gate.py` tests
+`ci/aislop-gate.sh`, and `ci/test_windows_native_gate.py` tests the Windows native gate; all three share the scratch-directory
+fixture in `ci/preflight_scratch.py`.
+Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts install them through
+`ci/fake_executables.py` (`ci/test_fake_executables.py` tests it): LF scripts, bash must resolve every
+fake name into the fake directory first or the test fails, and git discovery stops at the scratch
+directory so a real git can never adopt the enclosing checkout and reach its remote.
+`ci/test_ci_complete_job.py` owns the final-job `needs` inventory. `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
+clean/status failures. `ci/init.py` / `ci/test_init.py` own the post-clean restore and build recipe behind `init.ps1`, `init.sh` and `init.bat`. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
+verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and
 `.editorconfig`; `.aislop/config.yml`, `.aislop/fork-commit` and
 `ci/aislop-gate.sh` define the scanner gate. Release secrets, mirror order,
 tag validation, PR smoke cleanup and artifact names are in `.gitea/workflows/release.yml`

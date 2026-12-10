@@ -2,13 +2,14 @@ using System.Collections.Concurrent;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
 /// <summary>
-/// Covers docs/refresh-concurrency-review.md hazard 7 (running Refresh inline on the
-/// Parallel.ForEach worker without blocking Task.Run + Wait to eliminate thread-pool starvation)
-/// and phase 2 cooperative cancellation between refresh phases.
+/// Covers inline refresh on the Parallel.ForEach worker (no blocking Task.Run + Wait, so no thread-pool
+/// starvation) and cooperative cancellation between refresh phases (docs/architecture.md
+/// "Refresh concurrency").
 /// </summary>
 [NonParallelizable]
 public class RefreshPhaseObservationAndCancellationTests
@@ -16,7 +17,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_MoreRepositoriesThanPoolThreads_AllReachPhase1WithoutTimeout()
     {
-        GitWizardLog.SilentMode = true;
         var repositoryCount = Math.Max(8, Environment.ProcessorCount * 2);
         var fixtures = new List<TempRepoFixture>();
 
@@ -34,27 +34,17 @@ public class RefreshPhaseObservationAndCancellationTests
             var report = new GitWizardReport(configuration);
             var reachedPhase1 = new ConcurrentBag<string>();
 
-            // Pre-seed repositories with the phase observer hook to simulate a slow phase 0
-            // and verify that every repository reaches phase 1 without thread-pool starvation.
+            // Pre-seed repositories with the phase observer hook and verify that every repository
+            // reaches phase 1 without thread-pool starvation.
             foreach (var path in paths)
             {
                 var repository = new GitWizardRepository(path);
                 var capturedPath = path;
                 repository.PhaseObserverForTesting = phaseIndex =>
                 {
-                    switch (phaseIndex)
+                    if (phaseIndex == 1)
                     {
-                        case 0:
-                            {
-                                // Deliberate scheduling nudge so workers spend time in phase 0 rather than
-                                // completing instantly, widening any thread-pool scheduling contention.
-                                using var delayEvt = new ManualResetEventSlim(false);
-                                delayEvt.Wait(5);
-                                break;
-                            }
-                        case 1:
-                            reachedPhase1.Add(capturedPath);
-                            break;
+                        reachedPhase1.Add(capturedPath);
                     }
                 };
                 report.Repositories[path] = repository;
@@ -82,7 +72,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_Cancelled_StopsAtPhaseBoundary()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
@@ -103,7 +92,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_CancellationAfterMalformedPhase_DoesNotRecordCandidate()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
         var handler = new RecordingUpdateHandler
@@ -158,7 +146,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_PreCancelledToken_DoesNotRunPhases()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repository = new GitWizardRepository(fixture.Path);
 
@@ -181,39 +168,31 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_TimedOutViaRefreshTimeout_MarksRefreshFailed()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var previousTimeout = GitWizardReport.RefreshTimeout;
-
-        try
+        // The refresh timeout runs on the repository's clock: the first phase moves it past the
+        // timeout, so the refresh observes the expired token at its next phase boundary.
+        var clock = new FakeTimeProvider();
+        var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
+        var report = new GitWizardReport(configuration);
+        var repository = new GitWizardRepository(fixture.Path)
         {
-            // Configure a small timeout so the token cancels during refresh
-            GitWizardReport.RefreshTimeout = TimeSpan.FromMilliseconds(1);
-
-            var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
-            var report = new GitWizardReport(configuration);
-            var repository = new GitWizardRepository(fixture.Path)
+            RefreshClock = clock,
+            PhaseObserverForTesting = phaseIndex =>
             {
-                PhaseObserverForTesting = _ =>
+                if (phaseIndex == 0)
                 {
-                    // Give the 1ms timer time to expire
-                    using var delayEvt = new ManualResetEventSlim(false);
-                    delayEvt.Wait(10);
+                    clock.Advance(GitWizardReport.RefreshTimeout);
                 }
-            };
-
-            report.Repositories[fixture.Path] = repository;
-            report.Refresh(new SortedSet<string> { fixture.Path });
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(repository.RefreshError, Is.EqualTo("Timed out"));
-                Assert.That(repository.IsRefreshing, Is.False);
             }
-        }
-        finally
+        };
+
+        report.Repositories[fixture.Path] = repository;
+        report.Refresh(new SortedSet<string> { fixture.Path });
+
+        using (Assert.EnterMultipleScope())
         {
-            GitWizardReport.RefreshTimeout = previousTimeout;
+            Assert.That(repository.RefreshError, Is.EqualTo("Timed out"));
+            Assert.That(repository.IsRefreshing, Is.False);
         }
     }
 
@@ -226,10 +205,10 @@ public class RefreshPhaseObservationAndCancellationTests
     /// Verifies both the parent and the newly created submodule repository observe the
     /// cancellation and stop.
     /// </summary>
+    [Category("Slow")]
     [Test]
     public void Refresh_CancelledInsideSubmoduleLoop_StopsParentAndChild()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule("sub");
         var repository = new GitWizardRepository(fixture.Path);
@@ -276,7 +255,6 @@ public class RefreshPhaseObservationAndCancellationTests
     [Test]
     public void Refresh_CancelledInsideWorktreeLoop_StopsParentAndChild()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddWorktree("test-wt");
         var repository = new GitWizardRepository(fixture.Path);

@@ -8,12 +8,8 @@ namespace GitWizardTests;
 /// Sidebar filters are additive: every active filter narrows the list (intersection), and
 /// clearing every filter shows everything.
 /// </summary>
-[NonParallelizable]
 public class AdditiveFilterTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static RepositoryNodeViewModel Node(string path, int stashCount, int localOnlyBranchCount)
         => new(new GitWizardRepository(path) { StashCount = stashCount, LocalOnlyBranchCount = localOnlyBranchCount });
 

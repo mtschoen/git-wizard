@@ -8,29 +8,14 @@ namespace GitWizardTests;
 /// <summary>
 /// Tests for the asynchronous report persistence paths: <c>SaveAtomicAsync</c>,
 /// <c>ReadJsonObjectFromFileAsync</c>, <c>MergeIntoFileAsync</c> and the shared
-/// <c>WriteAtomicAsync</c> atomic write. They mirror the synchronous contract
-/// (atomic temp-file-then-move write, merge keeps untouched entries) and add
-/// cancellation behaviour.
+/// <c>WriteAtomicAsync</c> atomic write: an atomic temp-file-then-move write, a merge
+/// that keeps untouched entries, and cancellation behaviour.
 /// </summary>
 [TestFixture, NonParallelizable]
 public class GitWizardReportAsyncPersistenceTests
 {
     const string OldContent = "{\"old\": true}";
     const string NewContent = "{\"new\": true}";
-    bool _previousSilent;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _previousSilent = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
-    }
-
-    [TearDown]
-    public void TearDown()
-    {
-        GitWizardLog.SilentMode = _previousSilent;
-    }
 
     [Test]
     public async Task SaveAtomicAsync_RoundTripsReport_AndLeavesNoTempFiles()
@@ -73,13 +58,14 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
-    public async Task SaveAtomicAsync_WhenTargetIsDirectory_SwallowsExceptionAndLeavesNoTempFiles()
+    public async Task SaveAtomicAsync_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
     {
         using var directory = new TempDirectory();
         var target = Path.Combine(directory.Path, "directory-target");
         Directory.CreateDirectory(target);
 
-        await new GitWizardReport().SaveAtomicAsync(target);
+        Assert.That(async () => await new GitWizardReport().SaveAtomicAsync(target),
+            Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
 
         using (Assert.EnterMultipleScope())
         {
@@ -88,23 +74,45 @@ public class GitWizardReportAsyncPersistenceTests
         }
     }
 
-    [Test]
-    public async Task SaveAtomicAsync_WhenAlreadyCancelled_ThrowsAndKeepsExistingFile()
+    [TestCase(false, TestName = "SaveAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
+    [TestCase(true, TestName = "SaveAtomicAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
+    public async Task AsyncSave_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile(bool atomic)
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
         await File.WriteAllTextAsync(path, OldContent);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
+        var repository = new GitWizardRepository(Path.Combine(directory.Path, "cyclic"));
+        typeof(GitWizardRepository).GetProperty(nameof(GitWizardRepository.Submodules))!
+            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?> { ["self"] = repository },
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, null, null);
+        var report = new GitWizardReport
+        {
+            SchemaVersion = "0.0",
+            Repositories = { [repository.WorkingDirectory!] = repository }
+        };
 
-        Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await new GitWizardReport().SaveAtomicAsync(path, cancellation.Token));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            if (atomic)
+            {
+                await report.SaveAtomicAsync(path, cancellation.Token);
+            }
+            else
+            {
+                await report.SaveAsync(path, cancellation.Token);
+            }
+        });
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(report.SchemaVersion, Is.EqualTo("0.0"));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
+
+        await report.DisposeAsync();
     }
 
     [Test]
@@ -135,7 +143,7 @@ public class GitWizardReportAsyncPersistenceTests
         {
             Assert.That(tempPath, Is.Not.Null);
             Assert.That(File.Exists(tempPath), Is.False);
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
     }
@@ -165,7 +173,7 @@ public class GitWizardReportAsyncPersistenceTests
         {
             Assert.That(tempPath, Is.Not.Null);
             Assert.That(File.Exists(tempPath), Is.False);
-            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(await File.ReadAllTextAsync(path, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
     }
@@ -262,6 +270,6 @@ public class GitWizardReportAsyncPersistenceTests
         Assert.ThrowsAsync<OperationCanceledException>(async () => await GitWizardReport.MergeIntoFileAsync(
             savePath, GitWizardConfiguration.CreateDefaultConfiguration(), [], cancellationToken: cancellation.Token));
 
-        Assert.That(await File.ReadAllTextAsync(savePath), Is.EqualTo(OldContent));
+        Assert.That(await File.ReadAllTextAsync(savePath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(OldContent));
     }
 }

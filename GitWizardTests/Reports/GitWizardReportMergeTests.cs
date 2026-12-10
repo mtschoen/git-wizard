@@ -15,29 +15,27 @@ namespace GitWizardTests;
 public class GitWizardReportMergeTests
 {
     [Test]
-    public void Merge_InsertsNewEntry_WhenFileDoesNotExist()
+    public async Task Merge_InsertsNewEntry_WhenFileDoesNotExist()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         Assert.That(File.Exists(savePath), Is.True);
         var mergedContainsRepository = merged.Repositories.ContainsKey(repo.Path);
         Assert.That(mergedContainsRepository, Is.True);
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         Assert.That(onDisk!.Repositories.ContainsKey(repo.Path), Is.True);
     }
 
     [Test]
-    public void Merge_PreservesExistingEntries()
+    public async Task Merge_PreservesExistingEntries()
     {
-        GitWizardLog.SilentMode = true;
         using var newRepo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -51,9 +49,9 @@ public class GitWizardReportMergeTests
         {
             RefreshError = "sentinel-marker"
         };
-        existing.Save(savePath);
+        await existing.SaveAsync(savePath);
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { newRepo.Path });
 
         Assert.That(merged.Repositories.ContainsKey(existingPath), Is.True,
@@ -65,7 +63,7 @@ public class GitWizardReportMergeTests
                 "merge must insert the new entry");
         }
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(onDisk!.Repositories.ContainsKey(existingPath), Is.True);
@@ -74,9 +72,8 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_UpdatesExistingTargetEntry()
+    public async Task Merge_UpdatesExistingTargetEntry()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -89,9 +86,9 @@ public class GitWizardReportMergeTests
         {
             RefreshError = "stale-placeholder-error"
         };
-        existing.Save(savePath);
+        await existing.SaveAsync(savePath);
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         Assert.That(merged.Repositories.ContainsKey(repo.Path), Is.True);
@@ -107,18 +104,17 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_FailingTarget_PersistsProbeMemory()
+    public async Task Merge_FailingTarget_PersistsProbeMemory()
     {
-        GitWizardLog.SilentMode = true;
         using var candidate = new TempDirectory("gw-merge-junk-");
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration, [candidate.Path]);
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration, [candidate.Path]);
 
         var key = GitWizardApi.NormalizePath(candidate.Path);
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(merged.NonRepositoryProbes.ContainsKey(key), Is.True);
@@ -127,9 +123,8 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_ProbesAtCapacity_EvictsLeastRecentlyUsedAndKeepsUnrelatedRepositories()
+    public async Task Merge_ProbesAtCapacity_EvictsLeastRecentlyUsedAndKeepsUnrelatedRepositories()
     {
-        GitWizardLog.SilentMode = true;
         using var candidate = new TempDirectory("gw-merge-capacity-");
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -145,11 +140,11 @@ public class GitWizardReportMergeTests
             };
         }
 
-        existing.Save(savePath);
+        await existing.SaveAsync(savePath);
 
-        GitWizardReport.MergeIntoFile(savePath, configuration, [candidate.Path]);
+        await GitWizardReport.MergeIntoFileAsync(savePath, configuration, [candidate.Path]);
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath))!;
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath))!;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(onDisk.NonRepositoryProbes, Has.Count.EqualTo(NonRepositoryProbeCache.DefaultCapacity));
@@ -161,9 +156,8 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_ValidTarget_RemovesOnlyItsStaleProbeMemory()
+    public async Task Merge_ValidTarget_RemovesOnlyItsStaleProbeMemory()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -177,11 +171,11 @@ public class GitWizardReportMergeTests
             LastUsedUtc = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero),
         };
         existing.NonRepositoryProbes[unrelatedKey] = new NonRepositoryProbeEntry();
-        existing.Save(savePath);
+        await existing.SaveAsync(savePath);
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration, [fixture.Path]);
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration, [fixture.Path]);
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(merged.NonRepositoryProbes.ContainsKey(targetKey), Is.False);
@@ -191,9 +185,8 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_StampsCurrentSchemaVersion()
+    public async Task Merge_StampsCurrentSchemaVersion()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -203,22 +196,21 @@ public class GitWizardReportMergeTests
         var existing = new GitWizardReport { SchemaVersion = "1.0" };
         // Save() restamps to current, so write raw JSON with the stale version to
         // exercise the merge's own stamping.
-        File.WriteAllText(savePath, JsonSerializer.Serialize(existing));
+        await File.WriteAllTextAsync(savePath, JsonSerializer.Serialize(existing));
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         Assert.That(merged.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         Assert.That(onDisk!.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void Merge_CorruptExistingFile_StartsFresh_AndStillWritesTarget(bool hasTargetRepo)
+    public async Task Merge_CorruptExistingFile_StartsFresh_AndStillWritesTarget(bool hasTargetRepo)
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -226,15 +218,15 @@ public class GitWizardReportMergeTests
 
         // Existing file is not valid report JSON: merge should fall back to an empty
         // report rather than abort, and still write the refreshed target.
-        File.WriteAllText(savePath, "{ this is not valid json ]");
+        await File.WriteAllTextAsync(savePath, "{ this is not valid json ]");
 
         var targetPaths = hasTargetRepo ? new List<string> { repo.Path } : new List<string>();
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration, targetPaths);
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration, targetPaths);
 
         if (hasTargetRepo)
         {
             Assert.That(merged.Repositories.ContainsKey(repo.Path), Is.True);
-            var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+            var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
             Assert.That(onDisk!.Repositories.ContainsKey(repo.Path), Is.True);
         }
         else
@@ -248,32 +240,30 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_ExistingFileWithNoRepositories_AddsRepositoriesNode()
+    public async Task Merge_ExistingFileWithNoRepositories_AddsRepositoriesNode()
     {
-        GitWizardLog.SilentMode = true;
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var existing = new JsonObject { ["SchemaVersion"] = "1.0" };
-        File.WriteAllText(savePath, existing.ToJsonString());
+        await File.WriteAllTextAsync(savePath, existing.ToJsonString());
 
-        GitWizardReport.MergeIntoFile(savePath, configuration, new List<string>());
-        var onDisk = JsonNode.Parse(File.ReadAllText(savePath))!.AsObject();
+        await GitWizardReport.MergeIntoFileAsync(savePath, configuration, new List<string>());
+        var onDisk = JsonNode.Parse(await File.ReadAllTextAsync(savePath))!.AsObject();
         Assert.That(onDisk.ContainsKey("Repositories"), Is.True);
         var repositoriesNode = onDisk["Repositories"];
         Assert.That(repositoriesNode, Is.InstanceOf<JsonObject>());
     }
 
     [Test]
-    public void Merge_CreatesParentDirectory_WhenMissing()
+    public async Task Merge_CreatesParentDirectory_WhenMissing()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var subDir = new TempDirectory("gw-merge-dir-");
         var savePath = Path.Combine(subDir.Path, "nested", "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         using (Assert.EnterMultipleScope())
@@ -286,9 +276,8 @@ public class GitWizardReportMergeTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void Merge_EmptyPaths_DoesNotThrow_AndStampsSchema(bool existingFile)
+    public async Task Merge_EmptyPaths_DoesNotThrow_AndStampsSchema(bool existingFile)
     {
-        GitWizardLog.SilentMode = true;
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
@@ -298,10 +287,10 @@ public class GitWizardReportMergeTests
         {
             var existing = new GitWizardReport();
             existing.Repositories[existingPath] = new GitWizardRepository(existingPath);
-            existing.Save(savePath);
+            await existing.SaveAsync(savePath);
         }
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string>());
 
         if (existingFile)
@@ -311,19 +300,18 @@ public class GitWizardReportMergeTests
 
         Assert.That(merged.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
 
-        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(savePath));
+        var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         Assert.That(onDisk!.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
     }
 
     [Test]
-    public void Merge_PreservesPrivateSetFields_OnUntouchedEntries()
+    public async Task Merge_PreservesPrivateSetFields_OnUntouchedEntries()
     {
         // Regression for the #42 fidelity flaw: the original merge deserialized the whole report
         // into GitWizardReport and re-serialized it, which dropped `private set` fields (e.g.
         // CurrentBranch) on UNTOUCHED entries - System.Text.Json won't populate private setters on
         // read, so they round-tripped to null and were omitted on write. The DOM-level merge keeps
         // untouched entries as their original JsonNode, so such fields must survive verbatim.
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -350,13 +338,13 @@ public class GitWizardReportMergeTests
                 },
             },
         };
-        File.WriteAllText(savePath, seed.ToJsonString());
+        await File.WriteAllTextAsync(savePath, seed.ToJsonString());
 
-        GitWizardReport.MergeIntoFile(savePath, configuration,
+        await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         // Assert against the ON-DISK json (the #42 contract surface), not the returned object.
-        var root = JsonNode.Parse(File.ReadAllText(savePath))!.AsObject();
+        var root = JsonNode.Parse(await File.ReadAllTextAsync(savePath))!.AsObject();
         var repositories = root["Repositories"]!.AsObject();
         Assert.That(repositories.ContainsKey(preservedPath), Is.True,
                 "the untouched entry must remain after the merge");
@@ -374,9 +362,8 @@ public class GitWizardReportMergeTests
     }
 
     [Test]
-    public void Merge_LargeExistingFile_ReadsCompletelyAndMerges()
+    public async Task Merge_LargeExistingFile_ReadsCompletelyAndMerges()
     {
-        GitWizardLog.SilentMode = true;
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         using var dir = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(dir.Path, "report.json");
@@ -404,9 +391,9 @@ public class GitWizardReportMergeTests
             ["SchemaVersion"] = GitWizardReport.CurrentSchemaVersion,
             ["Repositories"] = repositoriesNode
         };
-        File.WriteAllText(savePath, seed.ToJsonString());
+        await File.WriteAllTextAsync(savePath, seed.ToJsonString());
 
-        var merged = GitWizardReport.MergeIntoFile(savePath, configuration,
+        var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration,
             new List<string> { repo.Path });
 
         using (Assert.EnterMultipleScope())
@@ -415,7 +402,7 @@ public class GitWizardReportMergeTests
             Assert.That(merged.Repositories, Has.Count.EqualTo(501));
         }
 
-        var onDisk = JsonNode.Parse(File.ReadAllText(savePath))!.AsObject();
+        var onDisk = JsonNode.Parse(await File.ReadAllTextAsync(savePath))!.AsObject();
         var onDiskRepos = onDisk["Repositories"]!.AsObject();
         Assert.That(onDiskRepos, Has.Count.EqualTo(501));
         using (Assert.EnterMultipleScope())

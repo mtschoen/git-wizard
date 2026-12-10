@@ -14,15 +14,12 @@ public class RefreshCommitWalkTests
 
     readonly ConcurrentQueue<string> _errorMessages = new();
     Action<string?, GitWizardLog.LogType>? _originalTypedSink;
-    bool _originalSilentMode;
 
     [SetUp]
     public void SetUp()
     {
         _errorMessages.Clear();
         _originalTypedSink = GitWizardLog.TypedLogMethod;
-        _originalSilentMode = GitWizardLog.SilentMode;
-        GitWizardLog.SilentMode = true;
         GitWizardLog.TypedLogMethod = (message, type) =>
         {
             if (message != null && type == GitWizardLog.LogType.Error)
@@ -36,7 +33,6 @@ public class RefreshCommitWalkTests
     public void TearDown()
     {
         GitWizardLog.TypedLogMethod = _originalTypedSink;
-        GitWizardLog.SilentMode = _originalSilentMode;
     }
 
     [Test]
@@ -116,6 +112,7 @@ public class RefreshCommitWalkTests
         Assert.That(repository.AuthorEmails, Has.Count.EqualTo(1));
     }
 
+    [Category("Slow")]
     [Test]
     public void FusedWalk_LongHistoryKeepsNewestTwoHundredAuthorsAndTenCommits()
     {

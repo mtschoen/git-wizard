@@ -6,10 +6,16 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree
+
+try:
+    from . import bash_resolution
+except ImportError:
+    import bash_resolution
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = ("GitWizard", "git-wizard", "GitWizardUI", "GitWizardUI.Screenshot", "GitWizardTests")
@@ -79,6 +85,50 @@ def linux_job_text():
 
 
 class OfflineLinuxJobTests(unittest.TestCase):
+    def test_test_project_rejects_wall_clock_calls(self):
+        project = ROOT / "GitWizardTests"
+        if sys.platform != "linux":
+            self.skipTest("the Linux CI job runs this compile contract")
+        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request" and not (
+            project / "bin/Release/net10.0/GitWizardTests.dll"
+        ).is_file():
+            self.skipTest("requires the Linux Release build; verified-tree CI reuses its results")
+
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            (scratch / "WallClockProbe.cs").write_text(
+                """namespace GitWizardTests;
+
+internal static class WallClockProbe
+{
+    internal static DateTime ReadClock() => DateTime.UtcNow;
+    internal static TimeProvider ReadProvider() => TimeProvider.System;
+    internal static Task Delay() => Task.Delay(TimeSpan.FromSeconds(1));
+    internal static NUnit.Framework.Constraints.DelayedConstraint DelayAssertion() => Is.True.After(5);
+}
+""",
+                encoding="utf-8",
+            )
+            targets = scratch / "WallClockProbe.targets"
+            targets.write_text(
+                '<Project><ItemGroup Condition="\'$(MSBuildProjectName)\' == \'GitWizardTests\'">'
+                '<Compile Include="$(MSBuildThisFileDirectory)WallClockProbe.cs" />'
+                '</ItemGroup></Project>',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [
+                    "dotnet", "build", str(project / "GitWizardTests.csproj"), "-c", "Release",
+                    "--no-restore", "-t:Compile", "-p:BuildProjectReferences=false",
+                    f"-p:CustomAfterMicrosoftCommonTargets={targets}",
+                ],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+        output = result.stdout + result.stderr
+        self.assertNotEqual(0, result.returncode, output)
+        errors = re.findall(r"WallClockProbe\.cs\((\d+),\d+\): error RS0030:", output)
+        self.assertEqual({"5", "6", "7", "8"}, set(errors), output)
+
     def test_linux_job_downloads_no_toolchain(self):
         job = linux_job_text()
         self.assertNotIn("setup-dotnet", job)
@@ -88,7 +138,8 @@ class OfflineLinuxJobTests(unittest.TestCase):
         job = linux_job_text()
         self.assertIn(
             "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
-            " && steps.changed-files.outputs.pin_only != 'true'\n"
+            " && steps.changed-files.outputs.skip_gates != 'true'"
+            " && steps.verified.outputs.run_id == ''\n"
             "        continue-on-error: true",
             job,
         )
@@ -120,9 +171,77 @@ class OfflineLinuxJobTests(unittest.TestCase):
         gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
         self.assertIn("-p:RestoreLockedMode=true", gates)
 
-    def test_lock_files_exist_for_every_linux_project(self):
+    def test_linux_restore_and_build_gates_invoke_dotnet_once_on_solution(self):
+        cases = (
+            ("restore", ["restore", "git-wizard.slnx", "-p:RestoreLockedMode=true"]),
+            ("build", ["build", "git-wizard.slnx", "-c", "Release", "--no-restore"]),
+        )
+        for gate, expected_args in cases:
+            with self.subTest(gate=gate), tempfile.TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                stub_bin = scratch / "bin"
+                stub_bin.mkdir()
+                log_file = scratch / "dotnet-calls.log"
+                uname_stub = stub_bin / "uname"
+                uname_stub.write_text("#!/usr/bin/env sh\necho Linux\n", encoding="utf-8", newline="\n")
+                uname_stub.chmod(0o755)
+                dotnet_stub = stub_bin / "dotnet"
+                dotnet_stub.write_text(
+                    "#!/usr/bin/env sh\n"
+                    "{\n"
+                    '  printf "CALL"\n'
+                    '  for arg in "$@"; do\n'
+                    '    printf "\\t%s" "$arg"\n'
+                    "  done\n"
+                    '  printf "\\n"\n'
+                    '} >> "$DOTNET_CALL_LOG"\n',
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                dotnet_stub.chmod(0o755)
+                env = os.environ.copy()
+                env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
+                env["DOTNET_CALL_LOG"] = str(log_file)
+                result = subprocess.run(
+                    [bash_resolution.resolve_bash(), "ci/gates.sh", gate],
+                    cwd=ROOT,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                calls = [
+                    line.split("\t")[1:]
+                    for line in log_file.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("CALL")
+                ]
+                self.assertEqual([expected_args], calls)
+
+    def test_linux_native_build_directory_is_ignored_by_the_submodule_and_read_back(self):
+        # The submodule must stay clean after the native gate, and every consumer reads the library from the
+        # directory the gate builds into.
+        directory = "external/MFTLib/build/linux"
+        for path in ("ci/gates.sh", "Directory.Build.targets"):
+            with self.subTest(path=path):
+                self.assertIn(directory, (ROOT / path).read_text(encoding="utf-8"))
         gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
-        projects = re.search(r"^projects=\((.*)\)$", gates, re.MULTILINE).group(1).split()
+        self.assertIn(f"-B {directory} ", gates)
+        submodule = ROOT / "external/MFTLib"
+        if not (submodule / ".gitignore").is_file():
+            self.skipTest("external/MFTLib is not checked out")
+        ignored = subprocess.run(
+            ["git", "-C", str(submodule), "check-ignore", "-q", "build/linux/libMFTLibNative.so"],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(0, ignored.returncode, "MFTLib's .gitignore must ignore build/linux")
+
+    def test_lock_files_exist_for_every_solution_project(self):
+        # Linux restores git-wizard.slnx in locked mode, so every project in it needs a lock file.
+        solution = ElementTree.parse(ROOT / "git-wizard.slnx")
+        projects = [element.attrib["Path"] for element in solution.iter("Project")]
+        self.assertEqual(len(PROJECTS), len(projects))
         for project in projects:
             self.assertTrue((ROOT / Path(project).parent / "packages.lock.json").is_file(), project)
 

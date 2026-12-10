@@ -2,7 +2,10 @@ using GitWizard.Watch;
 
 namespace GitWizardTests;
 
-sealed class ThrowingWatchVolumeChangeSource(VolumeChangeBatch firstBatch, string faultMessage) : IVolumeChangeSource
+// Yields one batch, then faults once faultAfter completes, so a test orders the fault after the
+// batch's events were handled.
+sealed class ThrowingWatchVolumeChangeSource(VolumeChangeBatch firstBatch, string faultMessage, Task faultAfter)
+    : IVolumeChangeSource
 {
     public event Action<string>? SourceDied;
 
@@ -13,7 +16,7 @@ sealed class ThrowingWatchVolumeChangeSource(VolumeChangeBatch firstBatch, strin
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         yield return firstBatch;
-        await Task.Delay(50, ct);
+        await faultAfter.WaitAsync(ct);
         throw new InvalidOperationException(faultMessage);
     }
 

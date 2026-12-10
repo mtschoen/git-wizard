@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.UI;
 
@@ -12,15 +12,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveReadinessTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
-
-    sealed class FixedClock : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
-    }
-
     [Test]
     public async Task ReadinessDetailsReachTooltipAndCachePanelThroughDispatcher()
     {
@@ -49,10 +40,10 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
             dispatcher.TakeNext()();
             Assert.That(viewModel.LiveWatch.LiveScanProgressText, Is.EqualTo("Requesting elevation..."));
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             dispatcher.Drain();
             Assert.That(viewModel.LiveWatch.IsLive, Is.True, "Started still drives IsLive.");
             tooltipNotifications.Value = 0;
@@ -159,8 +150,8 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
+            await source.Started;
             dispatcher.Drain();
 
             source.SetVolume(VolumeWatchStatus.CaughtUp("/srv/Repos", VolumeBlockOrigin.Cold));
@@ -202,7 +193,7 @@ public class MainViewModelLiveReadinessTests
     {
         var sourceReady = new TaskCompletionSource<ReadinessVolumeChangeSource>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dispatcher = new QueuedUiDispatcher();
-        var clock = new FixedClock();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
         var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
         var cacheModel = viewModel.IndexCache;
         viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
@@ -217,8 +208,8 @@ public class MainViewModelLiveReadinessTests
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
-            var source = await sourceReady.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            var source = await sourceReady.Task;
+            await source.Started;
             dispatcher.Drain();
 
             var session = Guid.NewGuid();

@@ -22,19 +22,14 @@ def run_tool(*arguments):
 
 class ParseJbReportTests(unittest.TestCase):
     def test_prints_each_finding_as_uri_and_line(self):
-        result = run_tool(str(FIXTURE), "--max", "2")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = run_tool(str(FIXTURE))
         lines = [line.strip() for line in result.stdout.splitlines()]
         self.assertIn("GitWizard/Alpha.cs:12", lines)
         self.assertIn("GitWizardUI/Beta.cs:34", lines)
         self.assertIn("jb inspectcode: 2 finding(s)", lines)
 
-    def test_default_maximum_of_zero_fails_on_findings(self):
+    def test_any_finding_fails_the_gate(self):
         result = run_tool(str(FIXTURE))
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-
-    def test_maximum_below_count_fails(self):
-        result = run_tool(str(FIXTURE), "--max", "1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
     def test_missing_report_exits_two(self):

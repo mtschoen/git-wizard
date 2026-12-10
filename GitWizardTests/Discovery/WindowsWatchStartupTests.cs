@@ -35,11 +35,11 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
 
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(startupTask.IsCompleted, Is.False, "Startup must withhold completion until catch-up drains.");
@@ -49,8 +49,8 @@ public class WindowsWatchStartupTests
         // Publish journal changes and caught up marker
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(50, 6, "ordinary.txt", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
         await using var startup = await startupTask;
 
@@ -96,12 +96,11 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         try
         {
-            await using (var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token)
-                .WaitAsync(TestTimeouts.HangGuard))
+            await using (var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token))
             {
                 Assert.That(startup.Inventory.Errors, Is.Empty);
             }
@@ -139,7 +138,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, true, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -173,7 +172,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -192,16 +191,17 @@ public class WindowsWatchStartupTests
         var retainedBase = Path.Combine(files.DirectoryPath, "retained");
         IReadOnlyList<string>? armedDrives = null;
         var treePath = files.TreePath;
+        var cache = files.Cache;
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {
             IsWindows = true,
             IsLinux = false,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled."),
-            OpenIndexAsync = (drives, _, _, _) =>
+            OpenIndexAsync = async (drives, _, _, _) =>
             {
                 armedDrives = drives;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return new MftIndexSession([await OpenDefaultIndexAsync(cache, treePath)], new CountingOwner(), drives, new Dictionary<string, string>());
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
@@ -211,7 +211,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, [Path.Combine(retainedBase, "repo")]);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -226,7 +226,7 @@ public class WindowsWatchStartupTests
         var nonNtfsDir = Directory.CreateDirectory(Path.Combine(files.DirectoryPath, "shared")).FullName;
         var mftIndex = await files.OpenMftIndexAsync(new ScriptedWatchSource { CatchUpOnStart = true }, 'X',
             RootKey.FromDirectory(files.TreePath));
-        var walkedIndex = await OpenDefaultIndexAsync(nonNtfsDir);
+        var walkedIndex = await OpenDefaultIndexAsync(files.Cache, nonNtfsDir);
         var session = new MftIndexSession([mftIndex, walkedIndex], null, [files.TreePath, nonNtfsDir], new Dictionary<string, string>());
         IReadOnlyList<string>? openedDrives = null;
 
@@ -248,7 +248,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath, nonNtfsDir } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, cts.Token);
 
@@ -287,7 +287,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath, yDir } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
         await Task.WhenAll(scripted.WaitForStartAsync('X', 1, cts.Token),
@@ -295,7 +295,7 @@ public class WindowsWatchStartupTests
 
         // Drive X catches up, Drive Y faults
         scripted.WatchFor('Y').LoseChannel(new IOException("Y journal corrupt"));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
         await using var startup = await startupTask;
 
@@ -323,16 +323,17 @@ public class WindowsWatchStartupTests
             : new MftIndexSession([await files.OpenIndexAsync()], connection, ["X"], new Dictionary<string, string>());
         var openerCalled = false;
         var treePath = files.TreePath;
+        var cache = files.Cache;
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
         {
             IsWindows = true,
             IsLinux = false,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled."),
-            OpenIndexAsync = (drives, _, _, _) =>
+            OpenIndexAsync = async (drives, _, _, _) =>
             {
                 openerCalled = true;
-                return Task.FromResult(new MftIndexSession([OpenDefaultIndexAsync(treePath).GetAwaiter().GetResult()], new CountingOwner(), drives, new Dictionary<string, string>()));
+                return new MftIndexSession([await OpenDefaultIndexAsync(cache, treePath)], new CountingOwner(), drives, new Dictionary<string, string>());
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
             WriteListAsync = (_, _) => Task.CompletedTask,
@@ -342,7 +343,7 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         await using var startup = await coordinator.PrepareWatchAsync(request, oldSession, cts.Token);
 
@@ -377,10 +378,10 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         // While buffering, simulate Create followed by Delete for temp-repo
         await scripted.WatchFor('X').PublishBatchAsync([
@@ -388,8 +389,8 @@ public class WindowsWatchStartupTests
             Entry(61, 60, ".git", SyntheticJournalReason.FileCreate, isDirectory: true),
             Entry(61, 60, ".git", SyntheticJournalReason.FileDelete, isDirectory: true),
             Entry(60, 5, "temp-repo", SyntheticJournalReason.FileDelete, isDirectory: true)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
         await using var startup = await startupTask;
 
@@ -420,16 +421,16 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         // A modification under the already-tracked repository arrives during catch-up.
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(50, 6, "notes.txt", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
         await using var startup = await startupTask;
 
@@ -473,10 +474,10 @@ public class WindowsWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, SkipHiddenDirectories = true };
         var request = new DiscoveryRequest(config, DiscoveryPurpose.Watch, false, false, []);
-        using var cts = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cts = new CancellationTokenSource();
 
         var startupTask = coordinator.PrepareWatchAsync(request, null, cts.Token);
-        await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
+        await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
 
         await scripted.WatchFor('X').PublishBatchAsync([
             Entry(50, 5, "newrepo", SyntheticJournalReason.FileCreate, isDirectory: true),
@@ -484,8 +485,8 @@ public class WindowsWatchStartupTests
             Entry(60, 5, ".hidden", SyntheticJournalReason.FileCreate, isDirectory: true),
             Entry(61, 60, "repo", SyntheticJournalReason.FileCreate, isDirectory: true),
             Entry(62, 61, ".git", SyntheticJournalReason.FileCreate, isDirectory: true)
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
 
         await using var startup = await startupTask;
 
@@ -499,13 +500,15 @@ public class WindowsWatchStartupTests
         }
     }
 
-    static Task<FileIndex> OpenDefaultIndexAsync(string treePath) =>
-        FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+    static Task<FileIndex> OpenDefaultIndexAsync(MemoryCacheDirectory? cache, string treePath) =>
+        FileIndex.OpenAsync(Cached(cache, SyntheticVolumeFacts.Apply(new FileIndexOptions
         {
             Root = RootKey.FromDirectory(treePath),
             CacheMode = CacheMode.Disabled
         } with
-        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: treePath), CancellationToken.None);
+        { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: treePath)), CancellationToken.None);
+
+    static FileIndexOptions Cached(MemoryCacheDirectory? cache, FileIndexOptions options) => cache?.Apply(options) ?? options;
 
     static SyntheticJournalRecord Entry(ulong recordNumber, ulong parentNumber, string name, SyntheticJournalReason reason, bool isDirectory = false) =>
         new()

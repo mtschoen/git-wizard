@@ -35,9 +35,19 @@ broker resources.
 ## Concurrency
 
 The report file has **no lockfile**. Writes are atomic at the file level - the CLI's
-`--merge` flag (and the underlying `GitWizardReport.SaveAtomic`) writes to a temp file in
+`--merge` flag (and the underlying `GitWizardReport.MergeIntoFileAsync`) writes to a temp file in
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
+
+`SaveAsync` and `SaveAtomicAsync` build the whole JSON tree before they open a
+file. Each top-level repository is serialized on its own under the same refresh gate its `Refresh`
+holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
+through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
+directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
+serialized against a parent report save. Both let serializer and I/O failures reach the caller
+instead of logging them. A serializer failure leaves the previous file untouched. A non-atomic write
+failure can leave it truncated or partial; an atomic write failure leaves it untouched. The atomic
+variant attempts to remove its temp file, logging any cleanup failure.
 
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
@@ -50,6 +60,13 @@ cache miss) is low-frequency and self-correcting on the next full scan, and a lo
 add cross-process coordination complexity for little benefit. Callers that need a guaranteed
 merge of disjoint updates must serialize their writes externally.
 
+A targeted merge (`MergeIntoFileAsync`, `--merge`) creates the report when the file
+is missing. When an existing file contains malformed JSON, the parse failure is logged and the merge
+restarts from an empty report; syntactically valid JSON whose root is not an object (for example,
+`[1,2]`) also restarts from an empty report without logging. Any other failure to read an existing
+report, such as a sharing violation or denied access, reaches the caller and leaves the file
+untouched; the merge never publishes over a report it could not read.
+
 ## Top-level fields
 
 | Field | Type | Description |
@@ -59,6 +76,7 @@ merge of disjoint updates must serialize their writes externally.
 | `SearchPaths` | `string[]` | Configured search paths |
 | `IgnoredPaths` | `string[]` | Configured ignored paths |
 | `IncludeTempDirectories` | `bool` | Whether this report's scan included temp directories. Absent when unset (the default: excluded). |
+| `SkipHiddenDirectories` | `bool` | Whether discovery is configured to skip directories starting with `.`. Absent when unset (the default: included). Explicit `--paths` bypass discovery. |
 | `Repositories` | `object` | Map of repo path to repository object |
 | `DeletedPaths` | `string[]` | Repo paths removed from the cache during the last refresh (no longer on disk). Usually empty/absent. |
 | `NonRepositoryPaths` | `string[]` | Existing candidates confirmed not to be Git repositories and pruned from `Repositories` during the last refresh. |
@@ -182,8 +200,16 @@ Counts describe the full generation before display filtering. Cached reports ret
 their generation metadata; older files can lack `run`. An ordinary CLI display of an
 older cached file supplies zero counts and an empty warning array without rewriting
 the file. Targeted merge preserves prior generation metadata. Automation inventory
-schemas do not gain this field. A failed discovery prints diagnostic-only JSON with
-`run` and no `Repositories`, exits 3, and leaves published files untouched.
+schemas do not gain this field.
+
+On exit 3, the ordinary report command emits no repository report and leaves published files untouched.
+In text mode, informational output can precede the `Run:` counts line, followed by one line per warning.
+With `--json`, stdout contains only an object with a `run` field; with `--silent`, there is no output.
+The read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only` do not refuse a
+partial discovery: they scan the repositories that were discovered, mark the output as partial (see
+[Partial discovery](#partial-discovery-of-the-inventory-verbs)) and exit 5. Machine-wide `prune --apply` still refuses
+a partial or unusable discovery with exit 3, and the read-only inventory verbs exit 3 only when discovery is `Unusable`
+(with diagnostics on stderr and empty stdout); `--scan-only` retains exit 1 on unusable discovery.
 
 ## Human report output
 
@@ -221,14 +247,40 @@ accepted for project-tracker compatibility.
 | Code | Meaning |
 |------|---------|
 | `0` | All repos clean, pushed, and not behind their remote |
-| `1` | At least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`). Human display of stale or merged-only reasons does not alter exit status |
+| `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable, and `--scan-only` when discovery is unusable |
 | `2` | Command-line parsing or usage errors |
-| `3` | A report-producing run's discovery cannot publish a full inventory (partial or unusable outcome). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `4` | The report could not be written (to `~/.GitWizard/report.json`, `--save-path`, or the `--merge` target). An error diagnostic is written to stderr and no report is emitted on stdout |
+| `5` | A machine-wide `--sweep`, `tags`, `branches`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
 
-Exit 3 is distinct from exit 1 on purpose: exit 1 still means "a valid, complete report was
+Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
 it clears the repository list and publishes an empty report.
+
+## Partial discovery of the inventory verbs
+
+`--sweep`, `tags`, `branches` and dry-run `prune` without `--paths` scan the repositories that discovery found even
+when a configured search path does not exist or subtrees were access-denied (including readable siblings under a walked
+root whose other subtrees were access-denied). Such a run exits `5` and its JSON gains a top-level `Discovery` object,
+omitted from a complete run. `--scan-only` prints the discovered paths and exits `5` the same way (`1` when discovery
+is unusable). Machine-wide `prune --apply` still refuses a partial discovery with exit `3` before mutating any
+repository; explicit `--paths` runs are unaffected. Stderr names each missing search path and each incompletely
+searched root.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Discovery.Complete` | `bool` | Always `false` when the object is present |
+| `Discovery.MissingSearchPaths` | `string[]` | Configured search paths that do not exist or could not be expanded; nothing under them was searched |
+| `Discovery.FailedRoots` | `object[]` | Roots searched incompletely |
+| `Root` | `string` | The drive or search root |
+| `Error` | `string` | The failure message |
+| `AccessDeniedSubtreeCount` | `int` | Subtrees under the root that were access-denied; the index sources report this count only, so the folder names are unavailable. Zero for other failures |
+
+Repositories under a root that failed as a whole (for example an index that could not be read), or inside an
+access-denied subtree, are absent from the output; the marker is how a script learns of it. Dry-run `prune` reads each
+discovered repository's own branches, stashes and worktree list, never the discovery inventory, so a partial discovery
+only narrows which repositories it lists.
 
 ## Repository sweep output (`--sweep`)
 
@@ -297,9 +349,9 @@ The automation-focused sweep is a separate contract from the cached report above
 | `Tags` | `TagInfo[]` | Matching tags in this repository |
 | `Name` | `string` | Tag name |
 | `CommitSha` | `string` | Target commit SHA |
-| `ExistsOnRemote` | `bool` | Whether the tag exists on any configured remote |
-| `Remotes` | `string[]` | Remote names that still hold this tag |
-| `Error` | `string` | Optional repository error if repository could not be inspected |
+| `ExistsOnRemote` | `bool` | `true` when at least one successfully queried remote holds this tag. When `Error` is absent, `false` confirms absence only at configured, nonempty fetch URLs. Push-only remotes are not queried. When `Error` is set, `false` means no confirmed hit rather than proof of absence |
+| `Remotes` | `string[]` | Successfully queried remote names that still hold this tag |
+| `Error` | `string` | Optional sanitized error if the repository could not be inspected or a remote tag lookup failed (records the first failure; omitted when null) |
 
 ## Prune output (`prune`)
 
@@ -331,9 +383,9 @@ The automation-focused sweep is a separate contract from the cached report above
 | `Name` | `string` | Branch name, or `stash@{n}` |
 | `MergedBy` | `string` | Tier from the branch inventory; null when unmerged |
 | `Action` | `string` | `would-delete`, `deleted` or `skipped` |
-| `SkipReason` | `string` | `not-merged`, `base-branch`, `checked-out`, `checked-out-in-worktree`, `worktree-list-failed`, `symbolic-ref`, `delete-failed`, `not-confirmed` (library callers that restrict a run to confirmed SHAs, such as the UI's Clean button; the CLI never emits it), `stash-mismatch` (`git stash drop` removed another entry or did not name the dropped SHA; what it removed was stored back, or a repository error says where it is), `stash-missing` (the stash left the list before its drop) or `stash-drops-stopped` (an earlier stash in the repository could not be archived, listed or restored, so no further stash there was dropped) |
+| `SkipReason` | `string` | `not-merged`, `base-branch`, `checked-out`, `checked-out-in-worktree`, `worktree-list-failed`, `symbolic-ref`, `delete-failed`, `not-confirmed` (library callers that restrict a run to confirmed SHAs, such as the UI's Clean button; the CLI never emits it), `stash-mismatch` (`git stash drop` removed another entry or did not name the dropped SHA; what it removed was stored back, or a repository error says where it is), `stash-missing` (the stash left the list before its drop), `stash-drops-stopped` (the repository has an unreadable stash, or a stash could not be archived, listed or restored), or `unreadable` (this stash commit or its index or recorded untracked parent commit is missing from the object database) |
 | `Message` | `string` | Stash message (stashes only) |
-| `Errors` | `object[]` | Repositories that could not be inspected, and repositories where a stash could not be archived, listed or stored back (`Repository`, `Error`; a failed restore names the archive ref that keeps the stash) |
+| `Errors` | `object[]` | Repositories that could not be inspected, and repositories with an unreadable stash or where a stash could not be archived, listed or stored back (`Repository`, `Error`; a failed restore names the archive ref that keeps the stash) |
 
 Immediately before deleting a branch, `prune --apply` re-reads the main checkout's `HEAD` and `git worktree list --porcelain` and skips the branch (`checked-out`) if any checkout or worktree now has it checked out, then deletes with `git update-ref --no-deref -d refs/heads/<name> <sha>` (matching the inspected tip SHA without dereferencing symbolic refs) followed by best-effort cleanup of `branch.<name>.*` config. Symbolic refs under `refs/heads/*` are skipped during inventory (`symbolic-ref`). Each branch deletion prints a restore command (`git -C '<repo>' branch '<name>' <sha>`) to stderr.
 
@@ -352,6 +404,8 @@ Crash protection covers the stashes listed at the re-read before each drop: each
 Each confirmed drop prints `Dropped stash@{n} (<sha>); restore with: git -C '<repo>' stash store -m '<message>' <sha> (refs/git-wizard/stash-dropped/<sha> keeps it until the next prune --apply)` to stderr. Each archive ref left behind prints `Stash <sha> is not in the stash list; refs/git-wizard/stash-archive/<sha> keeps it. Restore with: git -C '<repo>' stash store -m '<message>' <sha> && git -C '<repo>' update-ref -d refs/git-wizard/stash-archive/<sha>`. To list every archived or recently dropped stash by hand, run `git for-each-ref refs/git-wizard/`. Delete an archive ref with `git update-ref -d <ref>` once its stash is restored or no longer wanted.
 
 ## Branch inventory output (`branches`)
+
+The inventory commands (`--sweep`, `tags`, `branches`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
 
 `git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>` / `--not <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
 
@@ -375,7 +429,6 @@ tracking branch reference is absent locally, upstream divergence counts are zero
         {
           "Name": "feature/unpushed",
           "IsMerged": false,
-          "MergedBy": null,
           "AheadOfBase": 2,
           "BehindBase": 0,
           "HasUpstream": false,
@@ -390,8 +443,7 @@ tracking branch reference is absent locally, upstream divergence counts are zero
           "Index": 0,
           "Message": "On main: wip",
           "Sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-          "IsMerged": false,
-          "MergedBy": null
+          "IsMerged": false
         }
       ]
     }
@@ -402,14 +454,14 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | Field | Type | Description |
 |-------|------|-------------|
 | `SchemaVersion` | `string` | Contract version, currently `"1.1"` |
-| `BaseBranch` | `string` | Base branch specified on CLI (null if using default branch per repository) |
+| `BaseBranch` | `string` | Base branch specified on CLI (absent if using default branch per repository) |
 | `Repositories` | `RepositoryBranchItem[]` | Repositories holding local branches |
 | `Path` | `string` | Absolute path to repository |
 | `DefaultBranch` | `string` | The repository's default branch name |
 | `Branches` | `BranchInventoryInfo[]` | Local branches in this repository |
 | `Name` | `string` | Local branch name |
 | `IsMerged` | `bool` | Whether `MergedBy` is set |
-| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (every path the branch changed is identical on the base); null when unmerged. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
+| `MergedBy` | `string` | First tier proving the branch is in the base: `ancestor` (`AheadOfBase == 0`), `patch-id` (every commit has a patch-equivalent on the base: rebase merge), `squash` (the branch's combined diff matches one base commit: squash merge), `content` (exact entries or the regular-file text check below); null when no tier proves a match. The squash tier writes an unreferenced synthetic commit that `git gc` removes. |
 | `AheadOfBase` | `int` | Commits on this branch not reachable from the base branch |
 | `BehindBase` | `int` | Commits in the base branch not reachable from this branch |
 | `HasUpstream` | `bool` | Whether this branch tracks an upstream remote branch |
@@ -418,5 +470,14 @@ tracking branch reference is absent locally, upstream divergence counts are zero
 | `BehindUpstream` | `int` | Commits behind upstream branch |
 | `UniqueCommitCount` | `int` | Count of commits reachable only from this branch and not on base branch or any remote branch. When 0, the branch is safe to delete with zero data loss. |
 | `LastCommitDate` | `string` (ISO 8601) | Timestamp of the branch tip commit |
-| `Stashes` | `StashInventoryInfo[]` | Stashes, newest first (`Index`, `Message`, `Sha`, `IsMerged`, `MergedBy`); `MergedBy` is `content` when every path the stash changes (working tree, differing staged versions and untracked files) is identical on the base |
+| `Stashes` | `StashInventoryInfo[]` | Stashes, newest first (`Index`, `Message`, `Sha`, `IsMerged`, `MergedBy`, `IsUnreadable`); `IsUnreadable` is true when the stash commit or its index or recorded untracked parent commit is missing from the object database (when the stash commit itself is missing, `Sha` identifies the missing commit from the reference and `Message` is empty unless the reflog entry at that index matches the SHA; an unreadable stash is never merged); `MergedBy` is `content` when every path the stash changes (working tree, differing staged versions and untracked files) is identical on the base |
 | `Error` | `string` | Optional repository error if repository could not be inspected |
+
+The branch `content` tier accepts exact entries regardless of mode. For different
+entries, every zero-context hunk from the merge base to the branch must also
+appear from the merge base to the target, at the same old-side range and with the
+same lines. This in-process comparison requires regular files with matching modes
+and declines binary comparisons, patches containing U+FFFD, and histories with a
+merge commit on the branch after the selected merge base. It checks whether the
+target already has the branch's changes for pruning, not whether Git would merge
+cleanly or produce the same tree. Merge attributes and drivers are not consulted.

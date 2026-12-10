@@ -4,13 +4,13 @@
 # touches the real ~/.GitWizard (GITWIZARD_HOME points at a temporary folder that is deleted at
 # the end, including on failure) and never reads the real repositories (every discovering row carries
 # --no-mft and uses explicit --paths or the isolated home's seeded search path). It owns
-# every process it starts: each launch runs in a job object terminated on every exit path, so a
-# timeout, an early parent exit or a failure cannot leave a descendant behind.
+# every process it starts: on Windows each launch runs in a job object terminated on every exit
+# path; on Linux cleanup terminates tracked process trees.
 #
-# It builds nothing. Build a Release git-wizard.exe first (dotnet build git-wizard/git-wizard.csproj -c Release,
+# It builds nothing. Build the Release CLI first (dotnet build git-wizard/git-wizard.csproj -c Release,
 # with no -p:Platform, which would move the output), then:
 #   pwsh scripts/cli-verb-matrix.ps1
-#   pwsh scripts/cli-verb-matrix.ps1 -ExecutablePath <path to git-wizard.exe> -TimeoutSeconds 300
+#   pwsh scripts/cli-verb-matrix.ps1 -ExecutablePath <path to the CLI> -TimeoutSeconds 300
 #
 # The script fails when the CLI's own help text lists a command or option that the rows in
 # scripts/cli-verb-matrix.rows.ps1 neither run nor explicitly exclude, so a new verb cannot ship

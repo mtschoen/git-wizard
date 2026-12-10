@@ -3,7 +3,6 @@ using GitWizard;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class GitWizardRepositoryTests
 {
     [Test]
@@ -103,6 +102,7 @@ public class GitWizardRepositoryTests
         Assert.That(repo, Is.Not.Null);
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_WithSubmodule_PopulatesSubmodules()
     {
@@ -129,7 +129,6 @@ public class GitWizardRepositoryTests
     [Test]
     public void Refresh_FlagsSubmoduleDeclaredButMissingFromIndex()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOrphanedGitmodulesEntry("libfoo", "external/libfoo");
 
@@ -147,10 +146,10 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_FlagsUninitializedSubmodule()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddUninitializedSubmodule("external/libfoo");
 
@@ -162,10 +161,10 @@ public class GitWizardRepositoryTests
         Assert.That(health.Status, Is.EqualTo(SubmoduleHealthStatus.Uninitialized));
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_FlagsSubmoduleAtWrongRef()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddSubmoduleAtWrongRef("external/libfoo");
 
@@ -186,7 +185,6 @@ public class GitWizardRepositoryTests
     [Test]
     public void Refresh_HealthyRepoReportsNoSubmoduleIssues()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
 
         var repository = new GitWizardRepository(fixture.Path);
@@ -199,6 +197,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_DetectsStaleUpstreamSubmodule()
     {
@@ -224,6 +223,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_DetectsStaleUpstreamSubmodule_WhenRemoteIsNotOrigin()
     {
@@ -243,6 +243,7 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void Refresh_WrongRefSubmoduleAtDefaultBranchTip_HasZeroBehindUpstream()
     {
@@ -261,10 +262,10 @@ public class GitWizardRepositoryTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public void IsPublishReady_StaleSubmodule_IsFalse()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddSubmoduleBehindUpstream("external/libfoo", commitsBehind: 5);
 
@@ -275,10 +276,10 @@ public class GitWizardRepositoryTests
             "A superproject with a stale submodule pointer must not be publish-ready.");
     }
 
+    [Category("Slow")]
     [Test]
     public void IsPublishReady_HealthySubmodule_IsTrue()
     {
-        GitWizardLog.SilentMode = true;
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule("external/libfoo");
 

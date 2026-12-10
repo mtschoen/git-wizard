@@ -54,20 +54,18 @@ file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when pic
 - [ ] ~~**Explore a path-handling library** for `%USERPROFILE%` / `~` aliases.~~
       *Closed (2026-11-06): in-house `GitWizardApi.ExpandSearchPath` / `PrettyPrintPath` /
       `ExpandIgnoredPath` cover `%VAR%` and `~` aliases; no NuGet package expands `~` plus
-      environment variables cross-platform, so no library is adopted. The three expander
-      copies have drifted (`PrettyPrintPath` leaves a bare `~` alone); a shared helper is a
-      separate refactor, not a library question.*
+      environment variables cross-platform, so no library is adopted. All three expanders
+      share one private `ExpandHomeAndEnvironment` helper.*
 - [x] **Async save/load for cached files** (configs and reports) - done: report persistence now has `ReadJsonObjectFromFileAsync`, `WriteAtomicAsync`, `SaveAtomicAsync` and `MergeIntoFileAsync`; the CLI merge path is async.
-      *Note (2026-11-06): configuration and report persistence are both async now; the
-      synchronous `Save`, `SaveAtomic` and `MergeIntoFile` remain for synchronous callers.*
+      *Note: report persistence is async only; `SaveAsync`, `SaveAtomicAsync` and
+      `MergeIntoFileAsync` are its entry points.*
 - [x] **Make filters additive rather than mutually exclusive.** (`FilterType` is now a flags enum;
       active filters intersect, so each one narrows the list.)
-- [x] **Review refresh concurrency/timeout** - all six phases in
-      `docs/refresh-concurrency-review.md` are done:
+- [x] **Review refresh concurrency/timeout** - all six phases of the plan are done:
       per-repository refresh gate (`_refreshGate`, phase 1,
       [#159](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/pulls/159));
       cooperative cancellation between phases via a `CancellationTokenSource(RefreshTimeout)` that
-      replaced the old `Task.Run`/`Wait` pair (phase 2, landed together with the hazard 7 fix in
+      replaced the old `Task.Run`/`Wait` pair (phase 2, landed together with the thread-pool starvation fix in
       [#162](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/pulls/162)); report-dictionary
       locking and snapshot-on-save (phase 4,
       [#157](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/pulls/157)); and the small

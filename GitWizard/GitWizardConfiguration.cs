@@ -4,10 +4,11 @@ using System.Text.Json.Serialization;
 
 namespace GitWizard;
 
-public class GitWizardConfiguration
+public class GitWizardConfiguration : IJsonOnDeserialized
 {
     static GitWizardConfiguration? _globalConfiguration;
     static readonly Lock ConfigurationLock = new();
+    SortedSet<ulong>? _legacyIgnoredJournalWarningsV2;
 
     internal static void ResetGlobalConfiguration()
     {
@@ -28,8 +29,28 @@ public class GitWizardConfiguration
     public SortedSet<string> SearchPaths { get; set; } = [];
     public SortedSet<string> IgnoredPaths { get; init; } = [];
 
-    [JsonPropertyName("ignoredJournalWarningsV2")]
+    [JsonPropertyName("ignoredJournalWarnings")]
     public SortedSet<ulong> IgnoredJournalWarnings { get; init; } = [];
+
+    [JsonInclude]
+    [JsonPropertyName("ignoredJournalWarningsV2")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    SortedSet<ulong>? LegacyIgnoredJournalWarningsV2
+    {
+        get => null;
+        set => _legacyIgnoredJournalWarningsV2 = value;
+    }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (_legacyIgnoredJournalWarningsV2 is null)
+        {
+            return;
+        }
+
+        IgnoredJournalWarnings.UnionWith(_legacyIgnoredJournalWarningsV2);
+        _legacyIgnoredJournalWarningsV2 = null;
+    }
 
     /// <summary>
     /// Whether to skip directories whose last path segment starts with '.' during
@@ -111,6 +132,10 @@ public class GitWizardConfiguration
         {
             var jsonText = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Deserialize<GitWizardConfiguration>(jsonText);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {

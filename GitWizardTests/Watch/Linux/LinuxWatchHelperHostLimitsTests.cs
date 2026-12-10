@@ -158,7 +158,7 @@ public class LinuxWatchHelperHostLimitsTests
         }
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -179,7 +179,7 @@ public class LinuxWatchHelperHostLimitsTests
         try
         {
             // The first write is hello, so the session has subscribed to the source by now.
-            await output.FirstWrite.WaitAsync(TestTimeouts.ShortHangGuard);
+            await output.FirstWrite;
             var produced = new List<string> { LinuxWatchHelperProtocol.Serialize(new HelloFrame(LinuxWatchHelperProtocol.Version)) };
             for (var index = 0; index < 50; index++)
             {
@@ -188,8 +188,8 @@ public class LinuxWatchHelperHostLimitsTests
                 source.FailDrive("/repos", message);
             }
 
-            await deadlineStarted.Task.WaitAsync(TestTimeouts.ShortHangGuard);
-            var exitCode = await host.WaitAsync(TestTimeouts.ShortHangGuard);
+            await deadlineStarted.Task;
+            var exitCode = await host;
             var written = output.WrittenLines;
 
             using (Assert.EnterMultipleScope())
@@ -236,7 +236,7 @@ public class LinuxWatchHelperHostLimitsTests
                 Assert.That(source.ArmedVolumes, Is.Null);
             }
 
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
         }
     }
 
@@ -261,7 +261,7 @@ public class LinuxWatchHelperHostLimitsTests
         }
 
         await pipes.CloseClientInputAsync();
-        await host.WaitAsync(TestTimeouts.ShortHangGuard);
+        await host;
     }
 
     [Test]
@@ -278,7 +278,7 @@ public class LinuxWatchHelperHostLimitsTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(rejection.Message, Is.EqualTo("Rejected request: the request exceeds 16 MiB."));
-            Assert.That(await host.WaitAsync(TestTimeouts.ShortHangGuard), Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
         }
     }
 }

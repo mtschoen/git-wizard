@@ -8,12 +8,11 @@ namespace GitWizardTests;
 [TestFixture]
 public class MftIndexPersistenceTests
 {
-    static async Task SeedAsync(PackedIndexFixture files, RootKey drive, string cache)
+    static async Task SeedAsync(PackedIndexFixture files, RootKey drive)
     {
         await using var seed = await FileIndex.OpenAsync(files.ConfigureOptions(new FileIndexOptions
         {
             Root = drive,
-            CacheDirectory = cache,
             CacheTag = MftIndexCachePolicy.CacheTag,
             MftSource = SyntheticIndexSource.Create(files.Producer)
         }), CancellationToken.None);
@@ -38,7 +37,7 @@ public class MftIndexPersistenceTests
         files.AddMarker("repository");
         var drive = (RootKey)new VolumeKey('X');
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
-        await SeedAsync(files, drive, cache);
+        await SeedAsync(files, drive);
         var calls = 0;
         await using var session = await MftIndexSession.OpenAsync([drive], BrokerTestHarness.CreateSession(Unexpected),
             new MftIndexSession.CacheSelection(cache, intent), null, CancellationToken.None, configureOptions: files.ConfigureOptions);
@@ -77,6 +76,7 @@ public class MftIndexPersistenceTests
         }
     }
 
+    [Category("Slow")]
     [Test]
     public async Task SnapshotInUseDoesNotScanAndNormalCompetitorIsPrivate()
     {
@@ -138,17 +138,15 @@ public class MftIndexPersistenceTests
         using var files = new PackedIndexFixture();
         files.AddMarker("repository");
         var drive = (RootKey)new VolumeKey('X');
-        var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
-        await SeedAsync(files, drive, cache);
+        await SeedAsync(files, drive);
         var source = new ScriptedWatchSource { CatchUpOnStart = true };
-        await using var index = await FileIndex.OpenAsync(SyntheticVolumeFacts.Apply(new FileIndexOptions
+        await using var index = await FileIndex.OpenAsync(files.ConfigureOptions(new FileIndexOptions
         {
             Root = drive,
-            CacheDirectory = cache,
             CacheTag = MftIndexCachePolicy.CacheTag,
             MftSource = SyntheticIndexSource.Create(
                 new SyntheticMftProducer(_ => throw new AssertionException("Warm open must not produce.")), source)
-        }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
+        }), CancellationToken.None);
         Assert.That(index.Status.Block?.Origin, Is.EqualTo(BlockOrigin.WarmStartedFromCache));
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         index.Changed += _ => changed.TrySetResult();
@@ -164,8 +162,8 @@ public class MftIndexPersistenceTests
             {
                 RecordNumber = 6,                ParentRecordNumber = 5,                SequenceNumber = 1,                FileName = "renamed",                Reason = SyntheticJournalReason.RenameNewName,                FileAttributes = FileAttributes.Directory,                Timestamp = PackedIndexFixture.CompletionTimestamp,                Usn = PackedIndexFixture.NextUsn + 1
             }
-        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, PackedIndexFixture.NextUsn + 1));
-        await changed.Task.WaitAsync(TestTimeouts.HangGuard);
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, PackedIndexFixture.NextUsn + 1), TestContext.CurrentContext.CancellationToken);
+        await changed.Task;
         Assert.That(index.Search(new SearchQuery("renamed", NameMatchMode.Exact)), Has.Count.EqualTo(1));
         await index.StopWatchingAsync(CancellationToken.None);
     }
@@ -177,14 +175,14 @@ public class MftIndexPersistenceTests
         await using var broker = new BlockBrokerFixture();
         var drive = broker.Drive('X');
         var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
-        await SeedAsync(files, drive, cache);
+        await SeedAsync(files, drive);
         var session = await MftIndexSession.OpenAsync([drive], broker.CreateSession(),
-            new MftIndexSession.CacheSelection(cache, CacheMode.ExistingOnly), null, CancellationToken.None, configureOptions: broker.ConfigureOptions);
+            new MftIndexSession.CacheSelection(cache, CacheMode.ExistingOnly), null, CancellationToken.None, configureOptions: files.ConfigureOptions);
         try
         {
             Assert.That(broker.ConnectionCount, Is.Zero);
             await session.Indices.Single().StartWatchingAsync(CancellationToken.None);
-            await broker.WatchStarted.WaitAsync(TestTimeouts.HangGuard);
+            await broker.WatchStarted;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(broker.ConnectionCount, Is.EqualTo(1));
@@ -196,7 +194,7 @@ public class MftIndexPersistenceTests
             await session.DisposeAsync();
         }
         await session.DisposeAsync();
-        await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+        await broker.Shutdown;
     }
 
     [Test]
@@ -228,7 +226,7 @@ public class MftIndexPersistenceTests
         {
             await session.DisposeAsync();
         }
-        await broker.Shutdown.WaitAsync(TestTimeouts.HangGuard);
+        await broker.Shutdown;
     }
 
     [Test]

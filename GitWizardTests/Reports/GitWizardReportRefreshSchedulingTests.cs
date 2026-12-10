@@ -9,7 +9,7 @@ public class GitWizardReportRefreshSchedulingTests
     static readonly string[] Paths = ["/a", "/b", "/c", "/d", "/e", "/f"];
 
     [Test]
-    public void Refresh_PreviousTimings_StartLongestFirst_Issue453()
+    public async Task Refresh_PreviousTimings_StartLongestFirst_Issue453()
     {
         using var sandbox = new LocalFilesSandbox();
         var previousReport = new GitWizardReport();
@@ -22,7 +22,7 @@ public class GitWizardReportRefreshSchedulingTests
             };
         }
 
-        previousReport.Save(GitWizardReport.GetCachedReportPath());
+        await previousReport.SaveAsync(GitWizardReport.GetCachedReportPath());
         TestUtilities.ResetStaticCaches();
 
         var order = new GitWizardReport().OrderPathsForRefresh(Paths);

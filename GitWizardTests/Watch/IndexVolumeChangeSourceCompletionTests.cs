@@ -3,7 +3,6 @@ using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -27,9 +26,9 @@ public class IndexVolumeChangeSourceCompletionTests
         var arming = scenario.StartArming(["X"]);
         try
         {
-            await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+            await scenario.SecondFaultInjected;
             var productionsBefore = scenario.ProductionsAtSecondFault;
-            await WaitUntilAsync(() => scenario.Productions > productionsBefore);
+            await scenario.Signals.WhenAsync(() => scenario.Productions > productionsBefore);
 
             var completedAtPendingCheck = scenario.RecordArmStatus("pending-assertion", arming);
             var pendingDiagnostics = scenario.FormatStartupDiagnostics();
@@ -46,7 +45,7 @@ public class IndexVolumeChangeSourceCompletionTests
             scenario.ReleaseHeldRescan();
             Assert.That(armWasCompleteAtRelease, Is.False,
                 $"The arm was already complete when sampled before release.{Environment.NewLine}{scenario.FormatStartupDiagnostics()}");
-            var result = await arming.WaitAsync(TestTimeouts.HangGuard);
+            var result = await arming;
             scenario.RecordArmStatus("completed-assertion", arming);
             var completedDiagnostics = scenario.FormatStartupDiagnostics();
             using (Assert.EnterMultipleScope())
@@ -71,9 +70,9 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
+        await scenario.SecondFaultInjected;
         var productionsBefore = scenario.ProductionsAtSecondFault;
-        await WaitUntilAsync(() => scenario.Productions > productionsBefore);
+        await scenario.Signals.WhenAsync(() => scenario.Productions > productionsBefore);
 
         using (Assert.EnterMultipleScope())
         {
@@ -83,7 +82,7 @@ public class IndexVolumeChangeSourceCompletionTests
         }
 
         scenario.ReleaseHeldRescan();
-        await WaitUntilAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.CaughtUp);
+        await scenario.Signals.WhenAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.CaughtUp);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(scenario.StateOf('X'), Is.EqualTo(WatchState.CaughtUp));
@@ -99,8 +98,11 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
-        await WaitUntilAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.Excluded);
+        await scenario.SecondFaultInjected;
+        await scenario.Signals.WhenAsync(() => scenario.ReadinessOf('X') == VolumeWatchState.Excluded);
+        // Neither signal above means the in-flight reconciliation has returned: settle the queued
+        // catch-up work so a stale CaughtUp publication cannot land after the negative assertions.
+        await scenario.Source.WaitForCatchUpWorkForTestAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -119,8 +121,8 @@ public class IndexVolumeChangeSourceCompletionTests
         await scenario.Source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         scenario.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await scenario.SecondFaultInjected.WaitAsync(TestTimeouts.HangGuard);
-        await WaitUntilAsync(() => scenario.ReadinessOf('X') == expected);
+        await scenario.SecondFaultInjected;
+        await scenario.Signals.WhenAsync(() => scenario.ReadinessOf('X') == expected);
         Assert.That(scenario.StateOf('X'), Is.Not.EqualTo(WatchState.CaughtUp));
     }
 
@@ -187,6 +189,7 @@ public class IndexVolumeChangeSourceCompletionTests
         var owner = PackedIndexFixture.Owner(
             await files.OpenMftIndexAsync(scripted, 'X'), "X");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        using var signals = new WatchSignals(source, owner.Indices);
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         var initialVersion = owner.Indices.Single().Status.Watch.StateVersion;
         var intermediateVersion = initialVersion + 5;
@@ -206,7 +209,7 @@ public class IndexVolumeChangeSourceCompletionTests
         // Deliver strictly newer event: should be accepted
         var newerVersion = intermediateVersion + 1;
         source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.CaughtUp, StateVersion = newerVersion }, null));
-        await WaitUntilAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == newerVersion &&
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == newerVersion &&
             s.State == VolumeWatchState.CaughtUp);
         Assert.That(source.Readiness.TryGet("X", out var updated), Is.True);
         using (Assert.EnterMultipleScope())
@@ -237,17 +240,18 @@ public class IndexVolumeChangeSourceCompletionTests
                 SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, drive, new IOException("newer recovery"))));
         };
         await using var sourceLifetime = source;
+        using var signals = new WatchSignals(source, owner.Indices);
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
-        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator();
+        using var cancellation = new CancellationTokenSource();
+        await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
-        await WaitUntilAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+        await signals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
         files.AddMarker("newrepo");
         release.SetResult();
 
         // The reconciliation batch is delivered
-        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestTimeouts.HangGuard);
+        var reconciled = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(reconciled, Is.True);
         var reconciliationEntries = reader.Current.Entries;
         Assert.That(reconciliationEntries, Does.Contain(new VolumeChangeEntry(@"X:\newrepo\.git", VolumeEntryKind.Created)));
@@ -263,7 +267,7 @@ public class IndexVolumeChangeSourceCompletionTests
 
         // Submit CaughtUp at next + 1 and wait for that exact published version
         source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', owner.Indices.Single().Status.Watch with { State = WatchState.CaughtUp, StateVersion = next + 1 }, null));
-        await WaitUntilAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == next + 1 &&
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == next + 1 &&
             s.State == VolumeWatchState.CaughtUp);
         Assert.That(source.Readiness.TryGet("X", out var caughtUp), Is.True);
         using (Assert.EnterMultipleScope())
@@ -323,6 +327,7 @@ public class IndexVolumeChangeSourceCompletionTests
         public ScriptedWatchSource Scripted { get; } = new() { CatchUpOnStart = true };
         MftIndexSession Owner { get; set; } = null!;
         public IndexVolumeChangeSource Source { get; private set; } = null!;
+        public WatchSignals Signals { get; private set; } = null!;
         public Task SecondFaultInjected => _secondFaultInjected.Task;
         public bool CaughtUpPublishedAfterSecondFault => Volatile.Read(ref _caughtUpAfterSecondFault) != 0;
         public int Productions => Volatile.Read(ref _productions);
@@ -373,6 +378,7 @@ public class IndexVolumeChangeSourceCompletionTests
             };
             scenario.Source.ReadinessChanged += snapshot =>
                 scenario.OnReadinessChanged(snapshot, faultOnRecoveredCaughtUp);
+            scenario.Signals = new WatchSignals(scenario.Source, owner.Indices);
             return scenario;
         }
 
@@ -405,6 +411,7 @@ public class IndexVolumeChangeSourceCompletionTests
             var production = _startupObservations is null
                 ? Interlocked.Increment(ref _productions)
                 : _startupObservations.RecordRescanEntered(ref _productions);
+            Signals.Notify();
             return production == 1
                 ? _firstRescan.Task.WaitAsync(token)
                 : _heldRescan.Task.WaitAsync(token);
@@ -419,13 +426,14 @@ public class IndexVolumeChangeSourceCompletionTests
 
             RecordStartupObservation($"startup-catch-up-settled(drive={drive})");
             RecordStartupObservation($"first-fault-requested(drive={drive}, kind=volume)");
+            var appliedBefore = AppliedVersionOf(drive);
             Scripted.WatchFor(drive).FailVolume(new IOException($"{drive} failed after its first catch-up"));
-            return ReleaseFirstRescanWhenRecoveringAsync(drive);
+            return ReleaseFirstRescanWhenRecoveringAsync(drive, appliedBefore);
         }
 
-        async Task ReleaseFirstRescanWhenRecoveringAsync(char drive)
+        async Task ReleaseFirstRescanWhenRecoveringAsync(char drive, long appliedBefore)
         {
-            await WaitUntilAsync(() => StateOf(drive) == WatchState.Recovering);
+            await Signals.WhenAsync(() => StateOf(drive) == WatchState.Recovering);
             var version = WatchVersionOf(drive);
             RecordStartupObservation(() =>
                 $"producer-recovering-observed(drive={drive}, version={version}, productions={Productions})");
@@ -433,6 +441,11 @@ public class IndexVolumeChangeSourceCompletionTests
                 $"first-rescan-release-requested(drive={drive}, productions={Productions})");
             _firstRescan.TrySetResult();
 
+            // MFTLib records the recovering state before it delivers the event, and the arm resumes as soon
+            // as this hook returns and reads the source's published readiness. Returning while that still
+            // reads the earlier CaughtUp lets the arm finish before the fault is applied, which is the
+            // ordering the arm legitimately cannot distinguish from a fault landing after it finished.
+            await Signals.WhenAsync(() => SourceHasApplied(drive, appliedBefore, WatchState.Recovering));
             RecordStartupObservation($"startup-hook-returning(drive={drive})");
         }
 
@@ -450,6 +463,7 @@ public class IndexVolumeChangeSourceCompletionTests
             }
 
             var productionsBefore = Volatile.Read(ref _productions);
+            var appliedBefore = AppliedVersionOf(drive);
             Volatile.Write(ref _productionsAtSecondFault, productionsBefore);
             RecordStartupObservation(
                 $"superseding-fault-requested(drive={drive}, kind={kind}, productions={productionsBefore})");
@@ -466,14 +480,14 @@ public class IndexVolumeChangeSourceCompletionTests
                     break;
             }
             var settled = kind == "channel" ? WatchState.Faulted : WatchState.Recovering;
-            Assert.That(SpinWait.SpinUntil(() => StateOf(drive) == settled, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(IndexOf(drive), () => StateOf(drive) == settled, CancellationToken.None);
             var settledVersion = WatchVersionOf(drive);
             RecordStartupObservation(
                 $"superseding-fault-producer-settlement-observed(drive={drive}, kind={kind}, state={settled}, version={settledVersion})");
             if (awaitSourceApplied)
             {
-                Assert.That(SpinWait.SpinUntil(() => SourceHasApplied(drive, settledVersion), TestTimeouts.HangGuard),
-                    Is.True, "The source applied the settled state's event.");
+                FileIndexTestAccess.WaitForWatchCondition(IndexOf(drive),
+                    () => SourceHasApplied(drive, appliedBefore, settled), CancellationToken.None);
                 RecordStartupObservation(
                     $"superseding-fault-source-application-observed(drive={drive}, kind={kind}, version={settledVersion})");
             }
@@ -516,9 +530,20 @@ public class IndexVolumeChangeSourceCompletionTests
             }
         }
 
-        bool SourceHasApplied(char drive, long version) =>
+        // The source numbers the transitions it applies itself when it watches more than one root, so its
+        // versions are not MFTLib's: compare only against what the source had applied before the fault,
+        // and name the state the fault must produce, or an earlier recovered CaughtUp satisfies the wait.
+        long AppliedVersionOf(char drive) =>
+            Source.Readiness.RecentTransitions
+                .Where(transition => transition.Volume == drive.ToString())
+                .Select(transition => transition.Version)
+                .DefaultIfEmpty()
+                .Max();
+
+        bool SourceHasApplied(char drive, long appliedBefore, WatchState state) =>
             Source.Readiness.RecentTransitions.Any(transition =>
-                transition.Volume == drive.ToString() && transition.Version >= version);
+                transition.Volume == drive.ToString() && transition.Version > appliedBefore
+                && transition.State == state.ToString());
 
         public void ReleaseHeldRescan()
         {
@@ -531,6 +556,9 @@ public class IndexVolumeChangeSourceCompletionTests
             _firstRescan.TrySetResult();
             _heldRescan.TrySetResult();
         }
+
+        FileIndex IndexOf(char drive) =>
+            Owner.Indices.First(owned => owned.Status.Root == new VolumeKey(drive));
 
         long WatchVersionOf(char drive) =>
             Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.StateVersion;
@@ -550,6 +578,7 @@ public class IndexVolumeChangeSourceCompletionTests
             }
             finally
             {
+                Signals.Dispose();
                 _files.Dispose();
             }
         }

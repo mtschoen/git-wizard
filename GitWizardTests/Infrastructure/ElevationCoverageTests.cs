@@ -39,7 +39,6 @@ public class ElevationCoverageTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         // Safe even when we'll go Inconclusive: this only makes a temp dir, no elevation call.
         _sandbox = new LocalFilesSandbox();
     }

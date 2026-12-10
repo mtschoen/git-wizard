@@ -16,12 +16,12 @@ static class WatchFailureAssertions
         Task? stopping = null;
         try
         {
-            await source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+            await source.Started;
             source.Publish(new VolumeChangeBatch("Y",
                 [new VolumeChangeEntry(@"Y:\repo\file", VolumeEntryKind.Modified)]));
-            Assert.That(await pending.WaitAsync(TestTimeouts.ShortHangGuard), Is.True);
+            Assert.That(await pending, Is.True);
             stopping = reader.DisposeAsync().AsTask();
-            await stopping.WaitAsync(TestTimeouts.ShortHangGuard);
+            await stopping;
         }
         finally
         {
@@ -61,8 +61,8 @@ static class WatchFailureAssertions
                     break;
             }
 
-            using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+            using var cancellation = new CancellationTokenSource();
+            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
             var pending = reader.MoveNextAsync().AsTask();
             if (scenario is "arm" or "started")
             {
@@ -115,8 +115,8 @@ static class WatchFailureAssertions
             source.FailDrive("X", "newer watch failure");
         };
         var service = new RepositoryWatchService(source, [], []);
-        using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-        await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        using var cancellation = new CancellationTokenSource();
+        await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         await source.Started.WaitAsync(cancellation.Token);
         source.ArmErrors["Y"] = "mutated after arming";
@@ -126,7 +126,7 @@ static class WatchFailureAssertions
         Assert.That(await pending, Is.False);
         source.Arming = null;
         source.ArmErrors.Clear();
-        await using var restarted = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+        await using var restarted = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var restartedHasEntries = await restarted.MoveNextAsync();
         using (Assert.EnterMultipleScope())
         {
@@ -157,8 +157,8 @@ static class WatchFailureAssertions
                 }
             };
             service.Stopped += deaths.Add;
-            using var cancellation = new CancellationTokenSource(TestTimeouts.ShortHangGuard);
-            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator();
+            using var cancellation = new CancellationTokenSource();
+            await using var reader = service.RunAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
             var pending = reader.MoveNextAsync().AsTask();
             await Task.WhenAll(scripted.WaitForStartAsync('X', 1, cancellation.Token),
                 scripted.WaitForStartAsync('Y', 1, cancellation.Token));
@@ -169,7 +169,7 @@ static class WatchFailureAssertions
                 Assert.That(service.ScanErrors["X"], Is.EqualTo("X watch failed"));
                 Assert.That(indices[1].Status.State, Is.EqualTo(RootState.Ready));
             }
-            var markers = set.Search(new SearchQuery(".git", NameMatchMode.Exact)).ToArray();
+            var markers = set.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken).ToArray();
             Assert.That(markers, Has.Length.EqualTo(2), "Both the failed and healthy drive remain queryable.");
             using (Assert.EnterMultipleScope())
             {
@@ -179,7 +179,7 @@ static class WatchFailureAssertions
             await scripted.WatchFor('Y').PublishBatchAsync([new SyntheticJournalRecord
                 {
                     RecordNumber = 50,ParentRecordNumber = 6,SequenceNumber = 1,                    FileName = "file",Reason = SyntheticJournalReason.FileCreate,                    FileAttributes = FileAttributes.Normal,                    Timestamp = PackedIndexFixture.CompletionTimestamp,Usn = 1001
-                }], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+                }], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
             var pendingResult = await pending;
             Assert.That(pendingResult, Is.True);
             var current = reader.Current;

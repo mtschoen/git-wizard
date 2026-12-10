@@ -69,7 +69,7 @@ public class DirectoryRootAliasReconciliationTests
         var failedRoot = Directory.CreateDirectory(Path.Combine(files.DirectoryPath, "Y")).FullName;
         var stale = Path.Combine(files.TreePath, "gone");
         var failedRootEntry = Path.Combine(failedRoot, "kept");
-        using var cancellation = new CancellationTokenSource(TestTimeouts.HangGuard);
+        using var cancellation = new CancellationTokenSource();
         var cancellationToken = cancellation.Token;
         var failedRootExcluded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scripted = new ScriptedWatchSource
@@ -116,7 +116,7 @@ public class DirectoryRootAliasReconciliationTests
         await scripted.WaitForStartAsync('Y', 1, cancellation.Token);
         scripted.WatchFor('Y').LoseChannel(new IOException("Y journal corrupt"));
         await scripted.WaitForStartAsync('X', 1, cancellation.Token);
-        await scripted.WatchFor('X').PublishCaughtUpAsync();
+        await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await startupTask;
 
         using (Assert.EnterMultipleScope())

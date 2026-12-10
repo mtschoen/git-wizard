@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
@@ -15,9 +14,6 @@ namespace GitWizardTests.UI;
 public class MainViewModelPreparedSessionTests
 {
     static MainViewModel NewViewModel() => TestViewModels.Create();
-
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
 
     [Test]
     public async Task SetPreparedDiscoveryIndexAsync_ReplacesAndDisposesOldIndex()
@@ -179,8 +175,8 @@ public class MainViewModelPreparedSessionTests
         try
         {
             var starting = viewModel.LiveWatch.ToggleLiveAsync();
-            await scripted.WaitForStartAsync('X', 1, CancellationToken.None).WaitAsync(TestTimeouts.HangGuard);
-            await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+            await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
+            await ViewModelSignals.UntilAsync(viewModel, () => viewModel.LiveWatch.IsLive);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(opens, Is.Zero);
@@ -189,12 +185,12 @@ public class MainViewModelPreparedSessionTests
             if (respawn)
             {
                 scripted.WatchFor('X').LoseChannel(new IOException("source died"));
-                await starting.WaitAsync(TestTimeouts.HangGuard);
+                await starting;
             }
             else
             {
                 await viewModel.LiveWatch.ToggleLiveAsync();
-                await starting.WaitAsync(TestTimeouts.HangGuard);
+                await starting;
                 Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
                 await viewModel.LiveWatch.ToggleLiveAsync();
             }
@@ -215,7 +211,4 @@ public class MainViewModelPreparedSessionTests
     static Task<WatchStartupResult> FailIfPrepareWatchIsRequested(
         DiscoveryRequest request, MftIndexSession? prepared, IProgress<WatchStartupProgress>? progress, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("The test prepare seam must not be used after teardown.");
-
-    static Task WaitUntilAsync(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) =>
-        AsyncCondition.WaitUntilAsync(condition, TestTimeouts.HangGuard, expression);
 }

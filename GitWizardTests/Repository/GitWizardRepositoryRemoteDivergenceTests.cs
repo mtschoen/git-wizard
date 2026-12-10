@@ -1,4 +1,6 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -8,12 +10,8 @@ namespace GitWizardTests;
 /// git-wizard#78 (the checked-out branch's divergence from its own upstream, independent of the
 /// "actionable branches vs local default" view covered by <see cref="GitWizardRepositoryBranchesTests"/>).
 /// </summary>
-[NonParallelizable]
 public class GitWizardRepositoryRemoteDivergenceTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public void Refresh_NoUpstream_LeavesRemoteDivergenceAtZero()
     {
@@ -70,18 +68,17 @@ public class GitWizardRepositoryRemoteDivergenceTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOriginRemoteAndPush();
         fixture.AdvanceOriginIndependently("upstream-change.txt");
-        var repo = new GitWizardRepository(fixture.Path);
-        var before = DateTimeOffset.Now;
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var repo = new GitWizardRepository(fixture.Path) { RefreshClock = clock };
 
         repo.Refresh(fetchRemotes: true);
 
-        var after = DateTimeOffset.Now;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(repo.BehindRemoteCount, Is.EqualTo(1));
             Assert.That(repo.AheadOfRemoteCount, Is.Zero);
             Assert.That(repo.LastFetchTime, Is.Not.Null);
-            Assert.That(repo.LastFetchTime!.Value, Is.InRange(before, after),
+            Assert.That(repo.LastFetchTime!.Value, Is.EqualTo(clock.GetLocalNow()),
                 "LastFetchTime must reflect when this refresh's fetch ran.");
         }
     }

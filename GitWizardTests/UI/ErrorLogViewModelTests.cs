@@ -1,5 +1,6 @@
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -23,8 +24,8 @@ public class ErrorLogViewModelTests
     [Test]
     public void AddError_RecordsRepositoryPathAndTimestamp()
     {
-        var log = new ErrorLogViewModel();
-        var before = DateTime.Now;
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var log = new ErrorLogViewModel(clock);
 
         log.AddError("boom", "/repos/alpha");
 
@@ -33,7 +34,7 @@ public class ErrorLogViewModelTests
         {
             Assert.That(entry.Message, Is.EqualTo("boom"));
             Assert.That(entry.RepositoryPath, Is.EqualTo("/repos/alpha"));
-            Assert.That(entry.Timestamp, Is.GreaterThanOrEqualTo(before));
+            Assert.That(entry.Timestamp, Is.EqualTo(clock.GetLocalNow().DateTime));
             Assert.That(entry.DisplayText, Does.Contain("/repos/alpha"));
             Assert.That(entry.DisplayText, Does.Contain("boom"));
         }

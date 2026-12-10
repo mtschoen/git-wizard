@@ -50,7 +50,7 @@ public class DiscoveryIndexLifetimeTests
             Route = DiscoveryRoute.Indexed,
             Paths = [@"C:\repo"],
             RequestedNtfsDrives = ["X"],
-            Observations = [new RootObservation(@"C:\repo", false, true, DiscoverySource.Scan, DateTime.UtcNow, null)],
+            Observations = [new RootObservation(@"C:\repo", false, true, DiscoverySource.Scan, FixedTime.Utc, null)],
             RootStatuses = fixture.Owner.CaptureRootStatuses(),
             Errors = new Dictionary<string, string>(),
             WatchExcludedRoots = []
@@ -101,18 +101,18 @@ public class DiscoveryIndexLifetimeTests
             }
         };
         var coordinator = new RepositoryDiscoveryCoordinator(dependencies);
-        var searchRoot = fixture.Owner.Indices.Single().Root().Path;
+        var searchRoot = fixture.Owner.Indices.Single().RootEntry().Path;
         var configuration = new GitWizardConfiguration { SearchPaths = { searchRoot } };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
         var discoveryTask = Task.Run(() => coordinator.DiscoverAsync(request, null, CancellationToken.None));
         RepositoryDiscoveryResult? result = null;
         try
         {
-            await sizeStarted.Task.WaitAsync(TestTimeouts.HangGuard);
-            result = await discoveryTask.WaitAsync(TestTimeouts.HangGuard);
+            await sizeStarted.Task;
+            result = await discoveryTask;
             var disposalTask = result.DisposeAsync().AsTask();
-            await sizeFinished.Task.WaitAsync(TestTimeouts.HangGuard);
-            await disposalTask.WaitAsync(TestTimeouts.HangGuard);
+            await sizeFinished.Task;
+            await disposalTask;
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(disposalsAtSizeCompletion, Is.Zero);
@@ -122,7 +122,7 @@ public class DiscoveryIndexLifetimeTests
         finally
         {
             releaseSize.TrySetResult();
-            result ??= await discoveryTask.WaitAsync(TestTimeouts.HangGuard);
+            result ??= await discoveryTask;
             await result.DisposeAsync();
         }
     }

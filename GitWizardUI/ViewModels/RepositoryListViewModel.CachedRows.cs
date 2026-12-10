@@ -8,7 +8,7 @@ public sealed partial class RepositoryListViewModel
 
     // Pre-populate the UI from the cached report so repos appear immediately on launch.
     // Existing repos get updated in-place as the refresh completes; new repos discovered
-    // during the scan get added normally through OnRepositoryCreated. (Issue #98.)
+    // during the scan get added normally through OnRepositoryCreated.
     internal void PrePopulateFromReport(string[]? repositoryPaths,
         GitWizardReport? cachedReport)
     {

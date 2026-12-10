@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -26,7 +25,6 @@ public class LiveTerminalJournalHintTests
     [SetUp]
     public void SetUp()
     {
-        GitWizardLog.SilentMode = true;
         _sandbox = new LocalFilesSandbox();
         _source = new DiagnosticVolumeChangeSource();
         _main = TestViewModels.Create(dispatcher: _dispatcher);
@@ -50,7 +48,7 @@ public class LiveTerminalJournalHintTests
     async Task StartLiveAsync()
     {
         _running = _main.LiveWatch.ToggleLiveAsync();
-        await _source.Started.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _source.Started;
         _dispatcher.Drain();
     }
 
@@ -66,7 +64,7 @@ public class LiveTerminalJournalHintTests
 
         // With no usable drive the real source reports death as soon as the watch starts.
         _source.KillSource("No requested drives could be watched: cache declined");
-        await _running.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _running;
         _dispatcher.Drain();
 
         using (Assert.EnterMultipleScope())
@@ -89,7 +87,7 @@ public class LiveTerminalJournalHintTests
         _source.RaiseJournalWarning(new JournalWarning { DriveLetter = "C", VolumeSerial = 12345, Loss = loss });
         _source.FailDrive("C", "watch reached a position the journal no longer holds");
         _source.KillSource("watch reached a position the journal no longer holds");
-        await _running.WaitAsync(TestTimeouts.ShortHangGuard);
+        await _running;
         _dispatcher.Drain();
 
         using (Assert.EnterMultipleScope())

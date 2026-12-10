@@ -9,9 +9,6 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class MainViewModelRefreshPruneTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     static MainViewModel CreateViewModel() => TestViewModels.Create();
 
     static GitWizardRepository Repo(string workingDirectory) => new(workingDirectory);
@@ -40,12 +37,12 @@ public class MainViewModelRefreshPruneTests
     }
 
     [Test]
-    public void PruneStalePrePopulatedRepos_RemovesFreshReplacementFromGroupedView()
+    public async Task PruneStalePrePopulatedRepos_RemovesFreshReplacementFromGroupedView()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["C:/repos/alpha"] = new GitWizardRepository("C:/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);
@@ -105,12 +102,12 @@ public class MainViewModelRefreshPruneTests
     }
 
     [Test]
-    public void RenamedPrePopulatedRepo_ReplacesOldPathWithNewPath()
+    public async Task RenamedPrePopulatedRepo_ReplacesOldPathWithNewPath()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/old-alpha"] = new GitWizardRepository("/repos/old-alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.PrePopulateFromReport(["/repos/old-alpha"], report);
@@ -132,7 +129,7 @@ public class MainViewModelRefreshPruneTests
     }
 
     [Test]
-    public void DeletedPrePopulatedRepo_DisappearsAfterRefresh()
+    public async Task DeletedPrePopulatedRepo_DisappearsAfterRefresh()
     {
         using var sandbox = new LocalFilesSandbox();
         // Simulates a full RefreshAsync cycle where the cached report has two repos
@@ -142,7 +139,7 @@ public class MainViewModelRefreshPruneTests
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
 

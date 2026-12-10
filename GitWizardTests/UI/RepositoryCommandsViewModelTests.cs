@@ -15,15 +15,12 @@ public class RepositoryCommandsViewModelTests
 {
     sealed class ThrowingDialogs : IUserDialogs
     {
-        public Task ShowAlertAsync(string title, string message, string okLabel = "OK")
+        public Task ShowAlertAsync(string title, string message)
             => throw new InvalidOperationException("dialog host is gone");
 
         public Task<bool> ConfirmAsync(string title, string message, string acceptLabel = "Yes", string cancelLabel = "No")
             => throw new InvalidOperationException("dialog host is gone");
     }
-
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
 
     static void ConfigureForkPath(string forkPath)
     {
@@ -105,13 +102,13 @@ public class RepositoryCommandsViewModelTests
         var repository = new GitWizardRepository(fixture.Path);
         repository.Refresh();
         var node = new RepositoryNodeViewModel(repository);
-        var updated = 0;
-        node.PropertyChanged += (_, _) => Interlocked.Increment(ref updated);
+        var updated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        node.PropertyChanged += (_, _) => updated.TrySetResult();
         await using var viewModel = TestViewModels.Create();
 
         viewModel.Commands.CheckoutMatchingBranch(node);
 
-        await AsyncCondition.WaitUntilAsync(() => Volatile.Read(ref updated) > 0);
+        await updated.Task;
         Assert.That(viewModel.ErrorLog.Count, Is.EqualTo(0));
     }
 
@@ -127,10 +124,21 @@ public class RepositoryCommandsViewModelTests
         TempRepoFixture.RunGit(fixture.Path, "branch", "-D", branchName);
         var dialogs = new StubUserDialogs();
         await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+        // The stub dispatcher runs the posted alert and then the posted error inline, so the logged error is the
+        // last step of the failure path.
+        var errorLogged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errorLog = viewModel.ErrorLog;
+        errorLog.PropertyChanged += (_, _) =>
+        {
+            if (errorLog.Count > 0)
+            {
+                errorLogged.TrySetResult();
+            }
+        };
 
         viewModel.Commands.CheckoutMatchingBranch(node);
 
-        await AsyncCondition.WaitUntilAsync(() => viewModel.ErrorLog.Count == 1 && dialogs.AlertCalls.Count == 1);
+        await errorLogged.Task;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Checkout Failed"));

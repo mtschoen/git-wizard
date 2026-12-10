@@ -132,14 +132,6 @@ public class DispatcherWatchdogTests
         Assert.That(invoked, Is.True);
     }
 
-    [Test]
-    public void Wrap_Func_ReturnsCallbackResult()
-    {
-        var wrapped = DispatcherWatchdog.Wrap("refresh", () => 42);
-
-        Assert.That(wrapped(), Is.EqualTo(42));
-    }
-
     [AvaloniaTest]
     public void Post_UsesCallerMemberNameForObservation()
     {

@@ -27,12 +27,13 @@ purpose, operator, and executable CI check.
 
 ## CLI verb matrix
 
-`scripts/cli-verb-matrix.ps1` runs a Release `git-wizard.exe` (build it with
+`scripts/cli-verb-matrix.ps1` runs a Release `git-wizard.exe` on Windows or `git-wizard` on Linux (build it with
 `dotnet build git-wizard/git-wizard.csproj -c Release`; `-p:Platform` moves the output) once per row in
 `scripts/cli-verb-matrix.rows.ps1` and checks each exit code and output. It sets `GITWIZARD_HOME` to a
 temporary folder seeded with a configuration that searches only three throwaway repositories (`clean`,
-`dirty`, `prunable`), each with its own bare remote, and deletes that folder on every exit path. A job
-object terminates every process the run starts. It fails when `--help` (root and each subcommand) lists a
+`dirty`, `prunable`), each with its own bare remote, and deletes that folder on every exit path.
+The scan-only rows compare stdout with the exact expected fixture paths, so additional paths fail the check.
+On Windows a job object terminates every process the run starts. The matrix fails when `--help` (root and each subcommand) lists a
 command or option that no row runs and no exclusion explains, and when a row or exclusion names something
 no longer listed.
 

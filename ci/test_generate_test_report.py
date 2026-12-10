@@ -56,11 +56,14 @@ class GenerateTestReportTests(unittest.TestCase):
         values = {
             "windows_trx": [str(self.windows)],
             "windows_skipped": False,
+            "windows_cobertura": None,
             "linux_trx": [str(self.linux)],
             "linux_cobertura": [str(self.coverage)],
             "commit": COMMIT,
             "run_id": "60794",
             "generated_at": TIMESTAMP,
+            "windows_reused_from": None,
+            "linux_reused_from": None,
             "output_path": self.output,
         } | overrides
         return argparse.Namespace(**values)
@@ -132,11 +135,57 @@ class GenerateTestReportTests(unittest.TestCase):
         self.assertNotRegex(first, rb"https?://|(?i:build[\\/]fixtures)")
         self.assertLess(len(first), 4096)
 
+    def test_windows_coverage_adds_a_managed_row_under_its_platform(self):
+        windows_coverage = self.directory / "windows" / "coverage.cobertura.xml"
+        windows_coverage.parent.mkdir()
+        windows_coverage.write_text(
+            '<coverage line-rate="0.9087" branch-rate="0.8"/>', encoding="utf-8"
+        )
+        report = self.report(windows_cobertura=[str(windows_coverage)]).decode()
+        windows, linux = report.split("## Linux")
+        self.assertIn("| coverage.cobertura.xml | 90.87% | 80.00% |", windows)
+        self.assertIn("| coverage.cobertura.xml | 89.90% | 85.04% |", linux)
+        with self.assertRaisesRegex(ValueError, "Skipped Windows results"):
+            self.report(
+                windows_trx=None,
+                windows_skipped=True,
+                windows_cobertura=[str(windows_coverage)],
+            )
+
     def test_windows_skip_is_explicit_and_leaves_linux_tables(self):
         report = self.report(windows_trx=None, windows_skipped=True)
         self.assertIn(b"## Windows\n\nWindows CI did not run.\n\n## Linux\n", report)
         self.assertEqual(report.count(b"| GitWizardTests | 12 | 9 | 1 | 2 |"), 1)
         self.assertIn(b"| coverage.cobertura.xml | 89.90% | 85.04% |", report)
+
+    def test_reused_results_name_their_run_and_commit_per_platform(self):
+        reused = "a" * 40
+        report = self.cli_report(**{"linux-reused-from": ["61000", reused]})
+        self.assertIn(
+            b"## Linux\n\nResults reused from workflow run 61000, which tested commit "
+            + reused.encode()
+            + b" with a byte-identical tree.\n\n| Test project |",
+            report,
+        )
+        self.assertIn(b"## Windows\n\n| Test project |", report)
+        both = self.report(
+            windows_reused_from=["61001", reused], linux_reused_from=["61000", reused]
+        )
+        self.assertEqual(2, both.count(b"Results reused from workflow run"))
+        self.assertLess(len(both), 4096)
+        for overrides in (
+            {"linux_reused_from": ["run", reused]},
+            {"linux_reused_from": ["61000", "abc"]},
+            {
+                "windows_trx": None,
+                "windows_skipped": True,
+                "windows_reused_from": ["61000", reused],
+            },
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    self.report(**overrides)
+                self.assertFalse(self.output.exists())
 
     def test_rejects_missing_duplicate_and_conflicting_inputs(self):
         for overrides in (

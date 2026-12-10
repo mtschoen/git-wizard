@@ -2,6 +2,8 @@ using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
+using GitWizardUI.ViewModels;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.UI;
 
@@ -47,7 +49,7 @@ public class MainViewModelLiveElevationTests
         CandidateExists = (_, _) => false,
         CreateLinuxSource = () => new ElevatedHelperVolumeChangeSource(
             LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"),
-            _ => Launch(playHelper), TimeProvider.System, TestTimeouts.ShortHangGuard, _ => false)
+            _ => Launch(playHelper), new FakeTimeProvider(), TestTimeouts.ShortHangGuard, _ => false)
     });
 
     static DiscoveryRequest WatchRequest(string root) =>
@@ -90,9 +92,17 @@ public class MainViewModelLiveElevationTests
             return coordinator.PrepareWatchAsync(WatchRequest(rootPath), prepared, progress, cancellationToken);
         };
 
-        await viewModel.LiveWatch.ToggleLiveAsync().WaitAsync(TestTimeouts.HangGuard);
-        await AsyncCondition.WaitUntilAsync(() => viewModel.StatusHeader.HeaderText.Contains("could not start"),
-            TestTimeouts.ShortHangGuard);
+        var couldNotStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.StatusHeader.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName == nameof(StatusHeaderViewModel.HeaderText)
+                && viewModel.StatusHeader.HeaderText.Contains("could not start"))
+            {
+                couldNotStart.TrySetResult();
+            }
+        };
+        await viewModel.LiveWatch.ToggleLiveAsync();
+        await couldNotStart.Task;
 
         using (Assert.EnterMultipleScope())
         {
@@ -151,9 +161,9 @@ public class MainViewModelLiveElevationTests
             coordinator.PrepareWatchAsync(WatchRequest(rootPath), prepared, progress, cancellationToken);
 
         var starting = live.ToggleLiveAsync();
-        var prompt = await promptOpened.Task.WaitAsync(TestTimeouts.HangGuard);
-        await live.ToggleLiveAsync().WaitAsync(TestTimeouts.HangGuard);
-        await starting.WaitAsync(TestTimeouts.HangGuard);
+        var prompt = await promptOpened.Task;
+        await live.ToggleLiveAsync();
+        await starting;
 
         using (Assert.EnterMultipleScope())
         {
@@ -172,8 +182,7 @@ public class MainViewModelLiveElevationTests
         var phases = new List<WatchStartupPhase>();
 
         await using var startup = await coordinator.PrepareWatchAsync(WatchRequest(root.Path), null,
-            new SynchronousProgress<WatchStartupProgress>(report => phases.Add(report.Phase)), CancellationToken.None)
-            .WaitAsync(TestTimeouts.HangGuard);
+            new SynchronousProgress<WatchStartupProgress>(report => phases.Add(report.Phase)), CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {

@@ -3,19 +3,18 @@ using GitWizardUI.ViewModels;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class RepositoryNodeViewModelTests
 {
     [Test]
     public void Update_SubmoduleIssue_MapsToDedicatedStatusNotTimeout()
     {
-        GitWizardLog.SilentMode = true;
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddUninitializedSubmodule("external/libfoo");
-
-        var repository = new GitWizardRepository(fixture.Path);
-        repository.Refresh();
-        Assert.That(repository.HasSubmoduleIssues, Is.True, "precondition: detection flagged the submodule");
+        var repository = new GitWizardRepository("/x") { HasSubmoduleIssues = true };
+        repository.SubmoduleHealth.Add("external/libfoo", new SubmoduleHealthInfo
+        {
+            Path = "external/libfoo",
+            Status = SubmoduleHealthStatus.Uninitialized,
+            Issues = ["external/libfoo is not initialized"],
+        });
 
         var node = new RepositoryNodeViewModel(repository);
         node.Update();
@@ -38,13 +37,7 @@ public class RepositoryNodeViewModelTests
     [Test]
     public void Update_HealthyRepo_MapsToSuccess()
     {
-        GitWizardLog.SilentMode = true;
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-
-        var repository = new GitWizardRepository(fixture.Path);
-        repository.Refresh();
-
-        var node = new RepositoryNodeViewModel(repository);
+        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));
         node.Update();
 
         Assert.That(node.Status, Is.EqualTo(RefreshStatus.Success));

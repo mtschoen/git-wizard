@@ -4,12 +4,8 @@ using MFTLib.Index;
 
 namespace GitWizardTests;
 
-[NonParallelizable]
 public class BrokerDiscoveryTests
 {
-    [SetUp]
-    public void SetUp() => GitWizardLog.SilentMode = true;
-
     [Test]
     public async Task Discovery_FindsRepositoryParentsAndTransfersOwner()
     {
@@ -20,7 +16,7 @@ public class BrokerDiscoveryTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Success, Is.True);
-            Assert.That(paths, Is.EqualTo([Path.Combine(fixture.Owner.Indices.Single().Root().Path, "repo")]));
+            Assert.That(paths, Is.EqualTo([Path.Combine(fixture.Owner.Indices.Single().RootEntry().Path, "repo")]));
             Assert.That(result.Index, Is.SameAs(fixture.Owner.IndexSet));
         }
     }
@@ -51,20 +47,6 @@ public class BrokerDiscoveryTests
         {
             Assert.That(result.Success, Is.False);
             Assert.That(result.Index, Is.Null);
-            Assert.That(paths, Is.Empty);
-        }
-    }
-
-    [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_NoMft_ReturnsFalseWithoutScanning()
-    {
-        var configuration = new GitWizardConfiguration { SearchPaths = { @"X:\" } };
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            configuration, paths, noMft: true);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
             Assert.That(paths, Is.Empty);
         }
     }
@@ -110,18 +92,6 @@ public class BrokerDiscoveryTests
         }
         await owner.DisposeAsync();
         Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
-    }
-
-    [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_NoMft_ReturnsFalseAndNullIndex()
-    {
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            new GitWizardConfiguration(), new List<string>(), noMft: true);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-        }
     }
 
     [Test]
@@ -244,7 +214,7 @@ public class BrokerDiscoveryTests
 
     static Task<MftDiscoveryResult> DiscoverAsync(IndexOwnerFixture fixture, ICollection<string> paths,
         Func<string, bool>? candidateExists = null) => GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-        new GitWizardConfiguration { IncludeTempDirectories = true }, paths, [fixture.Owner.Indices.Single().Root().Path], [], new IndexDiscoveryComposition(
+        new GitWizardConfiguration { IncludeTempDirectories = true }, paths, [fixture.Owner.Indices.Single().RootEntry().Path], [], new IndexDiscoveryComposition(
             _ => Task.FromResult(fixture.Owner), candidateExists ?? (_ => true)));
 
 }

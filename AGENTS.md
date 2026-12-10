@@ -18,23 +18,28 @@ screenshot tool and NUnit tests. Open the linked reference before changing its a
 ## Build
 
 Initialize with `.\init.ps1` (cmd: `.\init.bat`) or `./init.sh`; add `-Build` /
-`--build` for builds. Keep cmd's `.\` prefix. Init checks, never installs,
-prerequisites; see [building and testing](docs/testing.md).
+`--build` for builds. Keep cmd's `.\` prefix. The recipe is `ci/init.py`; init checks,
+never installs, prerequisites (Python 3.10+ too); see [building and testing](docs/testing.md).
 
-MFTLib 0.3.0 arrives as the `MFTLib` NuGet package (and `MFTLib.TestExtensions` in
-`GitWizardTests`, at the exact same version); its native library comes from the
-package's `runtimes` folder. Run `dotnet restore git-wizard.slnx` and
-`dotnet build git-wizard.slnx -c Release --no-restore`; no Visual Studio MSBuild
-or C++ toolchain is needed.
+MFTLib is pinned at `external/MFTLib`. Initialize it with
+`git submodule update --init`. Use `bash ci/gates.sh native` for the shared
+native and managed recipe, then `dotnet restore git-wizard.slnx` and
+`dotnet build git-wizard.slnx -c Release --no-restore`.
+On Windows, native C++ requires VS MSBuild, not `dotnet build`.
 
-For dependency changes, publish the new MFTLib version first, then bump both
-`PackageReference` versions together. Read MFTLib's own
-[instructions](https://github.com/mtschoen/MFTLib/blob/main/AGENTS.md),
-[architecture](https://github.com/mtschoen/MFTLib/blob/main/docs/architecture.md),
-[broker lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/broker-lifetime.md),
-[watch lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/watch-lifetime.md),
-[block ownership](https://github.com/mtschoen/MFTLib/blob/main/docs/block-ownership.md) and
-[test isolation](https://github.com/mtschoen/MFTLib/blob/main/docs/test-isolation.md) rather than maintaining
+`Directory.Build.targets` owns the HintPath bridge, native copying and retire-to-NuGet
+instructions. Do not pull `.vcxproj` into dotnet through project references.
+Build both managed dependency assemblies first; only tests reference TestExtensions.
+The relative submodule URL is `../MFTLib.git`; publish pinned commits to both remotes.
+
+For dependency changes, edit the submodule, rebuild, and commit its new pin only
+after publishing the dependency commit. Read MFTLib's own
+[instructions](external/MFTLib/AGENTS.md),
+[architecture](external/MFTLib/docs/architecture.md),
+[broker lifetime](external/MFTLib/docs/broker-lifetime.md),
+[watch lifetime](external/MFTLib/docs/watch-lifetime.md),
+[block ownership](external/MFTLib/docs/block-ownership.md) and
+[test isolation](external/MFTLib/docs/test-isolation.md) rather than maintaining
 a second description of library contracts here.
 
 ## Testing
@@ -50,17 +55,16 @@ $results = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("Gi
 dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo --results-directory "$results"
 ```
 
-Preserve failed TRX paths; never overwrite a run or assume uploads succeeded.
 Isolated runs set writable scratch `GITWIZARD_HOME` and `TEMP`; without `GITWIZARD_HOME`, setup uses the profile. The controller runs outside read-only sandboxes.
 
-[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Select `RespawnLimit_Stress` by qualified name;
-a pass does not prove historical reproduction. Preserve AsyncCondition's
+[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Preserve AsyncCondition's
 first-exception failure and stack/expression/poll/elapsed diagnostics.
 
-Tests supply owned cache directories and synthetic journal windows.
-`GitWizardTests` activates `JournalIsolation.ForbidLiveJournalReads()` in its module
-initializer; `GlobalTestSetup` redirects `GITWIZARD_HOME` independently. Follow
-MFTLib's linked test-isolation contract.
+Tests supply owned cache directories and synthetic journal windows; `GlobalTestSetup`
+redirects `GITWIZARD_HOME`. [Wall-clock ban](docs/testing.md#wall-clock-ban):
+`GitWizardTests/BannedSymbols.txt` makes real time build error RS0030. Inject `TimeProvider`,
+advance a `FakeTimeProvider`, await signals. Never suppress RS0030 or exempt a site; a symbol
+joins the list once its last use is converted.
 
 `AgentInstructionsTests` guards this file below 15000 characters, every
 blank-line-delimited block below 3000, linked docs, documented CLI flags and
@@ -94,20 +98,20 @@ git clean -ffxd && ./init.sh --build
 ```
 
 Regenerate agent files after clean/upgrades: `aislop hook install claude --project`.
-Init also restores these and optional provisioner-owned settings. Keep it idempotent.
-Verify post-clean locally for init/build-input changes; CI `init-verify`
-runs only after non-pin-only main pushes, not PRs.
+Init also restores these. Keep it idempotent.
+Verify post-clean locally for init/submodule/build-input changes; CI `init-verify`
+runs on `main` pushes except report-only ones, not PRs.
 
 ## Local CI preflight
 
 Run `bash tools/ci-preflight.sh --all` before pushing, or
-`bash tools/ci-preflight.sh --changed-from main`. Scopes: `restore`,
+`bash tools/ci-preflight.sh --changed-from main`. Scopes: `native`, `restore`,
 `format`, `build`, `inspect`, `test`, `coverage`, `contracts`, `aislop`.
 Every selected gate finishes even after failure.
 
 Preserve preflight protocol 1: clean, unchanged-HEAD runs mint
 `pr-crew/preflight-stamp.json`; targeted runs invalidate it. Windows runs InspectCode;
-Linux and Windows each enforce the 90% line coverage floor independently. Share recipes in `ci/gates.sh`, `ci/windows-gates.ps1`,
+the nightly enforces tracked line thresholds per platform, PR coverage is advisory. Share recipes in `ci/gates.sh`, `ci/windows-gates.ps1`,
 `ci/aislop-gate.sh`. Prepare pinned scanner: `bash ci/aislop-gate.sh prepare`.
 Keep tools outside the checkout (`AISLOP_TOOL_DIRECTORY` overrides state cache).
 Contract tests redirect stamp/state/results to owned temporary paths.
@@ -120,7 +124,7 @@ analyzers/code style/warnings-as-errors and `.editorconfig`: UTF-8 no BOM, CRLF,
 four spaces, PascalCase members/types/const/static-readonly, `_camelCase` private
 and internal fields including mutable static, camelCase locals/parameters. Full
 words; no `m_`/`k_`/`s_`. Keep only RCS1001/RCS1003/RCS1161/RCS1168/RCS1238/RCS1249 enabled by default,
-plus AsyncFixer and CA2000/CA1849/CA2016. InspectCode enforces UseCollectionExpression and
+plus AsyncFixer and CA2000 (not in tests)/CA1849/CA2016. InspectCode enforces UseCollectionExpression and
 EnforceIfStatementBraces; tests gate NUnit2045/NUnit2056.
 
 Run `dotnet format git-wizard.slnx --verify-no-changes`; use
@@ -171,8 +175,9 @@ root; hidden paths default included. Temp fixtures opt in explicitly.
 
 Only complete discovery publishes globally; complete-empty clears. Unusable
 preserves list/report, without automatic crawl/second elevation. Partial retains
-failed/unobserved scope, never treats zero as globally empty. Preserve report
-exit 3 (explicit paths unaffected). Ordinary Refresh uses cached membership;
+failed/unobserved scope, never treats zero as globally empty. Preserve report and
+`prune --apply` exit 3 (`--paths` unaffected); read-only inventory/`--scan-only`
+exit 5 on partial. Ordinary Refresh uses cached membership;
 Rebuild/Shift+Refresh and non-explicit sweeps scan without clearing caches first.
 
 Never unlink active index locks. Use `MftIndexCacheMaintenance`/library clearing.

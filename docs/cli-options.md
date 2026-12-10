@@ -39,13 +39,13 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 
 ## Inventory subcommands
 
-`tags`, `branches` and `prune` share paths, filter, save-path, config-path, print-minified,
+`tags`, `branches` and `prune` share paths, filter, save-path, config-path, minified, print-minified,
 no-mft, verbose, silent and help from the table above. Those root options mean the same before or after the subcommand: `git-wizard --no-mft tags` equals `git-wizard tags --no-mft`. A value given in both places resolves to the one after the subcommand. Any other root option before a subcommand, such as `git-wizard --watch tags`, exits 2 naming the option and the subcommand.
 
 | Flag | Command | Meaning |
 | --- | --- | --- |
 | `--match` | tags | Tag glob (`-m`), default `*`. |
-| `--not-merged` | branches | Keep branches not merged into the supplied branch (default repository branch if omitted). |
+| `--not-merged` | branches | Keep only branches not merged into the supplied branch (a value is required). Without the flag no merged filter is applied and each repository's default branch is the divergence base. |
 | `--not` | branches | Alias of not-merged. |
 | `--local-only` | branches | Keep unmerged branches with commits on no remote-tracking ref, and unmerged stashes. |
 | `--branches` | prune | Consider local branches (neither flag means branches and stashes). |

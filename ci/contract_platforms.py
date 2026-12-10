@@ -22,6 +22,10 @@ CLASSIFICATION = {
         LINUX,
         "reads the workflow and config text",
     ),
+    "test_aislop_gate": (
+        LINUX,
+        "ci/aislop-gate.sh under bash with stub git, npx and sleep",
+    ),
     "test_aislop_report_summary": (
         LINUX,
         "runs ci/aislop-report-summary.js under node over a JSON fixture",
@@ -84,6 +88,10 @@ CLASSIFICATION = {
     "test_release_cleanup": (
         LINUX,
         "release cleanup script under POSIX bash with stubs",
+    ),
+    "test_windows_native_gate": (
+        LINUX,
+        "ci/gates.sh as a simulated Windows host with logging pwsh and dotnet stubs under bash",
     ),
     "test_verify_windows": (
         LINUX,

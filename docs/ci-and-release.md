@@ -292,7 +292,9 @@ deleting `WINDOWS_CI`, rerun the full workflow for that tag. Running Windows CI 
 ## Verification sources
 
 `tools/ci-preflight.sh` / `ci/preflight.py` implement host selection, aggregation,
-stamp publication and skip reporting; `ci/test_preflight.py` tests those paths.
+stamp publication and skip reporting; `ci/test_preflight.py` tests those paths, `ci/test_aislop_gate.py` tests
+`ci/aislop-gate.sh`, and `ci/test_windows_native_gate.py` tests the Windows native gate; all three share the scratch-directory
+fixture in `ci/preflight_scratch.py`.
 Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts install them through
 `ci/fake_executables.py` (`ci/test_fake_executables.py` tests it): LF scripts, bash must resolve every
 fake name into the fake directory first or the test fails, and git discovery stops at the scratch

@@ -465,16 +465,6 @@ public class GitWizardRepositoryRefreshTests
         Assert.That(repository.RefreshTimeSeconds, Is.EqualTo(0.5));
     }
 
-    sealed class RecordedTimestampClock(params double[] timestampsInSeconds) : TimeProvider
-    {
-        int _index;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public override long GetTimestamp() =>
-            TimeSpan.FromSeconds(timestampsInSeconds[_index++]).Ticks;
-    }
-
     [Test]
     [NonParallelizable]
     public void Refresh_VanishedWorkingDirectory_LogsDebugNotError()

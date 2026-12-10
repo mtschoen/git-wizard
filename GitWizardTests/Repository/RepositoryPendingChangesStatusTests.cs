@@ -434,16 +434,6 @@ public class RepositoryPendingChangesStatusTests
         Assert.CatchAsync<OperationCanceledException>(async () => await reading.ConfigureAwait(false));
     }
 
-    sealed class RecordedTimestampClock(params double[] timestampsInSeconds) : TimeProvider
-    {
-        int _index;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public override long GetTimestamp() =>
-            TimeSpan.FromSeconds(timestampsInSeconds[_index++]).Ticks;
-    }
-
     [TestCase("1 .M", "Invalid porcelain v2 status columns", TestName = "Parse_OrdinaryRecordWithTooFewColumns_IsRejected")]
     [TestCase("2 R. N... 100644 100644 100644 a b R100 new.txt\0", "Missing porcelain v2 rename source", TestName = "Parse_RenameWithoutItsSourceRecord_IsRejected")]
     public void Parse_MalformedRecord_IsRejectedWithTheReason(string output, string expectedMessage)

@@ -267,6 +267,14 @@ the main doubles and fixtures are inventoried below.
 - `RefreshOverlapProbe`: Records the thread and concurrency of each nested refresh's phase 0, so a test asserts nested refreshes ran inline on the outer refresh's worker.
 - `TimerSignalingClock` / `PacedVolumeChangeSource`: A `FakeTimeProvider` that reports each timer it creates, and a volume source whose batches the test writes one at a time; together they drive `RepositoryWatchService` debounce windows without real time.
 - `ChildProcessWaits`: Untimed `WaitForExit` for a real child process; cancelling the test's token kills the process tree.
+- `ControlledDelayClock`: A `TimeProvider` that exposes the timer it creates, so a test advances a delay by hand instead of waiting for it.
+- `FrozenCacheClock`: A `TimeProvider` whose `GetUtcNow` is one fixed instant, for cache-age assertions.
+- `RecordedTimestampClock`: A `TimeProvider` constructed with timestamps in seconds whose successive `GetTimestamp` reads return the corresponding ticks, for elapsed-time assertions.
+- `StubUiDispatcher` / `ReentrantUiDispatcher`: Synchronous `IUiDispatcher` doubles; the stub runs every action inline as the UI thread, and the reentrant one runs one continuation as soon as a condition becomes true inside a dispatch.
+- `StubUserDialogs` / `StubClipboardService` / `StubFolderPicker`: Recording doubles for the desktop dialog, clipboard and folder-picker interfaces, with scripted results.
+- `TempRepoFixture`: A throwaway libgit2 repository in a temp directory, for pending-change and unpushed-commit state.
+- `GitScenarioRepo`: A throwaway repository driven through the git CLI for merge-detection and prune scenarios (squash and rebase merges, stashes, worktrees, a bare origin).
+- `PackedIndexFixture` / `IndexOwnerFixture` / `IndexCacheFixture`: Synthetic packed MFT index blocks, an index owner built over them, and an on-disk index cache directory, so index-backed tests need no real volume.
 
 ### Scaffolding regression checks
 

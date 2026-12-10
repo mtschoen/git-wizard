@@ -3,6 +3,7 @@ using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.UI;
 
@@ -11,12 +12,6 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class MainViewModelLiveReadinessTests
 {
-
-    sealed class FixedClock : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
-    }
-
     [Test]
     public async Task ReadinessDetailsReachTooltipAndCachePanelThroughDispatcher()
     {
@@ -198,7 +193,7 @@ public class MainViewModelLiveReadinessTests
     {
         var sourceReady = new TaskCompletionSource<ReadinessVolumeChangeSource>(TaskCreationOptions.RunContinuationsAsynchronously);
         var dispatcher = new QueuedUiDispatcher();
-        var clock = new FixedClock();
+        var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
         var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
         var cacheModel = viewModel.IndexCache;
         viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);

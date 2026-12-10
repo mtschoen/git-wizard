@@ -1,6 +1,7 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -336,10 +337,5 @@ public class GitWizardReportProbeDecisionTests
         new(handler, FetchRemotes: false, DeepRefresh: false, AllBranches: false, ComputeLocalCommitCount: true, cache);
 
     static NonRepositoryProbeCache CreateCache(SortedDictionary<string, NonRepositoryProbeEntry> entries, int capacity) =>
-        new(entries, new FixedClock(ClockTimeUtc), Directory.Exists, _ => NewWriteTimeUtc, capacity);
-
-    sealed class FixedClock(DateTimeOffset utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => utcNow;
-    }
+        new(entries, new FakeTimeProvider(ClockTimeUtc), Directory.Exists, _ => NewWriteTimeUtc, capacity);
 }

@@ -255,8 +255,6 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         GitWizardConfiguration configuration, string[]? repositoryPaths, bool fetchRemotes, bool rebuild = false) =>
         Task.Run(async () =>
         {
-            ClearLegacyIndexCacheIfWindows();
-
             _stopwatch.Restart();
             await using var report = await GitWizardReport.GenerateReportAsync(
                 configuration, repositoryPaths, this, CreateReportOptions(fetchRemotes, rebuild)).ConfigureAwait(false);
@@ -326,20 +324,6 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
 
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);
         });
-
-    void ClearLegacyIndexCacheIfWindows()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var result = MftIndexCacheMaintenance.ClearLegacy(GitWizardApi.GetLocalFilesPath());
-        if (!result.Succeeded)
-        {
-            _errorLog.PostError(_ui, $"Legacy index cache cleanup incomplete:{Environment.NewLine}{result.ToClearText()}");
-        }
-    }
 
     GitWizardReportOptions CreateReportOptions(bool fetchRemotes, bool rebuild) =>
         new()

@@ -234,22 +234,6 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public async Task LegacyDismissalsAreResetWithoutLosingOtherSettings()
-    {
-        var path = GitWizardConfiguration.GetGlobalConfigurationPath();
-        await File.WriteAllTextAsync(path, "{\"ignoredJournalWarnings\":[1],\"forkPath\":\"fixture\"}");
-
-        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(path);
-
-        Assert.That(loaded, Is.Not.Null);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(loaded!.IgnoredJournalWarnings, Is.Empty);
-            Assert.That(loaded.ForkPath, Is.EqualTo("fixture"));
-        }
-    }
-
-    [Test]
     public async Task FullWidthDismissalsRoundTripWithoutLowHalfCollisions()
     {
         const ulong first = 0x0000000100000001;
@@ -265,6 +249,39 @@ public class GitWizardConfigurationTests
         {
             Assert.That(loaded!.IgnoredJournalWarnings, Is.EqualTo([first, second]));
             Assert.That(loaded.IgnoredJournalWarnings, Does.Not.Contain(1UL));
+        }
+    }
+
+    [Test]
+    public async Task LegacyV2DismissalsLoadAndSaveUnderCurrentKey()
+    {
+        const ulong serial = 0x0000000100000001;
+        var legacyPath = Path.Combine(_tempRoot!, "legacy-v2-dismissals.json");
+        await File.WriteAllTextAsync(legacyPath,
+            $$"""
+            {
+              "forkPath": "/custom/fork",
+              "ignoredJournalWarningsV2": [{{serial}}]
+            }
+            """);
+
+        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(legacyPath);
+
+        Assert.That(loaded, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded!.IgnoredJournalWarnings, Is.EqualTo([serial]));
+            Assert.That(loaded.ForkPath, Is.EqualTo("/custom/fork"));
+        }
+
+        var savedPath = Path.Combine(_tempRoot!, "migrated-dismissals.json");
+        await loaded.SaveAsync(savedPath);
+        var savedJson = await File.ReadAllTextAsync(savedPath);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(savedJson, Does.Contain("\"ignoredJournalWarnings\""));
+            Assert.That(savedJson, Does.Contain(serial.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.That(savedJson, Does.Not.Contain("ignoredJournalWarningsV2"));
         }
     }
 

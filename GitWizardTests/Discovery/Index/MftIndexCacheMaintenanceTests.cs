@@ -10,13 +10,9 @@ namespace GitWizardTests;
 public class MftIndexCacheMaintenanceTests
 {
     [Test]
-    public async Task ClearPreservesOwnerDeletesLegacyDirectoriesAndRefreshesInventory()
+    public async Task ClearPreservesOwnerDeletesFreeBlocksAndRefreshesInventory()
     {
         using var files = new IndexCacheFixture();
-        var older = Path.Combine(MftIndexCachePolicy.GetCacheRoot(files.Home), "v1-" + new string('A', 64));
-        Directory.CreateDirectory(older);
-        var olderBlock = SyntheticBlock.CachedPath(older, new VolumeKey('Y'), 1);
-        await File.WriteAllTextAsync(olderBlock, "legacy hashed-directory block");
         var unknown = Path.Combine(MftIndexCachePolicy.GetCacheRoot(files.Home), "unrecognized");
         Directory.CreateDirectory(unknown);
         var unknownBlock = SyntheticBlock.CachedPath(unknown, new VolumeKey('Z'), 1);
@@ -32,14 +28,13 @@ public class MftIndexCacheMaintenanceTests
                     Is.EqualTo(CachedBlockDeletionOutcome.InUse));
                 Assert.That(result.Deletions.Where(row => row.File.Root == new VolumeKey('Y'))
                     .All(row => row.Outcome == CachedBlockDeletionOutcome.Deleted), Is.True);
-                Assert.That(result.Deletions, Has.Count.EqualTo(3));
+                Assert.That(result.Deletions, Has.Count.EqualTo(2));
                 Assert.That(File.Exists(files.OwnedPath), Is.True);
                 Assert.That(File.Exists(files.FreePath), Is.False);
-                Assert.That(File.Exists(olderBlock), Is.False);
                 Assert.That(File.Exists(unknownBlock), Is.True);
                 Assert.That(await File.ReadAllTextAsync(Path.Combine(files.Cache, "unrelated.txt")), Is.EqualTo("keep"));
             }
-            foreach (var path in new[] { files.OwnedPath, files.FreePath, olderBlock })
+            foreach (var path in new[] { files.OwnedPath, files.FreePath })
             {
                 Assert.That(File.Exists(path + ".lock"), Is.True);
             }
@@ -62,43 +57,11 @@ public class MftIndexCacheMaintenanceTests
         Assert.That(MftIndexCacheMaintenance.Clear(files.Home).Deletions, Is.Empty);
     }
 
-    [TestCase("X-00000001.mlix", true)]
-    [TestCase("x-00000001.mlix", false)]
-    public async Task ClearReportsOnlyCanonicalLegacyBlockWithoutDeletingOrLockingIt(string name, bool reportsLegacy)
+    [Test]
+    public void AbsentCacheDoesNotCreateAnIndexDirectory()
     {
         using var files = new PackedIndexFixture();
-        var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
-        Directory.CreateDirectory(cache);
-        var legacyBlock = Path.Combine(cache, name);
-        await File.WriteAllTextAsync(legacyBlock, "legacy 32-bit cache block");
-
         var result = MftIndexCacheMaintenance.Clear(files.DirectoryPath);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Succeeded, Is.EqualTo(!reportsLegacy));
-            if (reportsLegacy)
-            {
-                Assert.That(result.Errors.Single(), Does.Contain(legacyBlock).And.Contain("44dfbbcb"));
-                Assert.That(result.ToClearText(), Does.Contain(legacyBlock));
-            }
-            else
-            {
-                Assert.That(result.Errors, Is.Empty);
-            }
-            Assert.That(File.Exists(legacyBlock), Is.True);
-            Assert.That(File.Exists(legacyBlock + ".lock"), Is.False);
-        }
-    }
-
-    [TestCase(false)]
-    [TestCase(true)]
-    public void AbsentCacheDoesNotCreateAnIndexDirectory(bool legacyOnly)
-    {
-        using var files = new PackedIndexFixture();
-        var result = legacyOnly
-            ? MftIndexCacheMaintenance.ClearLegacy(files.DirectoryPath)
-            : MftIndexCacheMaintenance.Clear(files.DirectoryPath);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Succeeded, Is.True);
@@ -166,12 +129,31 @@ public class MftIndexCacheMaintenanceTests
         }
     }
 
-    [TestCase(true, TestName = "Clear_UnlistableCacheRoot_ReportsTheListingFailure")]
-    [TestCase(false, TestName = "Clear_UnlistableCacheDirectory_ReportsTheDirectoryFailure")]
-    public void Clear_InaccessibleCacheLocation_IsReportedAsAnErrorInsteadOfThrowing(bool denyRoot)
+    [Test]
+    public void Clear_LinkedCacheRoot_SkipsDeletionAndLeavesTargetUntouched()
+    {
+        using var home = new PackedIndexFixture();
+        using var target = new IndexCacheFixture();
+        var linkedRoot = MftIndexCachePolicy.GetCacheRoot(home.DirectoryPath);
+        Directory.CreateSymbolicLink(linkedRoot, MftIndexCachePolicy.GetCacheRoot(target.Home));
+
+        var result = MftIndexCacheMaintenance.Clear(home.DirectoryPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.Deletions, Is.Empty);
+            Assert.That(result.Inventory, Is.Empty);
+            Assert.That(result.Errors, Has.Some.Contains("Skipped linked cache root"));
+            Assert.That(File.Exists(target.FreePath), Is.True);
+        }
+    }
+
+    [Test]
+    public void Clear_UnlistableCacheDirectory_ReportsTheDirectoryFailure()
     {
         using var files = new IndexCacheFixture();
-        var denied = denyRoot ? MftIndexCachePolicy.GetCacheRoot(files.Home) : files.Cache;
+        var denied = files.Cache;
         using var restore = DeniedDirectory.Deny(denied);
 
         var result = MftIndexCacheMaintenance.Clear(files.Home);

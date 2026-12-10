@@ -110,10 +110,8 @@ The command exits after maintenance and takes precedence over other maintenance,
 report and watch flags; it does not scan, request elevation, rebuild a report,
 or restart Live. Help/version and invalid arguments are still handled first.
 
-The clear covers the current policy directory and existing direct
-`mft-index/v1-<64 uppercase hexadecimal characters>` policy directories,
-including superseded v1 policies. Unknown layouts and linked directories are
-not traversed. Each canonical block reports its drive, volume serial, path and
+The clear covers the current policy directory. Unknown layouts and linked
+directories are not traversed. Each canonical block reports its drive, volume serial, path and
 `Deleted`, `InUse`, or `Failed` outcome. Busy blocks remain while other drives
 are attempted. Failure reasons are shown; CLI exit status is 1 for incomplete
 maintenance and 0 for success, including an empty cache. Results are printed
@@ -133,24 +131,6 @@ The old **Clear Cache** / `--clear-cache` still only clears report/list files.
 including after successful block clearing. Configuration and report/list files
 are not removed by **Clear Index Cache**. Recursive discovery on Linux and with
 `--no-mft` walks the root into an uncached enumeration index on every run.
-
-#### Clearing pre-upgrade index blocks
-
-The new CLI reports canonical eight-digit cache blocks as skipped and returns 1;
-it does not lock or delete them. To clear them before or after upgrading, close
-index-owning GitWizard instances and build the [pre-pin revision `44dfbbcb`](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/commit/44dfbbcb76d4292ae93ceac489265fbda9d642ef)
-in a separate checkout. This revision has both the clear command and the MFTLib
-version that locks eight-digit blocks. In Git Bash on Windows with the .NET 10
-SDK, PowerShell 7 and Visual Studio's MSVC C++ workload, run as the cache owner:
-
-```bash
-git clone https://gitea.fleet.sticktoitive.net/schoen/git-wizard.git git-wizard-pre-pin
-cd git-wizard-pre-pin
-git checkout --detach 44dfbbcb76d4292ae93ceac489265fbda9d642ef
-git submodule update --init --recursive
-bash ci/gates.sh native
-dotnet run --project git-wizard/git-wizard.csproj -c Release -- --clear-index-cache
-```
 
 `git-wizard --index-cache-status` reports the current Windows index cache directory, requested and stored cache tags, volume serial, size, directory-entry last-write time and age, validation and availability, then exits without discovery or elevation. Active sessions also report the observed producer and MFT-unavailability reason; an unreported serial prints `unavailable`. Linux and other platforms report that this cache is not applicable. Do not combine the status flag with cache deletion flags. Exit 0 means inspection succeeded, including invalid or busy blocks; exit 1 means inspection failed, and exit 2 means the arguments were invalid.
 
@@ -288,9 +268,8 @@ While Live is running, Settings shows an **Enlarge** button next to each drive h
 elevated broker session without another broker or UAC prompt, rechecks the current size, and
 refuses before elevating when the journal already meets the effective target. The warning text and result message state the needed size, the recommended maximum, and the before/after sizes read back from Windows in bytes;
 NTFS may round the stored maximum, and if Windows accepts the request while keeping the existing maximum, Settings reports the kept size and disables **Enlarge** with the reason rather than claiming the size was applied. **Do not warn again** saves the volume serial in
-`config.json` under `ignoredJournalWarningsV2`, so the preference follows the volume rather than
-its drive letter. The full-width serial upgrade resets dismissals saved under the former
-`ignoredJournalWarnings` key; set them again after upgrading. Other settings are preserved.
+`config.json` under `ignoredJournalWarnings`, so the preference follows the volume rather than
+its drive letter.
 Re-arming refreshes each drive's hint. Stopping Live releases its resources;
 restarting can require a new scan and elevation prompt. Linux fanotify monitoring is unchanged.
 

@@ -175,39 +175,6 @@ else {
     Write-Host 'Once installed, run: aislop hook install claude --project'
 }
 
-# Optional. A clean removes .claude/settings.local.json, which can hold project-scope
-# settings written by external provisioning tooling rather than by hand. If that
-# tooling is on PATH, let it re-apply its own settings; otherwise this is skipped and
-# nothing here depends on it. The feature argument is required, not incidental: a bare
-# `onboard apply` runs the full host pipeline, which is far outside a repository's remit.
-# The same tool ships under several console-script names; use whichever is exposed.
-# The bare name `onboard` is deliberately not among them: it is also the GNOME
-# on-screen keyboard binary at /usr/bin/onboard on Debian and Ubuntu, so probing it
-# would run a GUI keyboard with our arguments on any Linux host that has the package
-# and not this tool. The namespaced names cost nothing - they are entry points of the
-# same installation.
-$provisioner = @('schoen-lab-onboard', 'schoen-lab') |
-    Where-Object { Test-CommandAvailable $_ } |
-    Select-Object -First 1
-
-if ($provisioner) {
-    Write-Host ''
-    Write-Host 'Re-applying provisioned project settings...' -ForegroundColor Cyan
-    Push-Location $repositoryRoot
-    try {
-        & $provisioner apply auto-memory
-        if ($LASTEXITCODE -eq 0) {
-            $completedSteps.Add('Project-scope provisioned settings re-applied')
-        }
-        else {
-            Write-Host "$provisioner apply auto-memory exited with $LASTEXITCODE; continuing." -ForegroundColor Yellow
-        }
-    }
-    finally {
-        Pop-Location
-    }
-}
-
 if ($Build) {
     if (-not $visualStudioPath) {
         Write-Host ''
@@ -272,10 +239,7 @@ if (-not $Build) {
 }
 
 # Every failure path above exits 1 before reaching here, so reaching this line means
-# success. The optional provisioner step is allowed to fail without failing the
-# script, and PowerShell has no success exit code of its own to fall back on: without
-# this line, the process exit code trails whatever native command last set
-# $LASTEXITCODE, which can be the provisioner's non-zero status even though the run
-# succeeded. That breaks the documented `git clean -ffxd && .\init.ps1` chain on a
-# successful run, so make the exit code explicit.
+# success. Without an explicit exit 0, $LASTEXITCODE retains whatever non-zero code
+# a prior native probe set, which breaks callers and CI checks that inspect
+# $LASTEXITCODE directly.
 exit 0

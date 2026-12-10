@@ -98,7 +98,7 @@ git clean -ffxd && ./init.sh --build
 ```
 
 Regenerate agent files after clean/upgrades: `aislop hook install claude --project`.
-Init also restores these and optional provisioner-owned settings. Keep it idempotent.
+Init also restores these. Keep it idempotent.
 Verify post-clean locally for init/submodule/build-input changes; CI `init-verify`
 runs on `main` pushes except report-only ones, not PRs.
 

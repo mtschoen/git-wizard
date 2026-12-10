@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
@@ -177,7 +176,7 @@ public class MainViewModelPreparedSessionTests
         {
             var starting = viewModel.LiveWatch.ToggleLiveAsync();
             await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
-            await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+            await ViewModelSignals.UntilAsync(viewModel, () => viewModel.LiveWatch.IsLive);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(opens, Is.Zero);
@@ -212,7 +211,4 @@ public class MainViewModelPreparedSessionTests
     static Task<WatchStartupResult> FailIfPrepareWatchIsRequested(
         DiscoveryRequest request, MftIndexSession? prepared, IProgress<WatchStartupProgress>? progress, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("The test prepare seam must not be used after teardown.");
-
-    static Task WaitUntilAsync(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) =>
-        AsyncCondition.WaitUntilAsync(condition, TestTimeouts.HangGuard, expression);
 }

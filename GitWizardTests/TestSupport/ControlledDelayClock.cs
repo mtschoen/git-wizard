@@ -36,9 +36,13 @@ sealed class ControlledDelayClock : TimeProvider
     internal sealed class ScheduledTimer(TimerCallback callback, object? state,
         TimeSpan dueTime, TimeSpan period) : ITimer
     {
+        readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TimeSpan DueTime { get; private set; } = dueTime;
         public TimeSpan Period { get; private set; } = period;
         public bool IsDisposed { get; private set; }
+
+        // Completes when the timer is disposed, so a test awaits a cancellation made off its thread instead of polling IsDisposed.
+        public Task Disposed => _disposed.Task;
 
         public void Fire()
         {
@@ -60,11 +64,15 @@ sealed class ControlledDelayClock : TimeProvider
             return true;
         }
 
-        public void Dispose() => IsDisposed = true;
+        public void Dispose()
+        {
+            IsDisposed = true;
+            _disposed.TrySetResult();
+        }
 
         public ValueTask DisposeAsync()
         {
-            IsDisposed = true;
+            Dispose();
             return ValueTask.CompletedTask;
         }
     }

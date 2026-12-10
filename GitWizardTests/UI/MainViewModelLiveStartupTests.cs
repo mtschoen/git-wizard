@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
@@ -21,10 +20,6 @@ public class MainViewModelLiveStartupTests
         repository.RefreshRemoteUrls(remotes);
         return repository;
     }
-
-    static Task WaitUntilAsync(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) =>
-        AsyncCondition.WaitUntilAsync(condition, TestTimeouts.ShortHangGuard, expression);
-
 
     [Test]
     public async Task DriveFailureUpdatesLiveWarningWithoutRepositoryEvent()
@@ -163,7 +158,7 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => viewModel.LiveWatch.IsLive);
+        await ViewModelSignals.UntilAsync(viewModel, () => viewModel.LiveWatch.IsLive);
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
@@ -202,10 +197,10 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
 
         source.KillSource("driver hiccup");
-        await WaitUntilAsync(() => !viewModel.LiveWatch.IsLive);
+        await ViewModelSignals.UntilAsync(viewModel, () => !viewModel.LiveWatch.IsLive);
         await startTask;
 
         Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("driver hiccup"));
@@ -226,7 +221,7 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => viewModel.StatusHeader.HeaderText.Contains("drive not ready"));
+        await ViewModelSignals.UntilAsync(viewModel, () => viewModel.StatusHeader.HeaderText.Contains("drive not ready"));
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
@@ -263,10 +258,10 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
 
         source.KillSource("driver hiccup");
-        await WaitUntilAsync(() => !viewModel.LiveWatch.IsLive);
+        await ViewModelSignals.UntilAsync(viewModel, () => !viewModel.LiveWatch.IsLive);
         await startTask;
 
         Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("scan errors: D: drive not ready"));
@@ -288,7 +283,7 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => source.IsArmed);
+        await source.Armed;
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
@@ -314,7 +309,8 @@ public class MainViewModelLiveStartupTests
                 new VolumeChangeEntry(oldPath, VolumeEntryKind.Deleted),
                 new VolumeChangeEntry(fixture.Path, VolumeEntryKind.MovedIn),
             ]);
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher);
         viewModel.RepositoryList.AddRepository(Repo(oldPath, remoteUrl), streaming: false);
         viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
             FakeLiveStartup.FromSourceArmedAsync(new ScriptedVolumeChangeSource([batch]), request, cancellationToken);
@@ -323,9 +319,9 @@ public class MainViewModelLiveStartupTests
         await viewModel.LiveWatch.ToggleLiveAsync();
 
         // The Created application awaits a real Refresh on a thread pool thread, and an
-        // uncorrelated Deleted only expires after the rename-correlation window, so poll for the
+        // uncorrelated Deleted only expires after the rename-correlation window, so wait for the
         // settled end state instead of asserting intermediate counts.
-        await WaitUntilAsync(() =>
+        await dispatcher.DrainUntilAsync(() =>
         {
             var paths = viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory).ToList();
             return paths.Count == 1 && paths[0] == fixture.Path;
@@ -344,7 +340,8 @@ public class MainViewModelLiveStartupTests
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repositoryPath = fixture.Path;
         var source = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
-        var viewModel = NewViewModel();
+        var dispatcher = new QueuedUiDispatcher();
+        await using var viewModel = TestViewModels.Create(dispatcher: dispatcher);
         viewModel.RepositoryList.AddRepository(Repo("/stale"), streaming: false);
         viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
             FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken,
@@ -356,12 +353,14 @@ public class MainViewModelLiveStartupTests
         // The coordinator's startup inventory claims only the fixture repository: the stale
         // row leaves and the repository created while Live was closed enters, before any
         // watch event is applied.
-        await WaitUntilAsync(() => viewModel.RepositoryList.RepositoryMap.TryGetValue(repositoryPath, out var row) &&
-                                   row.Status == RefreshStatus.Success);
+        await dispatcher.DrainUntilAsync(() =>
+            viewModel.RepositoryList.RepositoryMap.TryGetValue(repositoryPath, out var row) &&
+            row.Status == RefreshStatus.Success);
         Assert.That(viewModel.RepositoryList.Repositories.Select(node => node.WorkingDirectory), Is.EqualTo([repositoryPath]));
 
         await viewModel.LiveWatch.ToggleLiveAsync();
         await startTask;
+        dispatcher.Drain();
     }
 
     [Test]
@@ -374,7 +373,7 @@ public class MainViewModelLiveStartupTests
         viewModel.LiveWatch.IsElevated = () => false;
 
         var startTask = viewModel.LiveWatch.ToggleLiveAsync();
-        await WaitUntilAsync(() => viewModel.StatusHeader.HeaderText.Contains("could not start"));
+        await ViewModelSignals.UntilAsync(viewModel, () => viewModel.StatusHeader.HeaderText.Contains("could not start"));
         await startTask;
 
         using (Assert.EnterMultipleScope())

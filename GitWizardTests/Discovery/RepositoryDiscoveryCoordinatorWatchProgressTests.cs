@@ -34,11 +34,11 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
         var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = [treePath] }, DiscoveryPurpose.Watch, false, false, []);
-        var reports = new List<WatchStartupProgress>();
+        var reports = new AwaitableLog<WatchStartupProgress>();
         var progress = new SynchronousProgress<WatchStartupProgress>(reports.Add);
         var preparing = coordinator.PrepareWatchAsync(request, session, progress, CancellationToken.None);
         await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
-        await AsyncCondition.WaitUntilAsync(() => reports.Any(r => r.Readiness?.TryGet("X", out var x) == true && x.State == VolumeWatchState.CatchingUp));
+        await reports.WhenAsync(r => r.Readiness?.TryGet("X", out var x) == true && x.State == VolumeWatchState.CatchingUp);
         await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await preparing;
         using (Assert.EnterMultipleScope())
@@ -82,7 +82,7 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
         files.AddMarker("repo");
         var scripted = new ScriptedWatchSource();
         var treePath = files.TreePath;
-        var connectionFired = false;
+        var connectionFired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var broker = new BlockBrokerFixture();
         broker.GrowUsnJournal = (_, target, allowAboveMaximumRecommendedSize) =>
             BlockBrokerFixture.SimulateGrow(target, allowAboveMaximumRecommendedSize);
@@ -91,7 +91,7 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
         // and the fixture disposes the in-process process it launched.
         var brokerSession = BrokerTestHarness.CreateSession(cancellationToken =>
         {
-            connectionFired = true;
+            connectionFired.TrySetResult();
             return connectAsync(cancellationToken);
         });
         var session = new MftIndexSession(
@@ -114,7 +114,7 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
         var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = [treePath] }, DiscoveryPurpose.Watch, false, false, []);
-        var reports = new List<WatchStartupProgress>();
+        var reports = new AwaitableLog<WatchStartupProgress>();
         var progress = new SynchronousProgress<WatchStartupProgress>(reports.Add);
 
         // Manually trigger the session's first use during catch-up to simulate deferred warm-start watch connection
@@ -123,8 +123,8 @@ public class RepositoryDiscoveryCoordinatorWatchProgressTests
 
         var preparing = coordinator.PrepareWatchAsync(request, session, progress, CancellationToken.None);
         await started;
-        await AsyncCondition.WaitUntilAsync(() => connectionFired);
-        await AsyncCondition.WaitUntilAsync(() => reports.Any(r => r.Phase == WatchStartupPhase.BrokerConnected));
+        await connectionFired.Task;
+        await reports.WhenAsync(r => r.Phase == WatchStartupPhase.BrokerConnected);
         await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
         await using var startup = await preparing;
 

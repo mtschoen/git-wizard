@@ -167,15 +167,12 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         Assert.That(async () => await arm, Throws.InstanceOf<OperationCanceledException>());
         var disposal = source.DisposeAsync().AsTask();
         await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeEndOfInput);
-        ControlledDelayClock.ScheduledTimer? fired = null;
         while (!disposal.IsCompleted)
         {
-            await AsyncCondition.WaitUntilAsync(() => disposal.IsCompleted || (clock.Timer is { } timer && !ReferenceEquals(timer, fired)),
-                TestTimeouts.ShortHangGuard);
-            if (!disposal.IsCompleted)
+            var nextTimer = clock.NextTimerAsync().AsTask();
+            if (await Task.WhenAny(disposal, nextTimer) == nextTimer)
             {
-                fired = clock.Timer!;
-                fired.Fire();
+                (await nextTimer).Fire();
             }
         }
 
@@ -287,9 +284,9 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         {
             _ = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
             var disposal = source.DisposeAsync().AsTask();
-            await AsyncCondition.WaitUntilAsync(() => clock.Timer is not null, TestTimeouts.ShortHangGuard);
+            var timer = await clock.NextTimerAsync();
             Assert.That(disposal.IsCompleted, Is.False);
-            clock.Timer!.Fire();
+            timer.Fire();
             await disposal;
 
             using (Assert.EnterMultipleScope())

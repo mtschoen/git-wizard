@@ -102,13 +102,13 @@ public class RepositoryCommandsViewModelTests
         var repository = new GitWizardRepository(fixture.Path);
         repository.Refresh();
         var node = new RepositoryNodeViewModel(repository);
-        var updated = 0;
-        node.PropertyChanged += (_, _) => Interlocked.Increment(ref updated);
+        var updated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        node.PropertyChanged += (_, _) => updated.TrySetResult();
         await using var viewModel = TestViewModels.Create();
 
         viewModel.Commands.CheckoutMatchingBranch(node);
 
-        await AsyncCondition.WaitUntilAsync(() => Volatile.Read(ref updated) > 0);
+        await updated.Task;
         Assert.That(viewModel.ErrorLog.Count, Is.EqualTo(0));
     }
 

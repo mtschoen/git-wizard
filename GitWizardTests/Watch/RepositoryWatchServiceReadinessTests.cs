@@ -1,7 +1,6 @@
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -33,18 +32,32 @@ public class RepositoryWatchServiceReadinessTests
     {
         public readonly List<WatchReadiness> Ready = [];
         public readonly List<VolumeReadinessSnapshot> Snapshots = [];
-        public readonly List<string> Stopped = [];
-        public bool StartedRaised;
+        readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly TaskCompletionSource _firstReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly TaskCompletionSource _firstStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int _stoppedCount;
+        public Task StartedRaised => _started.Task;
+        public Task FirstReady => _firstReady.Task;
+        public Task FirstStopped => _firstStopped.Task;
+        public int StoppedCount => Volatile.Read(ref _stoppedCount);
         public Task Pump = Task.CompletedTask;
         readonly CancellationTokenSource _cancellation = new();
 
         public static Run Start(RepositoryWatchService service, CancellationToken? token = null)
         {
             var run = new Run();
-            service.Ready += run.Ready.Add;
+            service.Ready += readiness =>
+            {
+                run.Ready.Add(readiness);
+                run._firstReady.TrySetResult();
+            };
             service.VolumeReadinessChanged += run.Snapshots.Add;
-            service.Stopped += run.Stopped.Add;
-            service.Started += () => run.StartedRaised = true;
+            service.Stopped += _ =>
+            {
+                Interlocked.Increment(ref run._stoppedCount);
+                run._firstStopped.TrySetResult();
+            };
+            service.Started += () => run._started.TrySetResult();
             run.Pump = Task.Run(async () =>
             {
                 try
@@ -71,7 +84,7 @@ public class RepositoryWatchServiceReadinessTests
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
         await source.Started;
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         Assert.That(run.Ready, Is.Empty, "Started is not a readiness fence.");
 
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
@@ -106,7 +119,7 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"X:\repo", @"Y:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.SetVolume(VolumeWatchStatus.Excluded("Y", VolumeBlockOrigin.Unknown, "Drive is Offline."));
         Assert.That(run.Ready, Is.Empty);
@@ -126,11 +139,14 @@ public class RepositoryWatchServiceReadinessTests
         source.SetVolume(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await WaitUntilAsync(() => run.Ready.Count == 1);
+        await run.FirstReady;
+        source.Complete();
+        await run.Pump;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(run.Snapshots[0].Volumes.Single().State, Is.EqualTo(VolumeWatchState.CaughtUp),
                     "The snapshot read at subscribe time must be forwarded.");
+            Assert.That(run.Ready, Has.Count.EqualTo(1));
             Assert.That(run.Ready[0].CaughtUpVolumes, Is.EqualTo(["X"]));
         }
     }
@@ -175,7 +191,7 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         source.SetVolume(VolumeWatchStatus.Excluded("X", VolumeBlockOrigin.Unknown, "cannot scan X"));
         using (Assert.EnterMultipleScope())
         {
@@ -183,8 +199,12 @@ public class RepositoryWatchServiceReadinessTests
             Assert.That(run.Ready, Is.Empty, "A settled snapshot with no caught-up drive is not ready.");
         }
         source.KillSource("No requested drives could be watched.");
-        await WaitUntilAsync(() => run.Stopped.Count == 1);
-        Assert.That(run.Ready, Is.Empty);
+        await run.FirstStopped;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(run.StoppedCount, Is.EqualTo(1));
+            Assert.That(run.Ready, Is.Empty);
+        }
     }
 
     [Test]
@@ -194,7 +214,7 @@ public class RepositoryWatchServiceReadinessTests
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         using var cancellation = new CancellationTokenSource();
         await using var run = Run.Start(service, cancellation.Token);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         await cancellation.CancelAsync();
         await run.Pump;
@@ -212,11 +232,15 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.KillThenSettle("broker died", VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
-        await WaitUntilAsync(() => run.Stopped.Count == 1);
-        Assert.That(run.Ready, Is.Empty, "A settle observed after death must not produce a marker.");
+        await run.FirstStopped;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(run.StoppedCount, Is.EqualTo(1));
+            Assert.That(run.Ready, Is.Empty, "A settle observed after death must not produce a marker.");
+        }
     }
 
     [Test]
@@ -225,10 +249,10 @@ public class RepositoryWatchServiceReadinessTests
         await using var source = new ReadinessVolumeChangeSource();
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var run = Run.Start(service);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.Fail(new InvalidOperationException("subscriber failed"));
-        await WaitUntilAsync(() => run.Pump.IsCompleted);
+        await Task.WhenAny(run.Pump);
         source.SetVolume(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
         using (Assert.EnterMultipleScope())
         {
@@ -283,7 +307,7 @@ public class RepositoryWatchServiceReadinessTests
         source.Fail(new InvalidOperationException("immediate source failure"));
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var run = Run.Start(service);
-        await WaitUntilAsync(() => run.Pump.IsCompleted);
+        await Task.WhenAny(run.Pump);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(run.Ready, Is.Empty);
@@ -304,7 +328,7 @@ public class RepositoryWatchServiceReadinessTests
         Assert.That(run.Ready, Is.Empty, "The read was only started, not confirmed running by the pump itself.");
 
         source.SignalPumpStarted();
-        await WaitUntilAsync(() => run.Ready.Count == 1);
+        await run.FirstReady;
         Assert.That(run.Ready, Has.Count.EqualTo(1));
         Assert.That(run.Ready[0].Mode, Is.EqualTo(WatchReadinessMode.PumpActive));
     }
@@ -320,7 +344,7 @@ public class RepositoryWatchServiceReadinessTests
         var run = Run.Start(service);
         await source.Started;
         source.SignalPumpStarted();
-        await WaitUntilAsync(() => run.Pump.IsCompleted);
+        await Task.WhenAny(run.Pump);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(run.Ready, Is.Empty, "The first read already ended the stream; that is source death, not readiness.");
@@ -346,13 +370,13 @@ public class RepositoryWatchServiceReadinessTests
 
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         await using var run = Run.Start(service);
-        await WaitUntilAsync(() => run.StartedRaised);
+        await run.StartedRaised;
 
         var latestSnapshot = source.Readiness
             .With(VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));
         source.SetSnapshot(latestSnapshot);
 
-        await WaitUntilAsync(() => run.Ready.Count == 1);
+        await run.FirstReady;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(run.Ready, Has.Count.EqualTo(1));

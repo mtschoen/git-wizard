@@ -1,12 +1,19 @@
+using System.Threading.Channels;
+
 namespace GitWizardTests.TestSupport;
 
 sealed class ControlledDelayClock : TimeProvider
 {
     long _timestamp;
+    readonly Channel<ScheduledTimer> _createdTimers = Channel.CreateUnbounded<ScheduledTimer>();
 
     public ScheduledTimer? Timer { get; private set; }
 
     public int CreatedTimerCount { get; private set; }
+
+    // Completes with each timer in creation order, once per timer, so a test awaits the arming instead of polling Timer.
+    public ValueTask<ScheduledTimer> NextTimerAsync(CancellationToken cancellationToken = default) =>
+        _createdTimers.Reader.ReadAsync(cancellationToken);
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -20,7 +27,10 @@ sealed class ControlledDelayClock : TimeProvider
         TimeSpan dueTime, TimeSpan period)
     {
         CreatedTimerCount++;
-        return Timer = new ScheduledTimer(callback, state, dueTime, period);
+        var timer = new ScheduledTimer(callback, state, dueTime, period);
+        Timer = timer;
+        _createdTimers.Writer.TryWrite(timer);
+        return timer;
     }
 
     internal sealed class ScheduledTimer(TimerCallback callback, object? state,

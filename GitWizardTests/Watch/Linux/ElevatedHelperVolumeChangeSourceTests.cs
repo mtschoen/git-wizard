@@ -120,8 +120,8 @@ public class ElevatedHelperVolumeChangeSourceTests
     {
         await using var pipes = new HelperPipes();
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        var deaths = new List<string>();
-        source.SourceDied += deaths.Add;
+        var deaths = new DeathLog();
+        source.SourceDied += deaths.Record;
 
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await pipes.ExitAsync(exitCode);
@@ -170,12 +170,13 @@ public class ElevatedHelperVolumeChangeSourceTests
         await using var pipes = new HelperPipes();
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
 
+        var volumesApplied = ReadinessWithVolumeCount(source, 3);
         var arm = source.ArmAndCatchUpAsync([upper, lower, "relative/root"], CancellationToken.None);
         await AnswerArmAsync(pipes, new Dictionary<string, string> { [lower] = "mark failed" },
             VolumeWatchStatus.CaughtUp(upper, VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.Excluded(lower, VolumeBlockOrigin.Unknown, "mark failed"));
         await arm;
-        await AsyncCondition.WaitUntilAsync(() => source.Readiness.Volumes.Count == 3, TestTimeouts.ShortHangGuard);
+        await volumesApplied;
 
         using (Assert.EnterMultipleScope())
         {
@@ -194,6 +195,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
+        var volumesApplied = ReadinessWithVolumeCount(source, 5);
 
         var arm = source.ArmAndCatchUpAsync([upper, lower, "/b/two", "/a/one", "relative/root"], CancellationToken.None);
         await AnswerArmAsync(pipes, null,
@@ -202,7 +204,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             VolumeWatchStatus.CaughtUp("/b/two", VolumeBlockOrigin.Unknown),
             VolumeWatchStatus.CaughtUp("/a/one", VolumeBlockOrigin.Unknown));
         await arm;
-        await AsyncCondition.WaitUntilAsync(() => source.Readiness.Volumes.Count == 5, TestTimeouts.ShortHangGuard);
+        await volumesApplied;
 
         using (Assert.EnterMultipleScope())
         {
@@ -236,8 +238,8 @@ public class ElevatedHelperVolumeChangeSourceTests
     {
         await using var pipes = new HelperPipes();
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        var deaths = new List<string>();
-        source.SourceDied += deaths.Add;
+        var deaths = new DeathLog();
+        source.SourceDied += deaths.Record;
         var arm = source.ArmAndCatchUpAsync(["/x/Repos", "/x/repos", "/y/other"], CancellationToken.None);
         await AnswerArmAsync(pipes, readiness:
         [
@@ -251,7 +253,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
         await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
-        await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
+        await deaths.Died;
 
         using (Assert.EnterMultipleScope())
         {
@@ -265,13 +267,40 @@ public class ElevatedHelperVolumeChangeSourceTests
         }
     }
 
+    // Completes when the source publishes a readiness snapshot holding the given number of volumes.
+    static Task ReadinessWithVolumeCount(ElevatedHelperVolumeChangeSource source, int count)
+    {
+        var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.ReadinessChanged += snapshot =>
+        {
+            if (snapshot.Volumes.Count == count)
+            {
+                applied.TrySetResult();
+            }
+        };
+        return applied.Task;
+    }
+
+    sealed class DeathLog : List<string>
+    {
+        readonly TaskCompletionSource _died = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Died => _died.Task;
+
+        public void Record(string reason)
+        {
+            Add(reason);
+            _died.TrySetResult();
+        }
+    }
+
     static readonly string[] DeathRoots = ["/x/Repos", "/x/repos", "/y/other"];
 
     // Arms DeathRoots with /x/repos excluded at startup, as the helper's settled arm readiness reports it.
-    static async Task<ElevatedHelperVolumeChangeSource> ArmWithOneRootExcludedAsync(HelperPipes pipes, List<string> deaths)
+    static async Task<ElevatedHelperVolumeChangeSource> ArmWithOneRootExcludedAsync(HelperPipes pipes, DeathLog deaths)
     {
         var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        source.SourceDied += deaths.Add;
+        source.SourceDied += deaths.Record;
         var arm = source.ArmAndCatchUpAsync(DeathRoots, CancellationToken.None);
         await AnswerArmAsync(pipes, new Dictionary<string, string> { ["/x/repos"] = "mark failed at startup" }, readiness:
         [
@@ -287,7 +316,7 @@ public class ElevatedHelperVolumeChangeSourceTests
     public async Task HelperTerminalReadinessThenDied_KeepsAnEarlierExclusionAndRaisesOneReadinessEvent()
     {
         await using var pipes = new HelperPipes();
-        var deaths = new List<string>();
+        var deaths = new DeathLog();
         await using var source = await ArmWithOneRootExcludedAsync(pipes, deaths);
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
@@ -301,7 +330,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         ]));
         await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
         await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
-        await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
+        await deaths.Died;
 
         using (Assert.EnterMultipleScope())
         {
@@ -321,7 +350,7 @@ public class ElevatedHelperVolumeChangeSourceTests
     public async Task HelperDeathWithoutTerminalReadiness_ExcludesOnlyTheActiveRootsInOneReadinessEvent(bool diedFrame)
     {
         await using var pipes = new HelperPipes();
-        var deaths = new List<string>();
+        var deaths = new DeathLog();
         await using var source = await ArmWithOneRootExcludedAsync(pipes, deaths);
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
@@ -332,7 +361,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         }
 
         await pipes.ExitAsync(diedFrame ? LinuxWatchHelperHost.ExitCodeSourceEnded : 0);
-        await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
+        await deaths.Died;
         var reason = deaths.Single();
 
         using (Assert.EnterMultipleScope())
@@ -507,8 +536,8 @@ public class ElevatedHelperVolumeChangeSourceTests
     {
         await using var pipes = new HelperPipes();
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        var deaths = new List<string>();
-        source.SourceDied += deaths.Add;
+        var deaths = new DeathLog();
+        source.SourceDied += deaths.Record;
         var detached = new List<string>();
         source.SourceDied += detached.Add;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
@@ -518,7 +547,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         source.SourceDied -= detached.Add;
         await pipes.SendFrameAsync(new DiedFrame("fanotify event queue overflowed."));
         await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
-        await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
+        await deaths.Died;
         var late = new List<string>();
         source.SourceDied += late.Add;
         var batches = new List<VolumeChangeBatch>();
@@ -542,14 +571,14 @@ public class ElevatedHelperVolumeChangeSourceTests
     {
         await using var pipes = new HelperPipes();
         await using var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        var deaths = new List<string>();
-        source.SourceDied += deaths.Add;
+        var deaths = new DeathLog();
+        source.SourceDied += deaths.Record;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
         await arm;
 
         await pipes.ExitAsync(0);
-        await AsyncCondition.WaitUntilAsync(() => deaths.Count > 0, TestTimeouts.ShortHangGuard);
+        await deaths.Died;
 
         Assert.That(deaths, Is.EqualTo(["The elevated Live helper ended unexpectedly (exit code 0)."]));
     }
@@ -559,8 +588,8 @@ public class ElevatedHelperVolumeChangeSourceTests
     {
         await using var pipes = new HelperPipes { ExitWhenClientInputCloses = false };
         var source = CreateSource(new RecordingLauncher(pipes).Launch);
-        var deaths = new List<string>();
-        source.SourceDied += deaths.Add;
+        var deaths = new DeathLog();
+        source.SourceDied += deaths.Record;
         var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
         await AnswerArmAsync(pipes);
         await arm;
@@ -591,9 +620,9 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         var disposal = source.DisposeAsync().AsTask();
         Assert.That(await pipes.ReadRequestAsync(), Is.Null);
-        await AsyncCondition.WaitUntilAsync(() => clock.Timer is not null, TestTimeouts.ShortHangGuard);
+        var timer = await clock.NextTimerAsync();
         Assert.That(disposal.IsCompleted, Is.False);
-        clock.Timer!.Fire();
+        timer.Fire();
 
         await disposal;
     }

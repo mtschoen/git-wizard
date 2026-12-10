@@ -13,17 +13,17 @@ public class MainViewModelPrePopulateTests
 
 
     [Test]
-    public void PrePopulateFromReport_AddsCachedReposToUi_WhenNoFilterOrGroup()
+    public async Task PrePopulateFromReport_AddsCachedReposToUi_WhenNoFilterOrGroup()
     {
         using var sandbox = new LocalFilesSandbox();
         // Create a cached report with two repos.
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         // Also write the cached repo paths.
-        GitWizardApi.SaveCachedRepositoryPaths(["/repos/alpha", "/repos/beta"]);
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
 
         var vm = CreateViewModel();
 

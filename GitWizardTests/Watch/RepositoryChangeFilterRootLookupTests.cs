@@ -49,7 +49,13 @@ public class RepositoryChangeFilterRootLookupTests
 
     static WatchPath? ReferenceDeleted(IEnumerable<WatchPath> roots, WatchPath path) =>
         roots.OrderByDescending(root => root.Comparison.Length)
-            .Where(root => path.IsEqualTo(root) || path.IsEqualToChildOf(root, ".git")).Cast<WatchPath?>().FirstOrDefault();
+            .Where(root => path.IsEqualTo(root) || IsGitDirectoryOf(path, root)).Cast<WatchPath?>().FirstOrDefault();
+
+    static bool IsGitDirectoryOf(WatchPath path, WatchPath root) =>
+        path.IsWindows == root.IsWindows
+        && path.Comparison.Equals(
+            root.Comparison.EndsWith('/') ? root.Comparison + ".git" : root.Comparison + "/.git",
+            path.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     static (RepositoryChangeKind, string)? Expected(IReadOnlyCollection<WatchPath> roots, VolumeChangeEntry entry)
     {

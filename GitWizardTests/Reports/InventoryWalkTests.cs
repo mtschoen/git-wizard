@@ -171,7 +171,7 @@ public class InventoryWalkTests
     }
 
     [Test]
-    public async Task DiscoverAllClonePathsAsync_BareRepoInIgnoredPath_IsExcluded()
+    public async Task DiscoverAllCloneInventoryAsync_BareRepoInIgnoredPath_IsExcluded()
     {
         var scanDir = Path.Combine(_tempRoot!, "scan_root");
         Directory.CreateDirectory(scanDir);

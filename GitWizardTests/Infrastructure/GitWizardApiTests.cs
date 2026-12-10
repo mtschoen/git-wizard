@@ -88,10 +88,23 @@ public class GitWizardApiTests
     }
 
     [Test]
-    public void PrettyPrintPath_PassesThroughStandaloneTilde()
+    public void PrettyPrintPath_ExpandsStandaloneTilde()
     {
         var result = GitWizardApi.PrettyPrintPath("~");
-        Assert.That(result, Is.EqualTo("~"));
+        Assert.That(result, Is.EqualTo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+    }
+
+    [Test]
+    public void PrettyPrintPath_TildeSlashBackslash_PreservesLiteralBackslashOnPosix()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var expected = OperatingSystem.IsWindows()
+            ? Path.Join(profile, "repo")
+            : Path.Join(profile, @"\repo");
+
+        var result = GitWizardApi.PrettyPrintPath(@"~/\repo");
+
+        Assert.That(result, Is.EqualTo(expected));
     }
 
     [Test]
@@ -226,6 +239,18 @@ public class GitWizardApiTests
     public void ExpandSearchPath_TildeUserName_IsNotTreatedAsHome()
     {
         var result = GitWizardApi.ExpandSearchPath("~git-wizard-no-such-user");
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    public void ExpandSearchPath_TildeWithDriveQualifiedSuffix_DoesNotDiscardHome()
+    {
+        using var home = new TempDirectory();
+        var outsideDir = Path.Combine(_tempRoot!, "outside-repo");
+        Directory.CreateDirectory(outsideDir);
+
+        var result = GitWizardApi.ExpandSearchPath("~/" + outsideDir, home.Path);
+
         Assert.That(result, Is.Null);
     }
 

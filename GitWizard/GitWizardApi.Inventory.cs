@@ -6,24 +6,6 @@ namespace GitWizard;
 public static partial class GitWizardApi
 {
     /// <summary>
-    /// Discovers all git clones across the machine or explicit paths, expanding to include:
-    /// - Standard repositories discovered across all search paths
-    /// - Submodule checkouts (including nested submodules)
-    /// - Linked worktrees (including worktree submodules)
-    /// </summary>
-    public static async Task<IReadOnlyList<string>> DiscoverAllClonePathsAsync(
-        GitWizardConfiguration configuration,
-        ICollection<string>? explicitPaths = null,
-        bool noMft = false,
-        IUpdateHandler? updateHandler = null)
-    {
-        var coordinator = new RepositoryDiscoveryCoordinator();
-        await using var result = await DiscoverAllCloneInventoryAsync(
-            configuration, explicitPaths, noMft, coordinator, updateHandler, CancellationToken.None).ConfigureAwait(false);
-        return result.Inventory.Paths;
-    }
-
-    /// <summary>
     /// Discovers all git clones across the machine or explicit paths with full inventory and completeness tracking.
     /// </summary>
     public static async Task<RepositoryDiscoveryResult> DiscoverAllCloneInventoryAsync(

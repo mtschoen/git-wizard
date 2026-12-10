@@ -115,14 +115,14 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void TwoConsecutiveRefreshes_DoesNotDuplicateRows()
+    public async Task TwoConsecutiveRefreshes_DoesNotDuplicateRows()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
-        GitWizardApi.SaveCachedRepositoryPaths(["/repos/alpha", "/repos/beta"]);
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
 
         var vm = CreateViewModel();
 

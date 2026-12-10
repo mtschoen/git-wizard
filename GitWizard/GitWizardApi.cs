@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using GitWizard.Watch;
 
 namespace GitWizard;
 
@@ -76,14 +75,7 @@ public static partial class GitWizardApi
     /// </summary>
     internal static string? ExpandSearchPath(string rootPath, string homeDirectory)
     {
-        rootPath = Environment.ExpandEnvironmentVariables(rootPath);
-
-        if (rootPath == "~"
-            || rootPath.StartsWith("~/", StringComparison.Ordinal)
-            || rootPath.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            rootPath = string.Concat(homeDirectory, rootPath.AsSpan(1));
-        }
+        rootPath = ExpandHomeAndEnvironment(rootPath, homeDirectory);
 
         if (string.IsNullOrWhiteSpace(rootPath))
         {
@@ -107,18 +99,31 @@ public static partial class GitWizardApi
     /// Expand environment variables and ~ in a path for display purposes only.
     /// Unlike ExpandSearchPath, this does NOT validate that the directory exists.
     /// </summary>
-    public static string PrettyPrintPath(string path)
+    public static string PrettyPrintPath(string path) =>
+        ExpandHomeAndEnvironment(path, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    /// <summary>
+    /// Expands environment variables, then a leading bare <c>~</c> or <c>~/</c> / <c>~\</c> prefix
+    /// to <paramref name="homeDirectory"/>. Shared by every path expander; each keeps only its own tail.
+    /// </summary>
+    static string ExpandHomeAndEnvironment(string path, string homeDirectory)
     {
         path = Environment.ExpandEnvironmentVariables(path);
 
-        if (path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal))
+        if (path == "~")
         {
-            path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                path[2..]);
+            return homeDirectory;
         }
 
-        return path;
+        if (!path.StartsWith("~/", StringComparison.Ordinal) && !path.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        var suffix = path[2..].TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return suffix.Length == 0
+            ? homeDirectory
+            : Path.Join(homeDirectory, suffix);
     }
 
     static StringComparison PathComparison =>
@@ -169,20 +174,8 @@ public static partial class GitWizardApi
             return null;
         }
 
-        path = Environment.ExpandEnvironmentVariables(path);
-
-        if (path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            path = string.Concat(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                path.AsSpan(1));
-        }
-        else if (path == "~")
-        {
-            path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        }
-
-        return ResolveOnDiskPath(path);
+        return ResolveOnDiskPath(
+            ExpandHomeAndEnvironment(path, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
     }
 
     /// <summary>
@@ -195,9 +188,6 @@ public static partial class GitWizardApi
             .Where(path => !string.IsNullOrEmpty(path))
             .Cast<string>()];
     }
-
-    internal static bool IsSameOrChildPath(string path, string rootPath) =>
-        WatchPath.Parse(path).IsUnderOrEqual(WatchPath.Parse(rootPath));
 
     public static void ClearCache()
     {
@@ -243,28 +233,6 @@ public static partial class GitWizardApi
             .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    /// <summary>
-    /// Get the cached list of repository paths (synchronous)
-    /// </summary>
-    /// <returns>An array containing the cached paths</returns>
-    public static string[]? GetCachedRepositoryPaths()
-    {
-        var fileName = GetCachedRepositoryListPath();
-        if (!File.Exists(fileName))
-        {
-            return null;
-        }
-
-        var paths = File.ReadAllText(fileName);
-        if (string.IsNullOrWhiteSpace(paths))
-        {
-            return null;
-        }
-
-        return paths
-            .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    }
-
     public static async Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
     {
         EnsureLocalFolderExists();
@@ -277,13 +245,6 @@ public static partial class GitWizardApi
         {
             repair?.Invoke();
         }
-    }
-
-    public static void SaveCachedRepositoryPaths(IEnumerable<string> paths)
-    {
-        EnsureLocalFolderExists();
-        var path = GetCachedRepositoryListPath();
-        File.WriteAllText(path, string.Join(Environment.NewLine, paths));
     }
 
     /// <summary>

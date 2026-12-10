@@ -24,28 +24,13 @@ public class GitWizardApiLocalFilesTests
         GitWizardLog.VerboseMode = _previousVerbose;
     }
 
-    static void SaveSync(IEnumerable<string> paths) => GitWizardApi.SaveCachedRepositoryPaths(paths);
-    static string[]? LoadSync() => GitWizardApi.GetCachedRepositoryPaths();
-
-    [TestCase(false, false)]
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    [TestCase(true, true)]
-    public async Task CachedRepositoryPaths_RoundTrip(bool saveAsync, bool loadAsync)
+    [Test]
+    public async Task CachedRepositoryPaths_RoundTrip()
     {
         string[] paths = ["/repo/one", "", " /repo/two "];
-        if (saveAsync)
-        {
-            await GitWizardApi.SaveCachedRepositoryPathsAsync(paths);
-        }
-        else
-        {
-            SaveSync(paths);
-        }
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(paths);
 
-        var actual = loadAsync
-            ? await GitWizardApi.GetCachedRepositoryPathsAsync()
-            : LoadSync();
+        var actual = await GitWizardApi.GetCachedRepositoryPathsAsync();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(File.Exists(GitWizardApi.GetCachedRepositoryListPath()), Is.True);
@@ -53,13 +38,10 @@ public class GitWizardApiLocalFilesTests
         }
     }
 
-    [TestCase(null, false)]
-    [TestCase("", false)]
-    [TestCase("   \n  \n  ", false)]
-    [TestCase(null, true)]
-    [TestCase("", true)]
-    [TestCase("   \n  \n  ", true)]
-    public async Task CachedRepositoryPaths_MissingOrBlank_ReturnsNull(string? content, bool loadAsync)
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("   \n  \n  ")]
+    public async Task CachedRepositoryPaths_MissingOrBlank_ReturnsNull(string? content)
     {
         var path = GitWizardApi.GetCachedRepositoryListPath();
         if (content is not null)
@@ -67,15 +49,12 @@ public class GitWizardApiLocalFilesTests
             await File.WriteAllTextAsync(path, content);
         }
 
-        var actual = loadAsync
-            ? await GitWizardApi.GetCachedRepositoryPathsAsync()
-            : LoadSync();
+        var actual = await GitWizardApi.GetCachedRepositoryPathsAsync();
         Assert.That(actual, Is.Null);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task SaveCachedRepositoryPaths_CreatesDirectory_WhenHomeDeleted(bool async)
+    [Test]
+    public async Task SaveCachedRepositoryPaths_CreatesDirectory_WhenHomeDeleted()
     {
         var localPath = GitWizardApi.GetLocalFilesPath();
         if (Directory.Exists(localPath))
@@ -83,14 +62,7 @@ public class GitWizardApiLocalFilesTests
             Directory.Delete(localPath, recursive: true);
         }
 
-        if (async)
-        {
-            await GitWizardApi.SaveCachedRepositoryPathsAsync(["/test"]);
-        }
-        else
-        {
-            SaveSync(["/test"]);
-        }
+        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/test"]);
 
         using (Assert.EnterMultipleScope())
         {

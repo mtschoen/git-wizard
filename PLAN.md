@@ -55,9 +55,8 @@ file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when pic
 - [ ] ~~**Explore a path-handling library** for `%USERPROFILE%` / `~` aliases.~~
       *Closed (2026-11-06): in-house `GitWizardApi.ExpandSearchPath` / `PrettyPrintPath` /
       `ExpandIgnoredPath` cover `%VAR%` and `~` aliases; no NuGet package expands `~` plus
-      environment variables cross-platform, so no library is adopted. The three expander
-      copies have drifted (`PrettyPrintPath` leaves a bare `~` alone); a shared helper is a
-      separate refactor, not a library question.*
+      environment variables cross-platform, so no library is adopted. All three expanders
+      share one private `ExpandHomeAndEnvironment` helper.*
 - [x] **Async save/load for cached files** (configs and reports) - done: report persistence now has `ReadJsonObjectFromFileAsync`, `WriteAtomicAsync`, `SaveAtomicAsync` and `MergeIntoFileAsync`; the CLI merge path is async.
       *Note (2026-11-06): configuration and report persistence are both async now; the
       synchronous `Save`, `SaveAtomic` and `MergeIntoFile` remain for synchronous callers.*

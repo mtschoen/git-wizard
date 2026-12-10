@@ -59,19 +59,6 @@ readonly record struct WatchPath
             && Comparison[root.Comparison.Length] == '/';
     }
 
-    public bool IsEqualToChildOf(WatchPath parent, string childName)
-    {
-        if (IsWindows != parent.IsWindows)
-        {
-            return false;
-        }
-
-        var childComparison = parent.Comparison.EndsWith('/')
-            ? parent.Comparison + childName
-            : parent.Comparison + "/" + childName;
-        return Comparison.Equals(childComparison, parent.ComparisonKind);
-    }
-
     /// <summary>
     /// True when this path lies inside <paramref name="root"/>'s <c>.git</c> directory at any depth
     /// and its final component ends with <c>.lock</c>: a transient lock file git takes and releases

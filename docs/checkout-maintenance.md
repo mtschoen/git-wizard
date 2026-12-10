@@ -50,7 +50,7 @@ CI verifies this post-clean path in `.gitea/workflows/ci.yml`: `test-windows` ru
 
 The recipe is one Python implementation, `ci/init.py`, so Windows and Linux cannot drift; the launchers only find Python 3.10 or newer and forward their arguments (`-Build` becomes `--build`). `--build` runs `bash ci/gates.sh native` then `bash ci/gates.sh build`, the recipes CI runs, so init builds with the same flags and the same MSBuild discovery (`ci/windows-gates.ps1`, which stays PowerShell because Visual Studio discovery exists on Windows only). `ci/test_init.py` covers the recipe with every command stubbed.
 
-Prerequisites checked but not installed: Python 3.10 or newer (the launchers check it), the .NET SDK and aislop everywhere; Linux also cmake, ninja and g++. On Windows it also reports Visual Studio with the MSVC C++ workload (through `ci/windows-gates.ps1 msbuild`, the discovery the native gate uses); a missing one is listed but only `--build` needs it. `--build` additionally needs bash, and on Windows pwsh.
+Prerequisites checked but not installed: Python 3.10 or newer (the launchers check it), the .NET SDK and aislop everywhere; Linux also cmake, ninja and g++. On Windows it also reports Visual Studio with the MSVC C++ workload (through `ci/windows-gates.ps1 msbuild`, the discovery the native gate uses); a missing one is listed but only `--build` needs it. `--build` additionally needs bash, and on Windows pwsh. On Windows bash comes from PATH first (never the System32 WSL launcher), then from the Git for Windows install that holds the `git` on PATH (`<root>\bin\bash.exe`), so the default Git PATH that carries only `Git\cmd` works; a failure names every location searched.
 
 ## Sources
 

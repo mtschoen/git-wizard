@@ -266,6 +266,7 @@ the main doubles and fixtures are inventoried below.
 - `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
 - `RefreshOverlapProbe`: Records the thread and concurrency of each nested refresh's phase 0, so a test asserts nested refreshes ran inline on the outer refresh's worker.
 - `TimerSignalingClock` / `PacedVolumeChangeSource`: A `FakeTimeProvider` that reports each timer it creates, and a volume source whose batches the test writes one at a time; together they drive `RepositoryWatchService` debounce windows without real time.
+- `WatchSignals`: Re-evaluates awaited conditions on the events an `IndexVolumeChangeSource` and its `FileIndex` instances already raise (readiness, capacity and journal warnings, drive failure, source death, watch state, changes), so a watch test waits for the production callback; a test fake calls `Notify` for state it changes itself.
 - `ChildProcessWaits`: Untimed `WaitForExit` for a real child process; cancelling the test's token kills the process tree.
 - `ControlledDelayClock`: A `TimeProvider` that exposes the timer it creates, so a test advances a delay by hand instead of waiting for it.
 - `FrozenCacheClock`: A `TimeProvider` whose `GetUtcNow` is one fixed instant, for cache-age assertions.

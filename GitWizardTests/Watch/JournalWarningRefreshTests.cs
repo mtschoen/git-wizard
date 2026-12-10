@@ -5,7 +5,6 @@ using GitWizardTests.TestSupport;
 using MFTLib;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -21,6 +20,7 @@ public class JournalWarningRefreshTests
     sealed class Harness : IAsyncDisposable
     {
         readonly ConcurrentQueue<JournalWarning> _warnings = new();
+        WatchSignals? _signals;
 
         public IndexVolumeChangeSource? Source { get; private set; }
         public MftIndexSession? Owner { get; private set; }
@@ -35,8 +35,11 @@ public class JournalWarningRefreshTests
             Owner = new MftIndexSession([index], null, ["X"], new Dictionary<string, string>());
             Source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(Owner));
             Source.JournalWarningDetected += _warnings.Enqueue;
+            _signals = new WatchSignals(Source, Owner.Indices);
             return await Source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         }
+
+        public Task WhenAsync(Func<bool> condition) => _signals!.WhenAsync(condition);
 
         public static JournalCheckpointLoss ScanCatchUpLoss() =>
             SyntheticCheckpointLoss.WithJournalPositions(
@@ -46,6 +49,7 @@ public class JournalWarningRefreshTests
 
         public async ValueTask DisposeAsync()
         {
+            _signals?.Dispose();
             if (Source is not null)
             {
                 await Source.DisposeAsync();
@@ -67,7 +71,7 @@ public class JournalWarningRefreshTests
 
         harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await WaitUntilAsync(() => harness.Warnings.Any(warning => warning.WatchState == WatchState.CaughtUp));
+        await harness.WhenAsync(() => harness.Warnings.Any(warning => warning.WatchState == WatchState.CaughtUp));
         var warnings = harness.Warnings;
         using (Assert.EnterMultipleScope())
         {
@@ -87,7 +91,7 @@ public class JournalWarningRefreshTests
         harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
         // Read the snapshot, never the event stream: a subscriber that arrives now sees the end state.
-        await WaitUntilAsync(() => harness.Source!.CurrentJournalWarnings.Any(warning => warning.WatchState == WatchState.CaughtUp));
+        await harness.WhenAsync(() => harness.Source!.CurrentJournalWarnings.Any(warning => warning.WatchState == WatchState.CaughtUp));
         var current = harness.Source!.CurrentJournalWarnings.Single();
         Assert.That(current.Message, Does.Contain(RescanFinished));
     }
@@ -99,7 +103,7 @@ public class JournalWarningRefreshTests
 
         harness.Scripted.WatchFor('X').FailVolume(new IOException("X failed"));
 
-        await WaitUntilAsync(() => harness.Warnings.Any(warning => warning.IsRecoveryStopped));
+        await harness.WhenAsync(() => harness.Warnings.Any(warning => warning.IsRecoveryStopped));
         var warnings = harness.Warnings;
         using (Assert.EnterMultipleScope())
         {

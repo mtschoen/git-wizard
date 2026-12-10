@@ -5,7 +5,6 @@ using GitWizardTests.TestSupport;
 using MFTLib;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -26,6 +25,7 @@ public class IndexVolumeChangeSourceReadinessTests
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         var snapshots = new List<VolumeReadinessSnapshot>();
         source.ReadinessChanged += snapshots.Add;
+        using var signals = new WatchSignals(source, owner.Indices);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(source.Mode, Is.EqualTo(WatchReadinessMode.JournalBacklog));
@@ -35,7 +35,7 @@ public class IndexVolumeChangeSourceReadinessTests
         var arming = source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         await Task.WhenAll(scripted.WaitForStartAsync('X', 1, CancellationToken.None),
             scripted.WaitForStartAsync('Y', 1, CancellationToken.None));
-        await WaitUntilAsync(() => source.Readiness.Volumes.Count == 2);
+        await signals.WhenAsync(() => source.Readiness.Volumes.Count == 2);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(arming.IsCompleted, Is.False, "The arm must wait for catch-up, not merely for pump start.");
@@ -47,7 +47,7 @@ public class IndexVolumeChangeSourceReadinessTests
         }
 
         await scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken);
-        await WaitUntilAsync(() => source.Readiness.TryGet("X", out var x) && x.State == VolumeWatchState.CaughtUp);
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var x) && x.State == VolumeWatchState.CaughtUp);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(arming.IsCompleted, Is.False, "One caught-up drive does not settle a two-drive arm.");
@@ -154,13 +154,14 @@ new Dictionary<string, string>());
         var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
         var owner = Owner(await files.OpenMftIndicesAsync(scripted, 'X', 'Y'), "X", "Y");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        using var signals = new WatchSignals(source, owner.Indices);
         await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         Assert.That(source.Readiness.CaughtUpVolumes, Is.EquivalentTo(["X", "Y"]));
         using var cancellation = new CancellationTokenSource();
         await using var reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         var pending = reader.MoveNextAsync().AsTask();
         scripted.WatchFor('Y').LoseChannel(new IOException("Y died later"));
-        await WaitUntilAsync(() => source.Readiness.TryGet("Y", out var y) && y.State == VolumeWatchState.Excluded);
+        await signals.WhenAsync(() => source.Readiness.TryGet("Y", out var y) && y.State == VolumeWatchState.Excluded);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(source.Readiness.TryGet("Y", out var status) ? status.ExclusionReason : null, Is.EqualTo("Y died later"));
@@ -248,10 +249,17 @@ new Dictionary<string, string>());
                 snapshots.Add(s);
             }
         };
+        using var signals = new WatchSignals(source, owner.Indices);
         var arming = source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
         await Task.WhenAll(scripted.WaitForStartAsync('X', 1, CancellationToken.None),
             scripted.WaitForStartAsync('Y', 1, CancellationToken.None));
-        await WaitUntilAsync(() => snapshots.Count >= 2);
+        await signals.WhenAsync(() =>
+        {
+            lock (lockObj)
+            {
+                return snapshots.Count >= 2;
+            }
+        });
 
         await Task.WhenAll(
             scripted.WatchFor('X').PublishCaughtUpAsync(TestContext.CurrentContext.CancellationToken),

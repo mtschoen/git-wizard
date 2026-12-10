@@ -4,7 +4,6 @@ using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -45,12 +44,13 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         try
         {
             source.JournalWarningDetected += warnings.Enqueue;
+            using var signals = new WatchSignals(source, owner.Indices);
             await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
             reader = source.WatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
 
             windows['X'] = Lost;
             scripted.WatchFor('X').FailVolume(new IOException("X journal moved on"));
-            await WaitUntilAsync(() =>
+            await signals.WhenAsync(() =>
                 owner.Indices.Select(owned => owned.Status).Single(drive => drive.Root == new VolumeKey('X')).Watch.State ==
                 WatchState.Recovering &&
                 source.Readiness.TryGet("X", out var recovering) &&
@@ -76,8 +76,8 @@ public class IndexVolumeChangeSourceCheckpointLossTests
             // The recovery rescan reads a journal that holds its new cursor.
             windows['X'] = Healthy;
             release.SetResult();
-            await WaitUntilAsync(() => source.Readiness.TryGet("X", out var caughtUp) &&
-                                       caughtUp.State == VolumeWatchState.CaughtUp);
+            await signals.WhenAsync(() => source.Readiness.TryGet("X", out var caughtUp) &&
+                                          caughtUp.State == VolumeWatchState.CaughtUp);
             await scripted.WatchFor('X').PublishBatchAsync([PackedIndexFixture.Entry(51, 6, "after-recovery", SyntheticJournalReason.FileCreate)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
             var recovered = await reader.MoveNextAsync().AsTask().WaitAsync(TestContext.CurrentContext.CancellationToken);
@@ -87,7 +87,7 @@ public class IndexVolumeChangeSourceCheckpointLossTests
             var recoveryStartCount = scripted.Starts.Count(start => start.Volume == 'X');
             Assert.That(recoveryStartCount, Is.EqualTo(2));
             // The hint the consumers hold follows the drive to the end of the same episode.
-            await VerifyFinalWarningsAsync(warnings);
+            await VerifyFinalWarningsAsync(warnings, signals);
         }
         finally
         {
@@ -101,9 +101,9 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         }
     }
 
-    static async Task VerifyFinalWarningsAsync(ConcurrentQueue<JournalWarning> warnings)
+    static async Task VerifyFinalWarningsAsync(ConcurrentQueue<JournalWarning> warnings, WatchSignals signals)
     {
-        await WaitUntilAsync(() => warnings.Last().WatchState == WatchState.CaughtUp);
+        await signals.WhenAsync(() => warnings.Last().WatchState == WatchState.CaughtUp);
         var finalWarnings = warnings.ToArray();
         using (Assert.EnterMultipleScope())
         {

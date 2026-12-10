@@ -1,10 +1,8 @@
-using System.Collections.Concurrent;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
-using static GitWizardTests.TestSupport.AsyncCondition;
 
 namespace GitWizardTests.Watch;
 
@@ -23,18 +21,24 @@ public class IndexVolumeChangeSourceCapacityTests
     [Test]
     public async Task CapacityExhaustedFault_WarnsAndKeepsTheDriveDeliveringChanges()
     {
-        var messages = new ConcurrentQueue<(string? Message, GitWizardLog.LogType Type)>();
+        var messages = new AwaitableLog<(string? Message, GitWizardLog.LogType Type)>();
         var originalSink = GitWizardLog.TypedLogMethod;
-        GitWizardLog.TypedLogMethod = (message, type) => messages.Enqueue((message, type));
+        GitWizardLog.TypedLogMethod = (message, type) => messages.Add((message, type));
         try
         {
             await using var harness = await IndexVolumeChangeSourceFaultTests.FaultHarness.StartAsync('X', 'Y');
             int[] notifications = [0];
-            harness.Source.CapacityWarningsChanged += () => Interlocked.Increment(ref notifications[0]);
+            var warningNotified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Source.CapacityWarningsChanged += () =>
+            {
+                Interlocked.Increment(ref notifications[0]);
+                warningNotified.TrySetResult();
+            };
             await PublishUnstorableRecordAsync(harness);
 
-            await WaitUntilAsync(() => messages.Any(entry => entry.Type == GitWizardLog.LogType.Warning &&
-                                                             entry.Message!.Contains("rescan")));
+            await messages.WhenAsync(entry => entry.Type == GitWizardLog.LogType.Warning &&
+                                              entry.Message!.Contains("rescan"));
+            await warningNotified.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(harness.Failures, Is.Empty);
@@ -97,16 +101,17 @@ public class IndexVolumeChangeSourceCapacityTests
     {
         await using var harness = await IndexVolumeChangeSourceFaultTests.FaultHarness.StartAsync('X', 'Y');
         await PublishUnstorableRecordAsync(harness);
-        await WaitUntilAsync(() => harness.Source.CurrentCapacityWarnings.Count == 1);
+        await harness.WhenAsync(() => harness.Source.CurrentCapacityWarnings.Count == 1);
 
         // MFTLib's recovery of a drive fault rescans the drive, publishing a block that is not flagged.
         harness.Inject("drive", 'X');
-        await WaitUntilAsync(() => harness.Scripted.Watches.Count(watch => watch.Volume == 'X') == 2);
-        await WaitUntilAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
+        await harness.Scripted.WaitForStartAsync(new VolumeKey('X'), 2, TestContext.CurrentContext.CancellationToken);
+        await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp &&
                                    harness.StatusOf('X').Watch.State == WatchState.CaughtUp);
-        await WaitUntilAsync(() => harness.Source.CurrentCapacityWarnings.Count == 0);
+        await harness.WhenAsync(() => harness.Source.CurrentCapacityWarnings.Count == 0);
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(harness.Scripted.Starts.Count(start => start.Volume == 'X'), Is.EqualTo(2));
             Assert.That(harness.StatusOf('X').Block!.IsCapacityExhausted, Is.False);
             Assert.That(harness.StatusOf('Y').Block!.IsCapacityExhausted, Is.False);
             Assert.That(harness.ReadinessOf('Y'), Is.EqualTo(VolumeWatchState.CaughtUp));

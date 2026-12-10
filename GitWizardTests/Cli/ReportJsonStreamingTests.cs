@@ -5,7 +5,7 @@ using GitWizard.CLI;
 namespace GitWizardTests;
 
 [NonParallelizable]
-// Report JSON streaming tests exercise chunked stdout output that matches the string serializer.
+// Report JSON streaming tests exercise chunked stdout output that round-trip.
 public class ReportJsonStreamingTests
 {
     bool _originalSilentMode;
@@ -34,14 +34,22 @@ public class ReportJsonStreamingTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void WriteReportJson_MatchesStringSerializer(bool minified)
+    public void WriteReportJson_RoundTripsNonAsciiAndLargeValues(bool minified)
     {
         var configuration = new RunConfiguration { Minified = minified };
+        var expected = CreateReport().Repositories["c:\\streamed"].RemoteUrls;
         using var stdout = new StringWriter();
 
         Program.WriteReportJson(configuration, CreateReport(), stdout);
 
-        Assert.That(stdout.ToString(), Is.EqualTo(Program.SerializeReport(configuration, CreateReport())));
+        using var document = System.Text.Json.JsonDocument.Parse(stdout.ToString());
+        var streamed = document.RootElement.GetProperty("Repositories").GetProperty("c:\\streamed")
+            .GetProperty("RemoteUrls").EnumerateArray().Select(element => element.GetString()).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(streamed, Is.EqualTo(expected));
+            Assert.That(stdout.ToString().Contains('\n'), Is.EqualTo(!minified));
+        }
     }
 
     [Test]

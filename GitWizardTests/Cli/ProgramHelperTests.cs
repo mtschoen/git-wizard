@@ -259,10 +259,17 @@ public class ProgramHelperTests
 
     #endregion
 
-    #region SerializeReport
+    #region WriteReportJson
+
+    static string SerializeReport(RunConfiguration runConfiguration, GitWizardReport report)
+    {
+        using var writer = new StringWriter();
+        Program.WriteReportJson(runConfiguration, report, writer);
+        return writer.ToString();
+    }
 
     [Test]
-    public void SerializeReport_NotMinified_ProducesIndentedJson()
+    public void WriteReportJson_NotMinified_ProducesIndentedJson()
     {
         var report = new GitWizardReport();
         report.SearchPaths.Add("/search");
@@ -270,7 +277,7 @@ public class ProgramHelperTests
 
         var rc = new RunConfiguration();
 
-        var json = Program.SerializeReport(rc, report);
+        var json = SerializeReport(rc, report);
         // Indented JSON has newlines
         using (Assert.EnterMultipleScope())
         {
@@ -280,14 +287,14 @@ public class ProgramHelperTests
     }
 
     [Test]
-    public void SerializeReport_Minified_ProducesCompactJson()
+    public void WriteReportJson_Minified_ProducesCompactJson()
     {
         var report = new GitWizardReport();
         report.Repositories["/repo/a"] = CreateRepoWithFlags();
 
         var rc = new RunConfiguration { Minified = true };
 
-        var json = Program.SerializeReport(rc, report);
+        var json = SerializeReport(rc, report);
         // Compact JSON should be a single line (no newlines)
         using (Assert.EnterMultipleScope())
         {
@@ -297,13 +304,13 @@ public class ProgramHelperTests
     }
 
     [Test]
-    public void SerializeReport_SetsSchemaVersionOnReport()
+    public void WriteReportJson_SetsSchemaVersionOnReport()
     {
         var report = new GitWizardReport { SchemaVersion = "0.0" };
 
         var rc = new RunConfiguration();
 
-        var json = Program.SerializeReport(rc, report);
+        var json = SerializeReport(rc, report);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(report.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
@@ -313,7 +320,7 @@ public class ProgramHelperTests
     }
 
     [Test]
-    public void SerializeReport_MinifiedAndNotMinified_ProduceSameData()
+    public void WriteReportJson_MinifiedAndNotMinified_ProduceSameData()
     {
         var report = new GitWizardReport();
         report.Repositories["/repo/a"] = CreateRepoWithFlags();
@@ -321,8 +328,8 @@ public class ProgramHelperTests
         var rcIndented = new RunConfiguration();
         var rcMinified = new RunConfiguration { Minified = true };
 
-        var indented = Program.SerializeReport(rcIndented, report);
-        var compact = Program.SerializeReport(rcMinified, report);
+        var indented = SerializeReport(rcIndented, report);
+        var compact = SerializeReport(rcMinified, report);
 
         // Both should deserialize to the same logical structure
         var indentedDoc = JsonSerializer.Deserialize<JsonElement>(indented);
@@ -337,7 +344,7 @@ public class ProgramHelperTests
     #region EnsureUsableSearchPaths tests
 
     [Test]
-    public void EnsureUsableSearchPaths_AllInvalid_ExitsOneAndLogsSummary()
+    public void EnsureUsableSearchPaths_AllInvalid_ReturnsFalseAndLogsSummary()
     {
         var config = new GitWizardConfiguration
         {
@@ -352,15 +359,13 @@ public class ProgramHelperTests
                 loggedMessages.Add(msg);
             }
         };
-        var exitCode = -1;
 
         try
         {
-            var result = Program.EnsureUsableSearchPaths(config, code => exitCode = code);
+            var result = Program.EnsureUsableSearchPaths(config);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result, Is.False);
-                Assert.That(exitCode, Is.EqualTo(1));
                 Assert.That(loggedMessages.Any(m => m.Contains("0 of 3 configured search paths are usable")), Is.True);
             }
         }
@@ -371,7 +376,7 @@ public class ProgramHelperTests
     }
 
     [Test]
-    public void EnsureUsableSearchPaths_EmptySearchPaths_ExitsOneAndLogsSummary()
+    public void EnsureUsableSearchPaths_EmptySearchPaths_ReturnsFalseAndLogsSummary()
     {
         var config = new GitWizardConfiguration();
         config.SearchPaths.Clear();
@@ -384,15 +389,13 @@ public class ProgramHelperTests
                 loggedMessages.Add(msg);
             }
         };
-        var exitCode = -1;
 
         try
         {
-            var result = Program.EnsureUsableSearchPaths(config, code => exitCode = code);
+            var result = Program.EnsureUsableSearchPaths(config);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result, Is.False);
-                Assert.That(exitCode, Is.EqualTo(1));
                 Assert.That(loggedMessages.Any(m => m.Contains("0 of 0 configured search paths are usable")), Is.True);
             }
         }
@@ -403,7 +406,7 @@ public class ProgramHelperTests
     }
 
     [Test]
-    public void EnsureUsableSearchPaths_WithUsablePath_ReturnsTrueWithoutExit()
+    public void EnsureUsableSearchPaths_WithUsablePath_ReturnsTrue()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var config = new GitWizardConfiguration
@@ -411,14 +414,7 @@ public class ProgramHelperTests
             SearchPaths = { fixture.Path, "/nonexistent/path/two" }
         };
 
-        var exitCalled = false;
-        var result = Program.EnsureUsableSearchPaths(config, _ => exitCalled = true);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result, Is.True);
-            Assert.That(exitCalled, Is.False);
-        }
+        Assert.That(Program.EnsureUsableSearchPaths(config), Is.True);
     }
 
     #endregion

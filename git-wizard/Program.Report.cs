@@ -54,7 +54,7 @@ public static partial class Program
                     }
                 }
 
-                if (!EnsureUsableSearchPaths(configuration, _ => { }))
+                if (!EnsureUsableSearchPaths(configuration))
                 {
                     return OutputFailedRun(updateHandler.CaptureRun(), runConfiguration, stdout, 1);
                 }
@@ -267,23 +267,14 @@ public static partial class Program
         }
     }
 
-    internal static string SerializeReport(RunConfiguration runConfiguration, GitWizardReport report)
-    {
-        // Stamp the current schema version so console output never carries
-        // a stale version loaded from an older cache.
-        report.SchemaVersion = GitWizardReport.CurrentSchemaVersion;
-        var options = GetSerializerOptions(runConfiguration, JsonIgnoreCondition.WhenWritingDefault);
-
-        var jsonString = JsonSerializer.Serialize(report, options);
-        return jsonString;
-    }
-
     /// <summary>
     /// Streams the report JSON to <paramref name="stdout"/> without building the whole document as a
-    /// string. Produces the same text as <see cref="SerializeReport"/>.
+    /// string.
     /// </summary>
     internal static void WriteReportJson(RunConfiguration runConfiguration, GitWizardReport report, TextWriter stdout)
     {
+        // Stamp the current schema version so console output never carries
+        // a stale version loaded from an older cache.
         report.SchemaVersion = GitWizardReport.CurrentSchemaVersion;
         var options = GetSerializerOptions(runConfiguration, JsonIgnoreCondition.WhenWritingDefault);
 

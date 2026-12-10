@@ -41,7 +41,7 @@ CONTRACT_INPUT_NAMES = frozenset({"packages.lock.json", ".gitattributes"})
 # precedence even under these prefixes. The separate aislop gate still lints prose.
 DOCS_ONLY_FILES = frozenset({"readme.md", "plan.md", "claude.md", "license.txt"})
 DOCS_ONLY_EXACT = frozenset({".gitea/pull_request_template.md"})
-DOCS_ONLY_MARKDOWN_PREFIXES = (".agents/rules/", "skills-dev/")
+DOCS_ONLY_MARKDOWN_PREFIXES = (".agents/rules/",)
 
 
 def git(*arguments):

@@ -13,7 +13,6 @@ What a clean removes and how each comes back:
 | Removed | Restored by |
 | --- | --- |
 | `bin/`, `obj/`, `Debug/`, `.vs/`, `TestResults/` | rebuild / re-run the test suite |
-| `build-diag.log`, `build.binlog`, `smoke-stderr.log` at the repository root | re-run the build or coverage command that produced them |
 | `.claude/scripts/` scan output and tool caches (`.pi-subagents/`, `.ruff_cache/`, `.superpowers/`) | re-run the corresponding tool |
 | `.claude/settings.local.json` | re-granted as needed; broad grants live in the user-scope settings, and any provisioned project-scope overrides are re-applied by the tool that wrote them |
 | `.claude/AISLOP.md`, `.claude/CLAUDE.md` | `aislop hook install claude --project` |
@@ -51,7 +50,7 @@ CI verifies this post-clean path in `.gitea/workflows/ci.yml`: `test-windows` ru
 
 They also make one optional call: if a settings-provisioning tool is on PATH, they ask it to re-apply the project-scope settings it owns, since a clean removes `.claude/settings.local.json`. The call names a single feature rather than running the tool's whole pipeline, and the step is skipped entirely when the tool is absent, so nothing here depends on it.
 
-They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows resolves MSBuild through `vswhere` and builds `MFTLibNative.vcxproj` (the only toolchain that can), while Linux drives cmake/Ninja directly. Both then restore and build `git-wizard.slnx` as a whole, as the CI jobs do through `ci/gates.sh`.
+They are separate scripts rather than one cross-platform script because the work genuinely differs: Windows resolves MSBuild through `vswhere` and builds `MFTLibNative.vcxproj` (the only toolchain that can), while Linux drives cmake/Ninja directly. Both then build `git-wizard.slnx` as a whole. The MFTLib steps mirror `ci/gates.sh native`, except that init omits `-p:EnableSourceLink=false`, restores unlocked and discovers MSBuild itself.
 
 Prerequisites checked but not installed - Windows: .NET SDK, Visual Studio with the MSVC C++ workload, aislop. Linux: .NET SDK, cmake, ninja, g++, aislop.
 

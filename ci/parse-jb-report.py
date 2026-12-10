@@ -2,11 +2,11 @@
 """Gate CI on JetBrains InspectCode (jb inspectcode) findings.
 
 Reads the SARIF report jb writes (despite the .xml extension it is SARIF JSON),
-prints a per-rule summary, and exits non-zero when the finding count exceeds the
-allowed maximum. The lint gate's bar is zero, so --max defaults to 0.
+prints a per-rule summary, and exits non-zero when it holds any finding. The lint
+gate's bar is zero.
 
 Usage:
-    python3 ci/parse-jb-report.py <report.xml> [--max N]
+    python3 ci/parse-jb-report.py <report.xml>
 """
 
 import argparse
@@ -18,12 +18,6 @@ import sys
 def main() -> int:
     parser = argparse.ArgumentParser(description="Gate CI on jb inspectcode findings.")
     parser.add_argument("report", help="Path to the jb inspectcode SARIF report.")
-    parser.add_argument(
-        "--max",
-        type=int,
-        default=0,
-        help="Maximum allowed findings before failing (default: 0).",
-    )
     arguments = parser.parse_args()
 
     try:
@@ -48,14 +42,13 @@ def main() -> int:
             line = region.get("startLine", "?") if region else "?"
             print(f"          {uri}:{line}")
 
-    if len(results) > arguments.max:
+    if results:
         print(
-            f"::error::jb inspectcode reported {len(results)} finding(s); "
-            f"the gate allows at most {arguments.max}."
+            f"::error::jb inspectcode reported {len(results)} finding(s); the gate allows none."
         )
         return 1
 
-    print(f"jb inspectcode gate passed ({len(results)} <= {arguments.max}).")
+    print("jb inspectcode gate passed (0 findings).")
     return 0
 
 

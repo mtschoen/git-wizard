@@ -29,11 +29,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
         with:

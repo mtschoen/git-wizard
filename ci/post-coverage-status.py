@@ -12,7 +12,6 @@ Computes line-coverage percent from a coverage report and can:
     measurement  (--gate-measurement NAME, thresholds in ci/coverage-thresholds.json).
 
 Percent source:
-  default                -> pytest-cov coverage.json ['totals']['percent_covered']
   --cobertura "<glob>"   -> merge Cobertura XML line hits across matched files,
                             ignoring sources under external/ (vendored submodule)
                             (a line counts covered if any report shows hits>0)
@@ -48,11 +47,6 @@ THRESHOLDS_PATH = Path(__file__).with_name("coverage-thresholds.json")
 def _tracked_line_threshold(measurement: str) -> float:
     with open(THRESHOLDS_PATH, encoding="utf-8") as handle:
         return float(json.load(handle)[measurement]["line"])
-
-
-def _percent_from_coverage_json(path: str) -> float:
-    with open(path) as handle:
-        return float(json.load(handle)["totals"]["percent_covered"])
 
 
 def _cobertura_paths(patterns: list[str]) -> list[str]:
@@ -164,8 +158,7 @@ def _post_if_requested(
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--coverage-json", default="coverage.json")
-    parser.add_argument("--cobertura", nargs="+")
+    parser.add_argument("--cobertura", nargs="+", required=True)
     parser.add_argument(
         "--context",
         default=DEFAULT_CONTEXT,
@@ -197,10 +190,7 @@ def main(argv: list[str]) -> int:
         parser.error("--advisory cannot be combined with --gate-measurement")
 
     try:
-        if arguments.cobertura:
-            percent = _percent_from_cobertura(arguments.cobertura)
-        else:
-            percent = _percent_from_coverage_json(arguments.coverage_json)
+        percent = _percent_from_cobertura(arguments.cobertura)
     except (OSError, ValueError, KeyError, TypeError, ElementTree.ParseError) as error:
         print(f"coverage measurement failed: {error}", file=sys.stderr)
         if arguments.advisory:

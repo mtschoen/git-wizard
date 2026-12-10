@@ -191,7 +191,9 @@ public class IndexVolumeChangeSourceRecoveryTests
             var marker = owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single();
             _ = scripted.WatchFor('X').QueueBatchAsync([PackedIndexFixture.Entry(marker.RecordKey.RecordNumber, marker.Parent!.Value.RecordKey.RecordNumber,
                     ".git", SyntheticJournalReason.FileDelete, directory: true)], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
-            Assert.That(SpinWait.SpinUntil(() => owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Count == 0, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(owner.Indices.Single(),
+                () => owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Count == 0,
+                CancellationToken.None);
         };
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
@@ -417,8 +419,9 @@ public class IndexVolumeChangeSourceRecoveryTests
                 deletion with { SequenceNumber = 2, FileName = "replacement", Reason = SyntheticJournalReason.FileCreate,
                     Usn = 1002 }
             ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
-            Assert.That(SpinWait.SpinUntil(() => owner.IndexSet.Search(
-                new SearchQuery("replacement", NameMatchMode.Exact)).Count == 1, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(owner.Indices.Single(),
+                () => owner.IndexSet.Search(new SearchQuery("replacement", NameMatchMode.Exact)).Count == 1,
+                CancellationToken.None);
             var deleted = entry.IsDeleted;
             Assert.That(deleted, Is.True);
             Assert.Throws<InvalidOperationException>(() => _ = entry.Path,

@@ -59,6 +59,7 @@ M:System.Threading.WaitHandle.WaitAll(System.Threading.WaitHandle[],System.TimeS
 M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.Int32);Wait for the signal without a timeout
 M:System.Threading.WaitHandle.WaitAny(System.Threading.WaitHandle[],System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.Int32);Await the signal instead of spinning on a condition
+M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.TimeSpan);Await the signal instead of spinning on a condition
 M:System.Threading.ManualResetEventSlim.Wait(System.Int32);Wait for the signal without a timeout
 M:System.Threading.ManualResetEventSlim.Wait(System.TimeSpan);Wait for the signal without a timeout
 M:System.Threading.ManualResetEventSlim.Wait(System.Int32,System.Threading.CancellationToken);Wait for the signal without a timeout

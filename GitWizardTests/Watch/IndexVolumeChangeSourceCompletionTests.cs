@@ -476,14 +476,14 @@ public class IndexVolumeChangeSourceCompletionTests
                     break;
             }
             var settled = kind == "channel" ? WatchState.Faulted : WatchState.Recovering;
-            Assert.That(SpinWait.SpinUntil(() => StateOf(drive) == settled, TestTimeouts.HangGuard), Is.True);
+            FileIndexTestAccess.WaitForWatchCondition(IndexOf(drive), () => StateOf(drive) == settled, CancellationToken.None);
             var settledVersion = WatchVersionOf(drive);
             RecordStartupObservation(
                 $"superseding-fault-producer-settlement-observed(drive={drive}, kind={kind}, state={settled}, version={settledVersion})");
             if (awaitSourceApplied)
             {
-                Assert.That(SpinWait.SpinUntil(() => SourceHasApplied(drive, appliedBefore, settled), TestTimeouts.HangGuard),
-                    Is.True, "The source applied the settled state's event.");
+                FileIndexTestAccess.WaitForWatchCondition(IndexOf(drive),
+                    () => SourceHasApplied(drive, appliedBefore, settled), CancellationToken.None);
                 RecordStartupObservation(
                     $"superseding-fault-source-application-observed(drive={drive}, kind={kind}, version={settledVersion})");
             }
@@ -552,6 +552,9 @@ public class IndexVolumeChangeSourceCompletionTests
             _firstRescan.TrySetResult();
             _heldRescan.TrySetResult();
         }
+
+        FileIndex IndexOf(char drive) =>
+            Owner.Indices.First(owned => owned.Status.Root == new VolumeKey(drive));
 
         long WatchVersionOf(char drive) =>
             Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.StateVersion;

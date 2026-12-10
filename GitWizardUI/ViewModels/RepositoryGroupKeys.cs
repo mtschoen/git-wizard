@@ -51,8 +51,7 @@ static class RepositoryGroupKeys
         }
     }
 
-    // Discovered repository paths are cached lowercase (~/.GitWizard/repositories.txt) while
-    // Live-created ones arrive with OS-native drive-letter case (issue #240's evidence), so the
+    // Repository paths can arrive with different drive-letter casing, so the
     // drive-root group key must be normalized to one case - otherwise "c:\" and "C:\" become
     // separate groups for what is the same drive. Path.GetPathRoot returns "/" unchanged on
     // Unix, so this is a no-op there.

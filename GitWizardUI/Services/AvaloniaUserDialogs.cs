@@ -9,8 +9,8 @@ namespace GitWizardUI.Services;
 
 public sealed class AvaloniaUserDialogs : IUserDialogs
 {
-    public Task ShowAlertAsync(string title, string message, string okLabel = "OK")
-        => ShowDialogAsync(title, message, okLabel, cancelLabel: null).ContinueWith(_ => { });
+    public Task ShowAlertAsync(string title, string message)
+        => ShowDialogAsync(title, message, "OK", cancelLabel: null).ContinueWith(_ => { });
 
     public Task<bool> ConfirmAsync(string title, string message, string acceptLabel = "Yes", string cancelLabel = "No")
         => ShowDialogAsync(title, message, acceptLabel, cancelLabel);

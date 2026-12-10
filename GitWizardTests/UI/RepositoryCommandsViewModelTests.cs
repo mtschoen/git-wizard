@@ -15,7 +15,7 @@ public class RepositoryCommandsViewModelTests
 {
     sealed class ThrowingDialogs : IUserDialogs
     {
-        public Task ShowAlertAsync(string title, string message, string okLabel = "OK")
+        public Task ShowAlertAsync(string title, string message)
             => throw new InvalidOperationException("dialog host is gone");
 
         public Task<bool> ConfirmAsync(string title, string message, string acceptLabel = "Yes", string cancelLabel = "No")

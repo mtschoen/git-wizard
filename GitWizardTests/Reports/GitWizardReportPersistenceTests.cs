@@ -27,7 +27,6 @@ public class GitWizardReportPersistenceTests
         GitWizardLog.VerboseMode = _previousVerbose;
     }
 
-    static void SaveSync(GitWizardReport report, string path) => report.Save(path);
     static GitWizardReport? LoadSync() => GitWizardReport.GetCachedReport();
 
     [Test]
@@ -59,14 +58,7 @@ public class GitWizardReportPersistenceTests
         };
 
         var path = GitWizardReport.GetCachedReportPath();
-        if (async)
-        {
-            await report.SaveAsync(path);
-        }
-        else
-        {
-            SaveSync(report, path);
-        }
+        await report.SaveAsync(path);
 
         var savedRoot = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         var firstRepositoryJson = savedRoot["Repositories"]!["/repo/one"]!.AsObject();
@@ -129,14 +121,7 @@ public class GitWizardReportPersistenceTests
     {
         var report = new GitWizardReport();
         var path = GitWizardReport.GetCachedReportPath();
-        if (async)
-        {
-            await report.SaveAsync(path);
-        }
-        else
-        {
-            SaveSync(report, path);
-        }
+        await report.SaveAsync(path);
 
         var first = async
             ? await GitWizardReport.GetCachedReportAsync()
@@ -149,39 +134,23 @@ public class GitWizardReportPersistenceTests
         Assert.That(second, Is.SameAs(first));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task Save_CreatesDirectoryIfNeeded(bool async)
+    [Test]
+    public async Task SaveAsync_CreatesDirectoryIfNeeded()
     {
         var report = new GitWizardReport();
-        var nested = Path.Combine(_tempRoot!, "sub", "dir", async ? "async_report.json" : "report.json");
-        if (async)
-        {
-            await report.SaveAsync(nested);
-        }
-        else
-        {
-            SaveSync(report, nested);
-        }
+        var nested = Path.Combine(_tempRoot!, "sub", "dir", "report.json");
+        await report.SaveAsync(nested);
 
         Assert.That(File.Exists(nested), Is.True);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task Save_StampsSchemaVersion_AndWritesValidJson(bool async)
+    [Test]
+    public async Task SaveAsync_StampsSchemaVersion_AndWritesValidJson()
     {
         var report = new GitWizardReport { SchemaVersion = "old" };
         report.Repositories["/repo/one"] = new GitWizardRepository("/repo/one");
-        var path = Path.Combine(_tempRoot!, async ? "version_async.json" : "version_sync.json");
-        if (async)
-        {
-            await report.SaveAsync(path);
-        }
-        else
-        {
-            SaveSync(report, path);
-        }
+        var path = Path.Combine(_tempRoot!, "version.json");
+        await report.SaveAsync(path);
 
         var json = await File.ReadAllTextAsync(path);
         Assert.That(json, Does.Contain(GitWizardReport.CurrentSchemaVersion));
@@ -193,31 +162,22 @@ public class GitWizardReportPersistenceTests
         }
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Save_WhenPathIsADirectory_ThrowsAndLeavesDirectory(bool async)
+    [Test]
+    public void SaveAsync_WhenPathIsADirectory_ThrowsAndLeavesDirectory()
     {
-        var dir = Path.Combine(_tempRoot!, async ? "gw-save-dir-async" : "gw-save-dir-sync");
+        var dir = Path.Combine(_tempRoot!, "gw-save-dir");
         Directory.CreateDirectory(dir);
         var report = new GitWizardReport();
 
-        if (async)
-        {
-            Assert.That(async () => await report.SaveAsync(dir),
-                Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
-        }
-        else
-        {
-            Assert.That(() => SaveSync(report, dir),
-                Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
-        }
+        Assert.That(async () => await report.SaveAsync(dir),
+            Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
 
         Assert.That(Directory.Exists(dir), Is.True);
     }
 
     [TestCase(false)]
     [TestCase(true)]
-    public void SaveAtomic_WritesReportAtomically_AndPreservesDirectoryInvariants(bool overwrite)
+    public async Task SaveAtomicAsync_WritesReportAtomically_AndPreservesDirectoryInvariants(bool overwrite)
     {
         var dir = Path.Combine(_tempRoot!, "atomic_" + (overwrite ? "overwrite" : "new"), "sub");
         var path = Path.Combine(dir, "report.json");
@@ -225,15 +185,15 @@ public class GitWizardReportPersistenceTests
         if (overwrite)
         {
             Directory.CreateDirectory(dir);
-            File.WriteAllText(path, "{\"old\": true}");
+            await File.WriteAllTextAsync(path, "{\"old\": true}");
         }
 
         var report = new GitWizardReport { SchemaVersion = "0.0" };
         report.Repositories["/new/repo"] = new GitWizardRepository("/new/repo");
-        report.SaveAtomic(path);
+        await report.SaveAtomicAsync(path);
 
         Assert.That(File.Exists(path), Is.True);
-        var jsonText = File.ReadAllText(path);
+        var jsonText = await File.ReadAllTextAsync(path);
         var root = JsonNode.Parse(jsonText)!.AsObject();
 
         using (Assert.EnterMultipleScope())
@@ -245,23 +205,6 @@ public class GitWizardReportPersistenceTests
             var files = Directory.GetFiles(dir);
             Assert.That(files, Has.Length.EqualTo(1));
             Assert.That(files[0], Is.EqualTo(path));
-        }
-    }
-
-    [Test]
-    public void SaveAtomic_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
-    {
-        using var directory = new TempDirectory();
-        var root = directory.Path;
-        var target = Path.Combine(root, "directory-target");
-        Directory.CreateDirectory(target);
-        var report = new GitWizardReport();
-        Assert.That(() => report.SaveAtomic(target),
-            Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(Directory.Exists(target), Is.True);
-            Assert.That(Directory.GetFiles(root, "*.tmp"), Is.Empty);
         }
     }
 }

@@ -200,7 +200,7 @@ public class GitWizardRepositoryBranchDivergenceCacheTests
     }
 
     [Test]
-    public void ReportRoundTrip_PreservesCacheAndHitsOnRefresh()
+    public async Task ReportRoundTrip_PreservesCacheAndHitsOnRefresh()
     {
         using var directory = new TempDirectory();
         using var scenario = GitScenarioRepo.Create();
@@ -214,9 +214,9 @@ public class GitWizardRepositoryBranchDivergenceCacheTests
         Assert.That(initialRepository.BranchDivergenceComputationsForTesting, Is.EqualTo(2));
 
         var reportPath = Path.Combine(directory.Path, "report.json");
-        report.Save(reportPath);
+        await report.SaveAsync(reportPath);
 
-        var deserialized = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(reportPath))!;
+        var deserialized = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(reportPath))!;
         Assert.That(deserialized.Repositories[scenario.Path].BranchDivergenceCache, Has.Count.EqualTo(2));
 
         deserialized.Refresh([scenario.Path], allBranches: true);
@@ -406,7 +406,7 @@ public class GitWizardRepositoryBranchDivergenceCacheTests
     }
 
     [Test]
-    public void Refresh_WhenDeserializedReportHasCacheForShallowRepository_DiscardsCacheAndRecomputes()
+    public async Task Refresh_WhenDeserializedReportHasCacheForShallowRepository_DiscardsCacheAndRecomputes()
     {
         using var directory = new TempDirectory();
         using var origin = GitScenarioRepo.Create();
@@ -442,9 +442,9 @@ public class GitWizardRepositoryBranchDivergenceCacheTests
         };
 
         var reportPath = Path.Combine(directory.Path, "report.json");
-        seededReport.Save(reportPath);
+        await seededReport.SaveAsync(reportPath);
 
-        var deserialized = JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(reportPath))!;
+        var deserialized = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(reportPath))!;
         Assert.That(deserialized.Repositories[shallowClone.Path].BranchDivergenceCache, Has.Count.EqualTo(2));
 
         deserialized.Refresh([shallowClone.Path], allBranches: true);

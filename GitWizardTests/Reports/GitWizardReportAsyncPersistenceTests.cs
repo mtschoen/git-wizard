@@ -8,9 +8,8 @@ namespace GitWizardTests;
 /// <summary>
 /// Tests for the asynchronous report persistence paths: <c>SaveAtomicAsync</c>,
 /// <c>ReadJsonObjectFromFileAsync</c>, <c>MergeIntoFileAsync</c> and the shared
-/// <c>WriteAtomicAsync</c> atomic write. They mirror the synchronous contract
-/// (atomic temp-file-then-move write, merge keeps untouched entries) and add
-/// cancellation behaviour.
+/// <c>WriteAtomicAsync</c> atomic write: an atomic temp-file-then-move write, a merge
+/// that keeps untouched entries, and cancellation behaviour.
 /// </summary>
 [TestFixture, NonParallelizable]
 public class GitWizardReportAsyncPersistenceTests

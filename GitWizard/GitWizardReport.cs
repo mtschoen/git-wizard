@@ -20,7 +20,7 @@ public partial class GitWizardReport : IAsyncDisposable
     }
 
     /// <summary>Shared serializer options for report (de)serialization and the
-    /// DOM-level merge. Matches the inline options used by <see cref="Save"/>.</summary>
+    /// DOM-level merge. Matches the options the persistence writers use.</summary>
     static readonly JsonSerializerOptions SerializerOptions = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
@@ -29,8 +29,8 @@ public partial class GitWizardReport : IAsyncDisposable
 
     /// <summary>
     /// The current schema version emitted by this build. Stamped onto every
-    /// report at save time so cached reports from older builds don't
-    /// propagate stale version strings forward.
+    /// report at save time so a cached report never carries a stale
+    /// version string forward.
     /// </summary>
     public const string CurrentSchemaVersion = "2.1";
 
@@ -116,6 +116,15 @@ public partial class GitWizardReport : IAsyncDisposable
             return null;
         }
 
+        return CacheDeserializedReport(jsonText, reportPath);
+    }
+
+    /// <summary>
+    /// Deserializes the cached report text into the process-wide cache; a malformed file is logged and
+    /// leaves the cache as it was. Returns whatever the cache then holds.
+    /// </summary>
+    static GitWizardReport? CacheDeserializedReport(string jsonText, string reportPath)
+    {
         try
         {
             var report = JsonSerializer.Deserialize<GitWizardReport>(jsonText);
@@ -167,24 +176,7 @@ public partial class GitWizardReport : IAsyncDisposable
             return null;
         }
 
-        try
-        {
-            var report = JsonSerializer.Deserialize<GitWizardReport>(jsonText);
-            lock (ReportLock)
-            {
-                _cachedReport = report;
-            }
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception,
-                $"Failed to deserialize cached report.\nYou may need to modify or delete the file at {reportPath}.\n");
-        }
-
-        lock (ReportLock)
-        {
-            return _cachedReport;
-        }
+        return CacheDeserializedReport(jsonText, reportPath);
     }
 
     public GitWizardReport()
@@ -236,7 +228,7 @@ public partial class GitWizardReport : IAsyncDisposable
             if (repositoryPaths == null)
             {
                 var discovered = new SortedSet<string>();
-                await report.GetRepositoryPathsAsync(discovered, updateHandler, options.NoMft, true, options).ConfigureAwait(false);
+                await report.GetRepositoryPathsAsync(discovered, updateHandler, options, retainDiscoveryIndex: true).ConfigureAwait(false);
                 repositoryPaths = discovered;
             }
 

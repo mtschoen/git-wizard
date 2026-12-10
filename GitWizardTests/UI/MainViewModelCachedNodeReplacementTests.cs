@@ -13,12 +13,12 @@ public class MainViewModelCachedNodeReplacementTests
 
 
     [Test]
-    public void AddRepository_SkipsDuplicateRepositoriesAdd_ForPrePopulatedRepo()
+    public async Task AddRepository_SkipsDuplicateRepositoriesAdd_ForPrePopulatedRepo()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -45,12 +45,12 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void AddRepository_FreshScanNodeReplacesStaleCachedNode_InAllCollections()
+    public async Task AddRepository_FreshScanNodeReplacesStaleCachedNode_InAllCollections()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -90,12 +90,12 @@ public class MainViewModelCachedNodeReplacementTests
     }
 
     [Test]
-    public void AddRepository_FreshScanNodeReplacesCachedNode_InGroupedView()
+    public async Task AddRepository_FreshScanNodeReplacesCachedNode_InGroupedView()
     {
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["C:/repos/alpha"] = new GitWizardRepository("C:/repos/alpha");
-        report.Save(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);

@@ -35,19 +35,19 @@ broker resources.
 ## Concurrency
 
 The report file has **no lockfile**. Writes are atomic at the file level - the CLI's
-`--merge` flag (and the underlying `GitWizardReport.SaveAtomic`) writes to a temp file in
+`--merge` flag (and the underlying `GitWizardReport.MergeIntoFileAsync`) writes to a temp file in
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
 
-`Save`, `SaveAsync`, `SaveAtomic` and `SaveAtomicAsync` build the whole JSON tree before they open a
+`SaveAsync` and `SaveAtomicAsync` build the whole JSON tree before they open a
 file. Each top-level repository is serialized on its own under the same refresh gate its `Refresh`
 holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
 through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
 directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
-serialized against a parent report save. All four let serializer and I/O failures reach the caller
+serialized against a parent report save. Both let serializer and I/O failures reach the caller
 instead of logging them. A serializer failure leaves the previous file untouched. A non-atomic write
 failure can leave it truncated or partial; an atomic write failure leaves it untouched. The atomic
-variants attempt to remove their temp file, logging any cleanup failure.
+variant attempts to remove its temp file, logging any cleanup failure.
 
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
@@ -60,7 +60,7 @@ cache miss) is low-frequency and self-correcting on the next full scan, and a lo
 add cross-process coordination complexity for little benefit. Callers that need a guaranteed
 merge of disjoint updates must serialize their writes externally.
 
-A targeted merge (`MergeIntoFile`, `MergeIntoFileAsync`, `--merge`) creates the report when the file
+A targeted merge (`MergeIntoFileAsync`, `--merge`) creates the report when the file
 is missing. When an existing file contains malformed JSON, the parse failure is logged and the merge
 restarts from an empty report; syntactically valid JSON whose root is not an object (for example,
 `[1,2]`) also restarts from an empty report without logging. Any other failure to read an existing

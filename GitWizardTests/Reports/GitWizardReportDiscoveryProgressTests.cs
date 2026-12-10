@@ -12,6 +12,9 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class GitWizardReportDiscoveryProgressTests
 {
+    // NoMft skips MFT discovery (which would pop UAC on Windows) and the repository list is not consulted.
+    static GitWizardReportOptions NoMftWithoutRepositoryList => new() { NoMft = true, AllowRepositoryList = false };
+
     readonly List<string> _searchPaths = [];
     readonly List<TempDirectory> _searchDirectories = [];
 
@@ -49,8 +52,9 @@ public class GitWizardReportDiscoveryProgressTests
 
         // noMft: true skips MFT discovery (which would pop UAC on Windows), so this always runs
         // the recursive-root crawl that reports discovery progress.
-        await report.GetRepositoryPathsAsync(discoveredPaths, handler, noMft: true, retainDiscoveryIndex: false,
-            new GitWizardReportOptions { DiscoveryCoordinator = coordinator, AllowRepositoryList = false });
+        await report.GetRepositoryPathsAsync(discoveredPaths, handler,
+            new GitWizardReportOptions { DiscoveryCoordinator = coordinator, AllowRepositoryList = false, NoMft = true },
+            retainDiscoveryIndex: false);
 
         Assert.That(handler.ProgressCounts.Max(), Is.EqualTo(_searchPaths.Count));
     }
@@ -68,7 +72,7 @@ public class GitWizardReportDiscoveryProgressTests
             IgnoredPaths = []
         };
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(1));
         Assert.That(paths.Single(), Does.Contain("myrepo").IgnoreCase);
     }
@@ -91,7 +95,7 @@ public class GitWizardReportDiscoveryProgressTests
             StartingProgress = (_, _) => throw new InvalidOperationException("boom"),
             UpdatingProgress = _ => throw new InvalidOperationException("boom")
         };
-        Assert.DoesNotThrowAsync(() => report.GetRepositoryPathsAsync(paths, handler, noMft: true));
+        Assert.DoesNotThrowAsync(() => report.GetRepositoryPathsAsync(paths, handler, NoMftWithoutRepositoryList, retainDiscoveryIndex: false));
     }
 
     [Test]
@@ -110,7 +114,7 @@ public class GitWizardReportDiscoveryProgressTests
             IgnoredPaths = []
         };
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(2));
     }
 
@@ -120,7 +124,7 @@ public class GitWizardReportDiscoveryProgressTests
         var report = new GitWizardReport();
         report.SearchPaths.Add("/nonexistent/search/path");
         var paths = new SortedSet<string>();
-        await report.GetRepositoryPathsAsync(paths, noMft: true);
+        await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Is.Empty);
     }
 }

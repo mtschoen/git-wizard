@@ -6,61 +6,9 @@ namespace GitWizard;
 public partial class GitWizardReport
 {
     /// <summary>
-    /// Targeted single-repo merge refresh used by the CLI <c>-merge</c> flag (issue #42).
-    /// Reads the existing report at <paramref name="savePath"/> if present (otherwise starts
-    /// from an empty report), refreshes only the supplied <paramref name="repositoryPaths"/>,
-    /// upserts those entries into the existing report's repository collection by path key -
-    /// leaving every other entry intact - stamps <see cref="CurrentSchemaVersion"/> on the
-    /// whole report, and writes it back atomically (temp file in the same directory followed
-    /// by an overwriting rename) so a concurrent reader never observes a half-written file.
-    /// </summary>
-    /// <remarks>
-    /// Concurrency: two callers merging disjoint repos race on the file as a whole - last
-    /// writer wins (a merge that started from a now-stale snapshot will clobber the other
-    /// caller's entries). This is acceptable for the projdash fallback use case; there is no
-    /// lockfile. See <c>docs/report-schema.md</c>.
-    /// </remarks>
-    /// <param name="savePath">Path to the report JSON to read and write.</param>
-    /// <param name="configuration">Configuration used to refresh the supplied repos.</param>
-    /// <param name="repositoryPaths">The repository paths to refresh and upsert.</param>
-    /// <param name="updateHandler">Optional handler for progress updates.</param>
-    /// <param name="allBranches">When true, include all branches in each refreshed repo.</param>
-    /// <param name="computeLocalCommitCount">When false, skip the expensive per-branch local-commit-count iteration.</param>
-    /// <returns>The merged report (also written to <paramref name="savePath"/>).</returns>
-    public static GitWizardReport MergeIntoFile(string savePath, GitWizardConfiguration configuration,
-        ICollection<string> repositoryPaths, IUpdateHandler? updateHandler = null, bool allBranches = false,
-        bool computeLocalCommitCount = true)
-    {
-        // Refresh just the supplied repos in an isolated report so we get fresh entries for them
-        // without disturbing anything else (Refresh prunes deleted paths and would otherwise
-        // touch the whole collection, so it must run on a throwaway report - not the on-disk one).
-        // CA2000 wants this owned report disposed, but GitWizardReport is IAsyncDisposable only
-        // and MergeIntoFile is synchronous, so honouring it would mean blocking on the disposal
-        // task - which the sync-over-async gate rejects, and rightly. Disposal exists solely to
-        // tear down a discovery session; this path never opens one, so there is nothing to
-        // release and the object is ordinary garbage once the method returns.
-#pragma warning disable CA2000
-        var refreshed = new GitWizardReport(configuration);
-#pragma warning restore CA2000
-        if (repositoryPaths.Count > 0)
-        {
-            refreshed.Refresh(repositoryPaths, updateHandler, allBranches: allBranches, computeLocalCommitCount: computeLocalCommitCount);
-        }
-
-        // Read the existing report as a JSON DOM rather than deserializing into GitWizardReport.
-        // Deserialize-then-reserialize would drop every `private set` field (e.g. CurrentBranch)
-        // on the UNTOUCHED entries - defeating the "leave other entries intact" contract (#42).
-        // Keep the original nodes, except for remote credentials in reports written by older versions.
-        var root = ReadJsonObjectFromFile(savePath) ?? new JsonObject();
-        var jsonText = ApplyRefreshedEntries(root, refreshed, repositoryPaths);
-        WriteAtomic(savePath, jsonText);
-        return BuildMergeResult(jsonText, refreshed, configuration);
-    }
-
-    /// <summary>
     /// Upserts the refreshed repositories and probe entries into the existing report DOM, bounds the
     /// probe cache, stamps the schema version and returns the merged JSON text. Pure in-memory work
-    /// shared by <see cref="MergeIntoFile"/> and <see cref="MergeIntoFileAsync"/>.
+    /// used by <see cref="MergeIntoFileAsync"/>.
     /// </summary>
     static string ApplyRefreshedEntries(JsonObject root, GitWizardReport refreshed, ICollection<string> repositoryPaths)
     {
@@ -155,7 +103,7 @@ public partial class GitWizardReport
         // private-set fields on the UNTOUCHED entries read back null - a pre-existing limitation
         // of reading a report into typed objects), then overlay the freshly-refreshed repos so
         // the RETURNED target entries carry their full in-memory state (e.g. CurrentBranch). The
-        // ON-DISK file (the #42 contract surface) preserved untouched fields other than credentials.
+        // ON-DISK file preserves untouched fields other than credentials.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)
@@ -188,41 +136,6 @@ public partial class GitWizardReport
         }
     }
 
-    /// <summary>
-    /// Reads the existing report as a JSON DOM. Returns null for a missing file (the merge creates
-    /// it) and for malformed JSON (the merge restarts from an empty report); any other failure to
-    /// read an existing file propagates so the merge cannot publish over a report it never saw.
-    /// </summary>
-    static JsonObject? ReadJsonObjectFromFile(string path)
-    {
-        byte[] buffer;
-        int totalRead;
-        try
-        {
-            using var handle = File.OpenHandle(path);
-            var length = checked((int)RandomAccess.GetLength(handle));
-            buffer = new byte[length];
-            totalRead = 0;
-            while (totalRead < length)
-            {
-                var read = RandomAccess.Read(handle, buffer.AsSpan(totalRead), totalRead);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                totalRead += read;
-            }
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-
-        var text = System.Text.Encoding.UTF8.GetString(buffer, 0, totalRead);
-        return ParseReportObject(text, path);
-    }
-
     /// <summary>Parses report JSON text; malformed JSON is logged and treated as an empty report.</summary>
     static JsonObject? ParseReportObject(string json, string path)
     {
@@ -238,43 +151,8 @@ public partial class GitWizardReport
         }
     }
 
-    /// <summary>Parses report bytes; malformed JSON is logged and treated as an empty report.</summary>
-    static JsonObject? ParseReportObject(ReadOnlySpan<byte> utf8Json, string path)
-    {
-        try
-        {
-            return JsonNode.Parse(utf8Json) as JsonObject;
-        }
-        catch (JsonException exception)
-        {
-            GitWizardLog.LogException(exception,
-                $"Failed to parse report at {path}; starting merge from an empty report.");
-            return null;
-        }
-    }
-
-    public void Save(string path)
-    {
-        if (DiscoveryInventory is { CanPublishFullInventory: false })
-        {
-            throw new InvalidOperationException("Incomplete discovery report cannot be saved.");
-        }
-
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        SchemaVersion = CurrentSchemaVersion;
-        var snapshot = CreateSerializationNode();
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        WriteSerializationNode(stream, snapshot);
-    }
-
     /// <summary>
-    /// Builds the JSON tree that <see cref="Save"/>, <see cref="SaveAsync"/>, <see cref="SaveAtomic"/>
-    /// and <see cref="SaveAtomicAsync"/> write. Report-level state is assembled into a <see cref="JsonObject"/>
+    /// Builds the JSON tree that <see cref="SaveAsync"/> and <see cref="SaveAtomicAsync"/> write. Report-level state is assembled into a <see cref="JsonObject"/>
     /// from dictionary copies taken under <c>lock (Repositories)</c> and <c>lock (NonRepositoryProbes)</c>;
     /// each top-level repository is serialized on its own, one at a time, under that repository's refresh
     /// gate, so an in-flight <c>Refresh</c> on that repository (including submodule and worktree refreshes
@@ -324,76 +202,6 @@ public partial class GitWizardReport
         if (!EqualityComparer<T>.Default.Equals(value, default))
         {
             root[name] = JsonSerializer.SerializeToNode(value, SerializerOptions);
-        }
-    }
-
-    static void WriteSerializationNode(Stream stream, JsonObject node)
-    {
-        using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = SerializerOptions.WriteIndented });
-        node.WriteTo(writer);
-    }
-
-    /// <summary>
-    /// Write the report to <paramref name="path"/> atomically: serialize to a temp file in the
-    /// same directory, then rename it over the destination. The rename is atomic on a single
-    /// volume, so a concurrent reader sees either the old file or the new one - never a
-    /// partially-written file. Stamps <see cref="CurrentSchemaVersion"/> before writing.
-    /// </summary>
-    public void SaveAtomic(string path)
-    {
-        if (DiscoveryInventory is { CanPublishFullInventory: false })
-        {
-            throw new InvalidOperationException("Incomplete discovery report cannot be saved.");
-        }
-
-        SchemaVersion = CurrentSchemaVersion;
-        var snapshot = CreateSerializationNode();
-        WriteAtomic(path, stream => WriteSerializationNode(stream, snapshot));
-    }
-
-    /// <summary>
-    /// Write <paramref name="jsonText"/> to <paramref name="path"/> atomically: serialize to a
-    /// temp file in the same directory, then rename it over the destination. The rename is atomic
-    /// on a single volume, so a concurrent reader sees either the old file or the new one - never
-    /// a partially-written file. Shared by <see cref="SaveAtomic"/> and <see cref="MergeIntoFile"/>.
-    /// </summary>
-    static void WriteAtomic(string path, string jsonText)
-    {
-        WriteAtomic(path, stream => stream.Write(System.Text.Encoding.UTF8.GetBytes(jsonText)));
-    }
-
-    /// <summary>
-    /// Atomic write of whatever <paramref name="writeContent"/> streams to the temp file, so a large
-    /// report never has to exist as one in-memory string or byte array.
-    /// </summary>
-    static void WriteAtomic(string path, Action<Stream> writeContent)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        // Temp file in the SAME directory as the destination so File.Move stays on one volume
-        // (cross-volume moves are a copy+delete and lose atomicity).
-        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var published = false;
-        try
-        {
-            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                writeContent(stream);
-            }
-            // overwrite: true performs an atomic replace on the same volume.
-            File.Move(tempPath, path, overwrite: true);
-            published = true;
-        }
-        finally
-        {
-            if (!published)
-            {
-                TryDeleteTempFile(tempPath);
-            }
         }
     }
 

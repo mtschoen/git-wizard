@@ -8,7 +8,7 @@ public class RepositoryIndexRefreshReportTests
 {
     [TestCase(RepositoryIndexRefreshReason.DeadIndexLock)]
     [TestCase(RepositoryIndexRefreshReason.StaleIndex)]
-    public void Report_PreservesWarningAndPrintsAttention(RepositoryIndexRefreshReason reason)
+    public async Task Report_PreservesWarningAndPrintsAttention(RepositoryIndexRefreshReason reason)
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
@@ -19,8 +19,8 @@ public class RepositoryIndexRefreshReportTests
             StatusTimeSeconds = 2.5
         };
 
-        report.Save(path);
-        var restored = System.Text.Json.JsonSerializer.Deserialize<GitWizardReport>(File.ReadAllText(path))!;
+        await report.SaveAsync(path);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(path))!;
         using var output = new StringWriter();
         ReportTextFormatter.Write(output, restored, false);
 

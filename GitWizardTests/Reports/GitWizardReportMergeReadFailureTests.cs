@@ -17,21 +17,21 @@ public class GitWizardReportMergeReadFailureTests
     const string ExistingContent = "{\"Repositories\":{\"/untouched\":{\"Marker\":\"kept\"}}}";
 
     [Test]
-    public void MergeIntoFile_WhenExistingReportCannotBeRead_ThrowsAndKeepsOriginalBytes()
+    public async Task MergeIntoFile_WhenExistingReportCannotBeRead_ThrowsAndKeepsOriginalBytes()
     {
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
-        File.WriteAllText(savePath, ExistingContent);
+        await File.WriteAllTextAsync(savePath, ExistingContent);
 
         using (new FileStream(savePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
-            Assert.That(() => GitWizardReport.MergeIntoFile(savePath,
-                GitWizardConfiguration.CreateDefaultConfiguration(), []), Throws.InstanceOf<IOException>());
+            Assert.ThrowsAsync<IOException>(() => GitWizardReport.MergeIntoFileAsync(savePath,
+                GitWizardConfiguration.CreateDefaultConfiguration(), []));
         }
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(File.ReadAllText(savePath, Encoding.UTF8), Is.EqualTo(ExistingContent));
+            Assert.That(await File.ReadAllTextAsync(savePath, Encoding.UTF8), Is.EqualTo(ExistingContent));
             Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
         }
     }
@@ -57,19 +57,19 @@ public class GitWizardReportMergeReadFailureTests
     }
 
     [Test]
-    public void MergeIntoFile_WhenExistingReportIsMalformed_StillStartsFromAnEmptyReport()
+    public async Task MergeIntoFile_WhenExistingReportIsMalformed_StillStartsFromAnEmptyReport()
     {
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
-        File.WriteAllText(savePath, "{ not json");
+        await File.WriteAllTextAsync(savePath, "{ not json");
 
-        GitWizardReport.MergeIntoFile(savePath, GitWizardConfiguration.CreateDefaultConfiguration(), []);
+        await GitWizardReport.MergeIntoFileAsync(savePath, GitWizardConfiguration.CreateDefaultConfiguration(), []);
 
-        Assert.That(File.ReadAllText(savePath), Does.Contain("\"Repositories\""));
+        Assert.That(await File.ReadAllTextAsync(savePath), Does.Contain("\"Repositories\""));
     }
 
     [Test]
-    public void MergeIntoFile_WhenExistingReportContainsNonUtf8Bytes_PreservesEntryWithReplacementChar()
+    public async Task MergeIntoFile_WhenExistingReportContainsNonUtf8Bytes_PreservesEntryWithReplacementChar()
     {
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
@@ -79,11 +79,11 @@ public class GitWizardReportMergeReadFailureTests
         prefix.CopyTo(bytes, 0);
         bytes[prefix.Length] = 0xE9;
         suffix.CopyTo(bytes, prefix.Length + 1);
-        File.WriteAllBytes(savePath, bytes);
+        await File.WriteAllBytesAsync(savePath, bytes);
 
-        GitWizardReport.MergeIntoFile(savePath, GitWizardConfiguration.CreateDefaultConfiguration(), []);
+        await GitWizardReport.MergeIntoFileAsync(savePath, GitWizardConfiguration.CreateDefaultConfiguration(), []);
 
-        var merged = JsonNode.Parse(File.ReadAllText(savePath, Encoding.UTF8))?.AsObject();
+        var merged = JsonNode.Parse(await File.ReadAllTextAsync(savePath, Encoding.UTF8))?.AsObject();
         var repositories = merged?["Repositories"]?.AsObject();
         Assert.That(repositories?["/caf\uFFFD"]?["Marker"]?.GetValue<string>(), Is.EqualTo("kept"));
     }

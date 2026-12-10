@@ -48,7 +48,7 @@ public class ReportPublicationTests
         return new RepositoryDiscoveryCoordinator(dependencies);
     }
 
-    static (string CachedPath, byte[] PriorBytes) SeedCachedReport()
+    static async Task<(string CachedPath, byte[] PriorBytes)> SeedCachedReportAsync()
     {
         var cachedPath = GitWizardReport.GetCachedReportPath();
         var dir = Path.GetDirectoryName(cachedPath)!;
@@ -60,9 +60,9 @@ public class ReportPublicationTests
         var report = new GitWizardReport();
         report.Repositories[@"C:\repo1"] = new GitWizardRepository(@"C:\repo1");
         report.Repositories[@"C:\repo2"] = new GitWizardRepository(@"C:\repo2");
-        report.Save(cachedPath);
+        await report.SaveAsync(cachedPath);
 
-        return (cachedPath, File.ReadAllBytes(cachedPath));
+        return (cachedPath, await File.ReadAllBytesAsync(cachedPath));
     }
 
     [TestCase(DiscoveryOutcome.Partial, false, false, false, false, false)]
@@ -92,7 +92,7 @@ public class ReportPublicationTests
 
         var coordinator = CreateCoordinator(files, outcome, dRoot);
 
-        var (cachedReportPath, priorBytes) = SeedCachedReport();
+        var (cachedReportPath, priorBytes) = await SeedCachedReportAsync();
         var customSavePath = Path.Combine(files.DirectoryPath, "custom-save.json");
         byte[]? priorSaveBytes = null;
         if (seedSavePath)
@@ -179,7 +179,7 @@ public class ReportPublicationTests
 
         var coordinator = CreateCoordinator(files, DiscoveryOutcome.CompleteEmpty, dRoot);
 
-        var (cachedReportPath, _) = SeedCachedReport();
+        var (cachedReportPath, _) = await SeedCachedReportAsync();
         var customSavePath = Path.Combine(files.DirectoryPath, "empty-save.json");
 
         var runConfig = CliParser.Parse(["--rebuild-report", "--save-path", customSavePath]);
@@ -268,7 +268,7 @@ public class ReportPublicationTests
     }
 
     [Test]
-    public void InMemoryReport_RejectionGuards_ThrowWhenIncomplete()
+    public async Task InMemoryReport_RejectionGuards_ThrowWhenIncomplete()
     {
         using var tempDir = new TempDirectory();
         var tempFile = Path.Combine(tempDir.Path, "gw-guard.json");
@@ -289,9 +289,8 @@ public class ReportPublicationTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.Throws<InvalidOperationException>(() => incompleteReport.Save(tempFile));
             Assert.ThrowsAsync<InvalidOperationException>(async () => await incompleteReport.SaveAsync(tempFile));
-            Assert.Throws<InvalidOperationException>(() => incompleteReport.SaveAtomic(tempFile));
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await incompleteReport.SaveAtomicAsync(tempFile));
         }
 
         var completeReport = new GitWizardReport
@@ -309,13 +308,11 @@ public class ReportPublicationTests
             }
         };
 
-        Assert.DoesNotThrow(() => completeReport.Save(tempFile));
         Assert.DoesNotThrowAsync(async () => await completeReport.SaveAsync(tempFile));
-        Assert.DoesNotThrow(() => completeReport.SaveAtomic(tempFile));
+        Assert.DoesNotThrowAsync(async () => await completeReport.SaveAtomicAsync(tempFile));
 
         var nullInventoryReport = new GitWizardReport();
-        Assert.DoesNotThrow(() => nullInventoryReport.Save(tempFile));
         Assert.DoesNotThrowAsync(async () => await nullInventoryReport.SaveAsync(tempFile));
-        Assert.DoesNotThrow(() => nullInventoryReport.SaveAtomic(tempFile));
+        Assert.DoesNotThrowAsync(async () => await nullInventoryReport.SaveAtomicAsync(tempFile));
     }
 }

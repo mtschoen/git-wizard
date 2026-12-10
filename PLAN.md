@@ -58,8 +58,8 @@ file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when pic
       environment variables cross-platform, so no library is adopted. All three expanders
       share one private `ExpandHomeAndEnvironment` helper.*
 - [x] **Async save/load for cached files** (configs and reports) - done: report persistence now has `ReadJsonObjectFromFileAsync`, `WriteAtomicAsync`, `SaveAtomicAsync` and `MergeIntoFileAsync`; the CLI merge path is async.
-      *Note (2026-11-06): configuration and report persistence are both async now; the
-      synchronous `Save`, `SaveAtomic` and `MergeIntoFile` remain for synchronous callers.*
+      *Note: report persistence is async only; `SaveAsync`, `SaveAtomicAsync` and
+      `MergeIntoFileAsync` are its entry points.*
 - [x] **Make filters additive rather than mutually exclusive.** (`FilterType` is now a flags enum;
       active filters intersect, so each one narrows the list.)
 - [x] **Review refresh concurrency/timeout** - all six phases of the plan are done:

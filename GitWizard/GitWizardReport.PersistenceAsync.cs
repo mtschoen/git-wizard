@@ -6,12 +6,23 @@ namespace GitWizard;
 public partial class GitWizardReport
 {
     /// <summary>
-    /// Asynchronous counterpart of <see cref="MergeIntoFile"/>: identical merge contract and atomic
-    /// write, but the existing report is read and the merged report written with true asynchronous
-    /// file I/O so a caller on a UI or request thread is never blocked on the disk. Cancellation is
-    /// honoured before any file is touched and during I/O; a cancelled call leaves the existing file
-    /// untouched and attempts to remove its temporary file.
+    /// Targeted merge refresh used by the CLI <c>--merge</c> flag. Reads the existing report at
+    /// <paramref name="savePath"/> if present (otherwise starts from an empty report), refreshes only the
+    /// supplied <paramref name="repositoryPaths"/>, upserts those entries into the existing report's
+    /// repository collection by path key, preserving every other entry except that invalid UTF-8 bytes
+    /// in the existing file are decoded as U+FFFD and embedded URL userinfo is redacted from stored
+    /// <c>RemoteUrls</c>, stamps <see cref="CurrentSchemaVersion"/> on the whole report, and writes it
+    /// back atomically (temp file in the same directory followed by an overwriting rename) so a
+    /// concurrent reader never observes a half-written file. The existing report is read and the merged
+    /// report written with true asynchronous file I/O so a caller on a UI or request thread is never
+    /// blocked on the disk. Cancellation is honoured before any file is touched and during I/O; a
+    /// cancelled call leaves the existing file untouched and attempts to remove its temporary file.
     /// </summary>
+    /// <remarks>
+    /// Concurrency: two callers merging disjoint repos race on the file as a whole; last writer wins (a
+    /// merge that started from a now-stale snapshot will clobber the other caller's entries). There is no
+    /// lockfile. See <c>docs/report-schema.md</c>.
+    /// </remarks>
     /// <param name="savePath">Path to the report JSON to read and write.</param>
     /// <param name="configuration">Configuration used to refresh the supplied repos.</param>
     /// <param name="repositoryPaths">The repository paths to refresh and upsert.</param>
@@ -27,11 +38,13 @@ public partial class GitWizardReport
         cancellationToken.ThrowIfCancellationRequested();
         options ??= new GitWizardReportOptions();
 
-        // The report is IAsyncDisposable, so here it is disposed properly (see the CA2000 note in MergeIntoFile).
         await using var refreshed = new GitWizardReport(configuration);
         await RefreshOnThreadPoolAsync(refreshed, repositoryPaths, updateHandler, options, cancellationToken)
             .ConfigureAwait(false);
 
+        // Read the existing report as a JSON DOM rather than deserializing into GitWizardReport:
+        // deserialize-then-reserialize would drop every `private set` field (e.g. CurrentBranch) on the
+        // untouched entries, defeating the "leave other entries intact" contract.
         var root = await ReadJsonObjectFromFileAsync(savePath, cancellationToken).ConfigureAwait(false)
                    ?? new JsonObject();
         var jsonText = ApplyRefreshedEntries(root, refreshed, repositoryPaths);
@@ -59,7 +72,7 @@ public partial class GitWizardReport
     }
 
     /// <summary>
-    /// Asynchronous counterpart of <see cref="ReadJsonObjectFromFile"/>: reads through an overlapped
+    /// Reads the existing report as a JSON DOM through an overlapped
     /// file handle, returns null for a missing or malformed file, and lets cancellation and every
     /// other read failure propagate.
     /// </summary>
@@ -93,7 +106,8 @@ public partial class GitWizardReport
             return null;
         }
 
-        return ParseReportObject(buffer.AsSpan(0, totalRead), path);
+        // Decode leniently (invalid bytes become U+FFFD) so a report with a stray non-UTF-8 byte still merges.
+        return ParseReportObject(System.Text.Encoding.UTF8.GetString(buffer, 0, totalRead), path);
     }
 
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
@@ -125,9 +139,10 @@ public partial class GitWizardReport
     }
 
     /// <summary>
-    /// Asynchronous counterpart of <see cref="SaveAtomic"/>: same temp-file-then-rename contract, but
-    /// the report is serialized straight to the temp file with asynchronous I/O. Cancellation leaves
-    /// any existing file untouched and attempts to remove the temp file.
+    /// Writes the report to <paramref name="path"/> atomically: it is serialized straight to a same-directory
+    /// temp file with asynchronous I/O, which is then renamed over the destination, so a concurrent reader
+    /// sees either the old file or the new one. Stamps <see cref="CurrentSchemaVersion"/> before writing.
+    /// Cancellation leaves any existing file untouched and attempts to remove the temp file.
     /// </summary>
     public Task SaveAtomicAsync(string path, CancellationToken cancellationToken = default)
     {

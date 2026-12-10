@@ -14,9 +14,8 @@ namespace GitWizardTests;
 [NonParallelizable]
 public class ReportSaveSnapshotTests
 {
-    [TestCase(false, TestName = "Save_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState_Issue772")]
-    [TestCase(true, TestName = "SaveAsync_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState_Issue772")]
-    public async Task Save_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState(bool asyncSave)
+    [Test]
+    public async Task SaveAsync_WhileRepositoryRefreshIsMidPhase_WaitsForGateAndWritesConsistentState()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         string expectedBranch;
@@ -34,7 +33,7 @@ public class ReportSaveSnapshotTests
         _ = new GitWizardReport { Repositories = { ["warmup"] = new GitWizardRepository("warmup") } }
             .CreateSerializationNode();
 
-        await using var harness = new ConcurrentSaveHarness(fixture.Path, path, asyncSave);
+        await using var harness = new ConcurrentSaveHarness(fixture.Path, path);
         var existedWhileRefreshPaused = await harness.RunConcurrentRefreshAndSaveAsync();
 
         var saved = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
@@ -53,39 +52,19 @@ public class ReportSaveSnapshotTests
         }
     }
 
-    [TestCase(false, TestName = "Save_SerializerFailure_ReachesCallerAndLeavesPreviousFileIntact_Issue772")]
-    [TestCase(true, TestName = "SaveAsync_SerializerFailure_ReachesCallerAndLeavesPreviousFileIntact_Issue772")]
-    public async Task Save_SerializerFailure_ReachesCallerAndLeavesPreviousFileIntact(bool asyncSave)
+    [Test]
+    public async Task SaveAsync_SerializerFailure_ReachesCallerAndLeavesPreviousFileIntact()
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
         await File.WriteAllTextAsync(path, "previous contents");
 
-        if (asyncSave)
+        Assert.ThrowsAsync<System.Text.Json.JsonException>(async () =>
         {
-            Assert.ThrowsAsync<System.Text.Json.JsonException>(async () =>
-            {
-                await using var report = NewReportWithRepositories("a");
-                MakeSelfReferencing(report.Repositories.Values.Single());
-                await report.SaveAsync(path);
-            });
-        }
-        else
-        {
-            Assert.Throws<System.Text.Json.JsonException>(() =>
-            {
-                var report = NewReportWithRepositories("a");
-                try
-                {
-                    MakeSelfReferencing(report.Repositories.Values.Single());
-                    report.Save(path);
-                }
-                finally
-                {
-                    report.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                }
-            });
-        }
+            await using var report = NewReportWithRepositories("a");
+            MakeSelfReferencing(report.Repositories.Values.Single());
+            await report.SaveAsync(path);
+        });
 
         Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("previous contents"));
     }
@@ -126,17 +105,15 @@ public class ReportSaveSnapshotTests
     sealed class ConcurrentSaveHarness : IAsyncDisposable
     {
         readonly string _savePath;
-        readonly bool _asyncSave;
         readonly ManualResetEventSlim _midRefresh = new(false);
         readonly ManualResetEventSlim _releaseRefresh = new(false);
         readonly GitWizardReport _report = new() { SchemaVersion = "0.0" };
         readonly GitWizardRepository _repository;
         Exception? _saveException;
 
-        public ConcurrentSaveHarness(string repositoryPath, string savePath, bool asyncSave)
+        public ConcurrentSaveHarness(string repositoryPath, string savePath)
         {
             _savePath = savePath;
-            _asyncSave = asyncSave;
             _repository = new GitWizardRepository(repositoryPath)
             {
                 PhaseObserverForTesting = OnPhase
@@ -190,14 +167,7 @@ public class ReportSaveSnapshotTests
         {
             try
             {
-                if (_asyncSave)
-                {
-                    _report.SaveAsync(_savePath).GetAwaiter().GetResult();
-                }
-                else
-                {
-                    _report.Save(_savePath);
-                }
+                _report.SaveAsync(_savePath).GetAwaiter().GetResult();
             }
             catch (Exception exception)
             {

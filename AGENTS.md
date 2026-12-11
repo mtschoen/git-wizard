@@ -263,10 +263,11 @@ instead of deleting a hand-run one. Keep the `UpdateHandler` ordering checks.
 parser and help by tests. Keep the list current when changing options.
 
 [CI and release](docs/ci-and-release.md): change the single `<Version>` in
-`Directory.Build.props`, update screenshots, commit/push intended changes, then
-tag `v<Version>`. CLI help/version and desktop metadata inherit that property;
-release rejects a mismatched tag. Preserve Gitea/GitHub asset mirroring, secret
-validation, TLS verification and failure reporting. Repair partial releases
-before retrying. Never treat a tolerated coverage-artifact upload as gate success.
+`Directory.Build.props`, update screenshots, commit/push intended changes, run
+full InspectCode and full tests, then tag `v<Version>`. CLI help/version and
+desktop metadata inherit that property; release rejects a mismatched tag. Preserve
+Gitea/GitHub asset mirroring, secret validation, TLS verification and failure
+reporting. Repair partial releases before retrying. Never treat a tolerated
+coverage-artifact upload as gate success.
 
 [Prior-art notes](docs/notes/prior-art-multi-repo-dashboards.md) are dated research.

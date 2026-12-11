@@ -282,8 +282,23 @@ action, not a build step or a claim that the checkout records live account state
    source-revision suffix. `AgentInstructionsTests` checks both against the property.
 2. Update the screenshot using [local capture or CI](testing.md#screenshots).
 3. Commit and push intended version/screenshot changes.
-4. Tag `v<Version>` and push the tag to the canonical release remote.
-5. Verify the release workflow and both forge release pages. Release validates the
+4. Run full validation on the release commit before tagging (with `WINDOWS_CI`
+   not `off`, so both Linux and Windows run), confirm both manual runs are green,
+   and record both run links in the attended release checklist
+   ([issue 143](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/143)):
+   - (a) Manually dispatch (`workflow_dispatch`) `.gitea/workflows/aislop.yml` on
+     the release commit and verify the job log/report shows no `skippedByRequest`
+     and `jb inspectcode` status `ran` (so the release never rests on PR runs that
+     skip InspectCode).
+   - (b) Manually dispatch (`workflow_dispatch`) `.gitea/workflows/ci.yml` on the
+     release commit and verify both Linux and Windows succeed (`workflow_dispatch`
+     runs the full test selection, `CI_TEST_SELECTION=full`, including `Slow`
+     tests, full contracts with `CONTRACT_SCOPE=all`, and the tracked coverage
+     gate; note that a dispatch on `main` also runs `publish-report` and may
+     commit an updated `TEST-REPORT.md` on top of the release commit - tag the
+     validated release commit).
+5. Tag `v<Version>` and push the tag to the canonical release remote.
+6. Verify the release workflow and both forge release pages. Release validates the
    tag against the evaluated MSBuild Version on both publication hosts.
 
 The release attaches `git-wizard-{ver}-{rid}.zip` and

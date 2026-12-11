@@ -67,9 +67,8 @@ jobs:
           # projects reference the submodule's built assemblies through
           # Directory.Build.targets HintPaths.
           submodules: recursive
-      # A main push whose tree already passed this gate and ci.yml as a pull request or
-      # merge-train run skips the scan (ci/verified_tree.py, docs/ci-and-release.md); any
-      # doubt leaves run_id empty and the gate runs.
+      # A main push skips the scan only with a full merge-train aislop run and matching
+      # ci.yml evidence (ci/verified_tree.py); a pull request aislop run never qualifies.
       - name: Reuse the run that verified this exact tree (main pushes)
         id: verified
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -195,3 +194,4 @@ jobs:
         run: bash ci/aislop-gate.sh
         env:
           REPORT: ${{ runner.temp }}/aislop-report.json
+          AISLOP_TIER: ${{ github.event_name == 'pull_request' && 'pull-request' || 'full' }}

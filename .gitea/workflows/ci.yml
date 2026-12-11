@@ -55,7 +55,7 @@ jobs:
           python3 ci/checkout.py pin-only
 
       # A main push whose tree is byte-identical to a commit that already passed ci.yml and
-      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # a full-tier merge-train aislop.yml run reuses the earlier ci.yml test results
       # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
       # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)
@@ -222,7 +222,7 @@ jobs:
           python ci/checkout.py pin-only
 
       # A main push whose tree is byte-identical to a commit that already passed ci.yml and
-      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # a full-tier merge-train aislop.yml run reuses the earlier ci.yml test results
       # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
       # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)

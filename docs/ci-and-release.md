@@ -92,6 +92,12 @@ verify-windows; lack of a production caller is not grounds for deletion.
 
 - **aislop** - `.gitea/workflows/aislop.yml` gates C# and Python at `failBelow: 100` in `.aislop/config.yml`. The workflow uses the fork pinned in `.aislop/fork-commit` through `ci/aislop-gate.sh`, including its build lifecycle and minimum C# file-count check. Do not substitute the public npm scanner: it does not supply this fork's C# engine. `lint.csharp.projectEvaluation` is `true` (issue 381): the scan runs jb inspectcode on `git-wizard.slnx` and roslynator on the restored projects from a prepared workspace (submodule checkout, native MFTLib, managed MFTLib, full restore). The job runs once per trigger on the `platform-agnostic-light` label, so whichever Linux or Windows runner is free takes it (owner ruling 2026-12-08): git-wizard has no C++ project and every project targets `net10.0`, so both operating systems analyze the same projects with the same manifest-pinned jb and roslynator. Only the workspace preparation differs: Windows builds the native library with VS MSBuild in Release and Debug, because jb's own build pass compiles the solution in Debug; Linux builds it once with CMake, which serves every configuration, and puts the image's baked Node on PATH. aislop reports a skipped or incomplete C# pass itself. On success and failure the gate prints each engine's elapsed time and issue count, each C# analyzer execution record (tool, status, elapsed seconds, targets, and every analyzed project), and finding counts per engine and severity, so the job log shows which projects jb and roslynator covered. Findings map to fixes, not mutes: oversized files split into partials, long functions extracted, TODOs tracked as issues, narrative comments retain why-rationale. Pin updates are deliberate commit changes, not a moving branch reference. The config's two opt-ins (issue 817) are `lint.csharp.jbExcludeTypes: []` and `format.csharp.subcommands: [whitespace, style, analyzers]`; this makes the gate the only format and JetBrains InspectCode check in CI. The workflow also runs on a nightly schedule (05:53 UTC, skipped while the repository variable `NIGHTLY_CI` is `off`): the same single job, on whichever runner is free.
 
+On pull requests the workflow sets `AISLOP_TIER=pull-request`, which skips only
+InspectCode (`--skip-engine lint.csharp.jb`) and still runs Roslynator. Merge-train
+pushes, main pushes that scan, nightly and manual runs, and local preflight use
+the default `full` tier. The gate checks the report for the expected skip list
+and analyzer statuses before accepting either tier.
+
 The aislop gate disables MSBuild node reuse, MSBuild servers and shared compilation for its child builds, and reaps both its heartbeat shell and timer, so descendants cannot retain the runner's output pipes after the gate exits.
 
 Run evidence is not tracked in the repository: coverage figures live in the informational `pr-crew/coverage` commit status and the CI job summary, and attended verification passes are recorded as comments on the issue they verify.
@@ -159,8 +165,10 @@ in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and 
 `pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
 completed run of each commit counts. That run is reused only when it concluded `success` with both test
 jobs successful, it has exactly one unexpired `test-results-linux`, `coverage-cobertura`,
-`test-results-windows` and `coverage-cobertura-windows` artifact (pull request and merge-train runs collect coverage), and the newest completed `aislop.yml`
-run on the same commit succeeded with its `quality-gate` job. The lookup searches runs by commit, never
+`test-results-windows` and `coverage-cobertura-windows` artifact (pull request and merge-train runs collect coverage), and the newest completed
+merge-train `aislop.yml` run on the same commit succeeded with its `quality-gate`
+job. Only a push to `pr-crew/merge-train/**` qualifies as full-tier reuse evidence;
+a pull request `aislop.yml` run never qualifies. The lookup searches runs by commit, never
 a pull request's `head.sha`, which the pin-bump bot moves when it reuses a branch. A tree that differs
 anywhere, including only `TEST-REPORT.md`, is not a match.
 

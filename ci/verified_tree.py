@@ -3,7 +3,7 @@
 On a push to main, the newest completed `ci.yml` pull request or merge-train run whose
 commit has a byte-identical tree to `HEAD^{tree}` is the matched run. It is reused only
 when it succeeded with both test jobs, its four test and coverage artifacts are present
-and unexpired, and the newest completed `aislop.yml` run on the same commit succeeded
+and unexpired, and the newest completed merge-train `aislop.yml` run on the same commit succeeded
 with its quality gate. Every other outcome, including any API, git or download error,
 writes an empty `run_id` so the workflow runs every gate as before.
 """
@@ -92,20 +92,22 @@ def workflow_file(run):
 
 def tested_before_landing(run):
     """Pull request and merge-train runs test a tree before it reaches main."""
-    if run["event"] == "pull_request":
-        return True
+    return run["event"] == "pull_request" or tested_on_merge_train(run)
+
+
+def tested_on_merge_train(run):
     branch = run.get("head_branch") or ""
     return run["event"] == "push" and branch.startswith(MERGE_TRAIN_PREFIX)
 
 
-def candidate_runs(runs, workflow):
+def candidate_runs(runs, workflow, predicate=tested_before_landing):
     """Completed pre-landing runs of one workflow, newest first."""
     selected = [
         run
         for run in runs
         if workflow_file(run) == workflow
         and run["status"] == "completed"
-        and tested_before_landing(run)
+        and predicate(run)
     ]
     return sorted(selected, key=lambda run: run["id"], reverse=True)
 
@@ -163,9 +165,11 @@ def require_aislop(client, commit):
     runs = client.get("actions/runs", {"head_sha": commit, "limit": RUN_PAGE_SIZE})[
         "workflow_runs"
     ]
-    aislop = candidate_runs(runs, AISLOP_WORKFLOW)
+    aislop = candidate_runs(runs, AISLOP_WORKFLOW, predicate=tested_on_merge_train)
     if not aislop:
-        raise VerifiedTreeRefusal(f"commit {commit} has no completed aislop run")
+        raise VerifiedTreeRefusal(
+            f"commit {commit} has no completed merge-train aislop run"
+        )
     require_success(aislop[0])
     require_jobs(client, aislop[0], AISLOP_JOBS)
     return aislop[0]["id"]

@@ -22,6 +22,20 @@ def job_block(lines, name):
 
 
 class AislopWorkflowTests(unittest.TestCase):
+    def test_only_pull_requests_select_the_reduced_tier(self):
+        lines = read_lines(".gitea/workflows/aislop.yml")
+        triggers = lines[lines.index("on:") + 1 : lines.index("concurrency:")]
+        self.assertEqual(
+            ["  pull_request:", "  push:", "  schedule:", "  workflow_dispatch:"],
+            [line for line in triggers if line.startswith("  ") and not line.startswith("   ")],
+        )
+        self.assertIn("    branches: [main, 'pr-crew/merge-train/**']", triggers)
+        step = lines.index("      - name: aislop quality gate")
+        self.assertIn(
+            "          AISLOP_TIER: ${{ github.event_name == 'pull_request' && 'pull-request' || 'full' }}",
+            lines[step:],
+        )
+
     def test_the_single_job_runs_nightly_on_any_runner_and_honors_the_nightly_switch(self):
         lines = read_lines(".gitea/workflows/aislop.yml")
         self.assertIn("  schedule:", lines)

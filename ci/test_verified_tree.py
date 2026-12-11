@@ -18,6 +18,7 @@ TREE = "1" * 40
 OTHER_TREE = "2" * 40
 COMMIT = "c" * 40
 LINUX_JOB, WINDOWS_JOB = verified_tree.CI_JOBS
+TRAIN = {"event": "push", "head_branch": "pr-crew/merge-train/1"}
 
 
 def archive(*members):
@@ -49,7 +50,10 @@ class FakeForge:
 
     def add_commit(self, commit, tree, ci_id, **ci):
         self.trees[commit] = tree
-        self.add_run(ci_id - 1, "aislop.yml", commit, ["quality-gate"])
+        self.add_run(
+            ci_id - 1, "aislop.yml", commit, ["quality-gate"],
+            path="aislop.yml@refs/heads/pr-crew/merge-train/1", **TRAIN,
+        )
         self.add_run(ci_id, "ci.yml", commit, [LINUX_JOB, WINDOWS_JOB], **ci)
         listed = []
         for offset, (name, content) in enumerate(ARCHIVES.items()):
@@ -119,7 +123,9 @@ class VerifiedTreeTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
     def test_exact_tree_match_reuses_and_extracts_requested_artifacts(self):
+        self.forge.add_run(102, "aislop.yml", COMMIT, [], conclusion="failure")
         verified = self.lookup()
+        self.assertIsNotNone(verified)
         self.assertEqual((101, COMMIT), (verified.run_id, verified.commit))
         self.assertTrue(
             (self.destination / "test-results-linux/test-a/TestResults.trx").is_file()
@@ -131,6 +137,19 @@ class VerifiedTreeTests(unittest.TestCase):
             ).is_file()
         )
         self.assertFalse((self.destination / "test-results-windows").exists())
+
+    def test_only_merge_train_aislop_runs_allow_reuse(self):
+        for event, branch, ci_fields in (
+            ("pull_request", None, {}),
+            ("pull_request", None, TRAIN),
+            ("push", "main", TRAIN),
+            ("schedule", "main", TRAIN),
+            ("workflow_dispatch", "main", TRAIN),
+        ):
+            with self.subTest(event=event, branch=branch, ci=ci_fields):
+                self.forge.runs[0].update(event=event, head_branch=branch)
+                self.forge.runs[1].update(**ci_fields)
+                self.assertIsNone(self.lookup(()))
 
     def test_report_only_difference_is_a_different_tree(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,6 +182,10 @@ class VerifiedTreeTests(unittest.TestCase):
             lambda forge: forge.runs[0].update(conclusion="failure"),
             lambda forge: forge.jobs[100][0].update(conclusion="cancelled"),
             lambda forge: forge.runs.pop(0),
+            lambda forge: forge.add_run(
+                105, "aislop.yml", COMMIT, [], conclusion="failure", **TRAIN
+            ),
+            lambda forge: forge.add_run(105, "aislop.yml", COMMIT, [], **TRAIN),
             lambda forge: forge.add_run(
                 105, "ci.yml", COMMIT, [], conclusion="failure"
             ),

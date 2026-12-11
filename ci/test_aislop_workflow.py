@@ -1,4 +1,4 @@
-"""Contracts for the aislop workflow: the gate carries the retired format check and runs nightly."""
+"""Contracts for the aislop workflow: the gate carries the retired format and InspectCode checks and runs nightly."""
 
 import unittest
 from pathlib import Path
@@ -38,10 +38,13 @@ class AislopWorkflowTests(unittest.TestCase):
 
     def test_ci_workflow_no_longer_runs_the_retired_steps(self):
         text = chr(10).join(read_lines(".gitea/workflows/ci.yml"))
-        self.assertNotIn("ci/gates.sh format", text)
-        # Retiring the Windows InspectCode wrapper is separate from retiring the Linux format step.
-        self.assertIn("windows-gates.ps1 inspect", text)
-        self.assertIn("JetBrains InspectCode", text)
+        for retired in (
+            "ci/gates.sh format",
+            "windows-gates.ps1 inspect",
+            "JetBrains InspectCode",
+            "Select runner-provisioned jb",
+        ):
+            self.assertNotIn(retired, text)
 
 
 if __name__ == "__main__":

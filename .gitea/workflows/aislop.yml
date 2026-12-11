@@ -29,10 +29,9 @@ name: aislop
 # and every project targets net10.0, so both operating systems analyze the
 # same projects with the same pinned jb, roslynator and aislop and report the
 # same findings (MFTLib issue 1205 spike); the OS-specific steps below only
-# prepare the workspace. This gate replaces ci.yml's separate Linux format
-# step (issue 817). ci.yml keeps its compiler and analyzer build gate and its
-# Windows InspectCode wrapper; retiring the wrapper is separate work (issue 817).
-# The nightly runs this same job.
+# prepare the workspace. This gate replaces both ci.yml's separate Linux format
+# step and its Windows InspectCode step (issue 817); ci.yml keeps its compiler
+# and analyzer build gate. The nightly runs this same job.
 on:
   pull_request:
   push:
@@ -122,10 +121,9 @@ jobs:
       - name: Select runner-provisioned jb, verify roslynator (Windows)
         if: steps.verified.outputs.run_id == '' && runner.os == 'Windows'
         shell: pwsh
-        # jb comes through the fleet tool-store resolver (same as ci.yml's
-        # InspectCode gate); roslynator ships in the shared dotnet tools
-        # directory already on PATH (fleet manifest pins). Fail fast here
-        # rather than after a ten-minute workspace build.
+        # jb comes through the fleet tool-store resolver; roslynator ships in
+        # the shared dotnet tools directory already on PATH (fleet manifest
+        # pins). Fail fast here rather than after a ten-minute workspace build.
         run: |
           if (-not $env:SCHOEN_LAB_TOOL_STORE_ROOT) { throw "Runner tool store is not configured" }
           $resolver = Join-Path $env:SCHOEN_LAB_TOOL_STORE_ROOT "resolver/use-tool.ps1"

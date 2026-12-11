@@ -269,32 +269,6 @@ jobs:
         shell: bash
         run: bash ci/gates.sh build
 
-      - name: Select runner-provisioned jb
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
-        shell: pwsh
-        # Selects the jb the runner provisions (fleet default, no repository
-        # pin); installs nothing. GITHUB_PATH applies to later steps, so the
-        # inspection runs in the next step.
-        run: |
-          if (-not $env:SCHOEN_LAB_TOOL_STORE_ROOT) { throw "Runner tool store is not configured" }
-          $resolver = Join-Path $env:SCHOEN_LAB_TOOL_STORE_ROOT "resolver/use-tool.ps1"
-          & pwsh -NoProfile -File $resolver jb --add-to-path
-          if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
-
-      - name: JetBrains InspectCode (deep lint gate)
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
-        shell: pwsh
-        # Deep ReSharper inspection; the gate's bar is zero findings
-        # (ci/windows-gates.ps1 inspect exits non-zero otherwise; ci/parse-jb-report.py
-        # lists each finding as uri:line when run on the same report).
-        # NOTE: jb-CLI binds naming inspections to the runner's global ReSharper
-        # config, not the solution-shared git-wizard.slnx.DotSettings (passed via
-        # --settings but not honored for naming UserRules). A fresh runner's
-        # defaults are idiomatic .NET, matching our canonical naming, so the repo
-        # should pass. The format + warnaserror gates above are config-independent
-        # and deterministic.
-        run: pwsh -NoProfile -File ci/windows-gates.ps1 inspect
-
       # Main pushes run without coverage instrumentation; every other event collects it.
       - name: Test
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
@@ -354,7 +328,7 @@ jobs:
           path: artifacts/GitWizardUI-ci.png
           if-no-files-found: error
 
-      # Verify that build, InspectCode, and tests left no tracked-file modifications
+      # Verify that build and tests left no tracked-file modifications
       # before this checkout is discarded. git clean -ffxd removes build artifacts and
       # untracked files while preserving tracked modifications, so any stray write to
       # a tracked fixture causes git status --porcelain to fail. Main pushes only;

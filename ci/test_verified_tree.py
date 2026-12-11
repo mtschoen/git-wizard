@@ -336,10 +336,7 @@ class VerifiedTreeTests(unittest.TestCase):
         self.assertEqual(len(aislop_steps) - 1, len(guarded))
         for name, guard in expected_aislop_guards.items():
             self.assertIn(f"        if: {guard}\n", guarded[name], name)
-        for step in (
-            "ci/gates.sh test",
-            "ci/windows-gates.ps1 inspect",
-        ):
+        for step in ("ci/gates.sh test",):
             for block in ci.split("      - name: ")[1:]:
                 if step in block:
                     self.assertIn("steps.verified.outputs.run_id == ''", block, step)

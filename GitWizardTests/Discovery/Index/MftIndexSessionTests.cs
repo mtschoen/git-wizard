@@ -373,6 +373,32 @@ public class MftIndexSessionTests
         }
     }
 
+    [TestCase(CacheMode.Persistent)]
+    [TestCase(CacheMode.ExistingOnly)]
+    [TestCase(CacheMode.Disabled)]
+    public async Task OpenSelectedVolumesAsync_WithNoDrives_OpensAnEmptySessionWithoutLaunchingTheBroker(CacheMode cacheMode)
+    {
+        using var tempDir = new TempDirectory("gw-empty-session-");
+        var launches = 0;
+
+        await using var session = await MftIndexSession.OpenSelectedVolumesAsync(
+            [],
+            BrokerTestHarness.CreateSession(_ =>
+            {
+                launches++;
+                throw new AssertionException("Empty drive list must not launch broker.");
+            }),
+            new MftIndexSession.CacheSelection(tempDir.Path, cacheMode),
+            null,
+            CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(session.Drives, Is.Empty);
+            Assert.That(launches, Is.Zero);
+        }
+    }
+
     sealed class ProgressSink<T>(Action<T> onReport) : IProgress<T>
     {
         public void Report(T value) => onReport(value);

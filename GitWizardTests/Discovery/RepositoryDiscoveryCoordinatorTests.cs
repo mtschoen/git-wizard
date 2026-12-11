@@ -154,7 +154,12 @@ public class RepositoryDiscoveryCoordinatorTests
         await using var result = await new RepositoryDiscoveryCoordinator(dependencies)
             .DiscoverAsync(request, null, CancellationToken.None);
 
-        Assert.That(result.Inventory.Paths, Is.Empty);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
+            Assert.That(result.Inventory.Paths, Is.Empty);
+            Assert.That(result.DetachIndexSession(), Is.Null);
+        }
     }
 
     [Test]

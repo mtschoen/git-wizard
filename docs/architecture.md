@@ -144,8 +144,8 @@ GitWizard stores config and cache in `~/.GitWizard/` (overridable by `GITWIZARD_
 
 ## Verification sources
 
-- Discovery policy/publication: `GitWizard/Discovery/`, `GitWizard/GitWizardApi.IndexDiscovery.cs`, `GitWizard/GitWizardApi.PreparedDiscovery.cs`, `git-wizard/Program.Report.cs`, `git-wizard/Program.Discovery.cs`, `GitWizardUI/ViewModels/RefreshCoordinator.cs`.
-- Cache/session ownership: `GitWizard/MftIndexSession*.cs`, `MftDiscoveryResult.cs`, `GitWizardReport.cs`, `MftIndexCachePolicy.cs`, `MftIndexCacheInspection.cs`, `MftIndexCacheMaintenance.cs`, `GitWizardUI/ViewModels/IndexCacheViewModel.cs`, `GitWizardUI/ViewModels/PreparedDiscoveryIndexStore.cs`.
+- Discovery policy/publication: `GitWizard/Discovery/`, `GitWizard/GitWizardApi.IndexDiscovery.cs`, `git-wizard/Program.Report.cs`, `git-wizard/Program.Discovery.cs`, `GitWizardUI/ViewModels/RefreshCoordinator.cs`.
+- Cache/session ownership: `GitWizard/MftIndexSession*.cs`, `GitWizardReport.cs`, `MftIndexCachePolicy.cs`, `MftIndexCacheInspection.cs`, `MftIndexCacheMaintenance.cs`, `GitWizardUI/ViewModels/IndexCacheViewModel.cs`, `GitWizardUI/ViewModels/PreparedDiscoveryIndexStore.cs`.
 - Desktop admission/Defender: `GitWizardUI/Program.cs`, `GitWizardUI/DesktopInstance.cs`, `git-wizard/Program.cs`, `GitWizard/WindowsDefender.cs`.
 - UI queue, filter and scroll: `GitWizardUI/ViewModels/MainViewModel.cs`, `GitWizardUI/ViewModels/RefreshCoordinator*.cs`, `GitWizardUI/ViewModels/RepositoryListViewModel*.cs`, `GitWizardUI/ViewModels/RepositoryCommandsViewModel.cs`, `GitWizardUI/ViewModels/IndexCacheViewModel.cs`, `GitWizardUI/ViewModels/LiveWatchViewModel*.cs`, `GitWizardUI/ViewModels/SearchDebouncer.cs`, `GitWizardUI/ViewModels/StatusHeaderViewModel.cs`, `GitWizardUI/Views/MainWindow*.cs`, `GitWizardUI/Views/MainWindow.axaml`, `GitWizardUI/Converters/StringToThicknessConverter.cs`.
 - Upstream configuration and its nested diagnostic scope: `GitWizard/GitWizardRepository.UpstreamDiagnostics.cs`, `GitWizard/BranchInventoryReport.cs`, `GitWizardTests/Repository/Refresh/RefreshConcurrencyGateTests.cs`.

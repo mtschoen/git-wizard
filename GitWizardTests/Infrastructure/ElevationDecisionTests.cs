@@ -99,26 +99,4 @@ public class ElevationDecisionTests
 
         Assert.That(result, Is.EqualTo(1));
     }
-
-    [Test]
-    [Platform("Win")]
-    public async Task DiscoverRepositoriesWithIndexAsync_EmptySearchPaths_DoesNotInvokeConnectionFactory()
-    {
-        var calls = 0;
-        var paths = new SortedSet<string>(StringComparer.Ordinal);
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), paths, [], [], new IndexDiscoveryComposition(
-                _ =>
-                {
-                    calls++;
-                    throw new AssertionException("Empty search paths must not connect.");
-                },
-                _ => true));
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(calls, Is.Zero);
-            Assert.That(paths, Is.Empty);
-        }
-    }
 }

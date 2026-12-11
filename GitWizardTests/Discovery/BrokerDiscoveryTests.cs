@@ -9,127 +9,81 @@ public class BrokerDiscoveryTests
     [Test]
     public async Task Discovery_FindsRepositoryParentsAndTransfersOwner()
     {
-        await using var fixture = new IndexOwnerFixture();
-        await fixture.StartAsync();
-        var paths = new List<string>();
-        await using var result = await DiscoverAsync(fixture, paths);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.True);
-            Assert.That(paths, Is.EqualTo([Path.Combine(fixture.Owner.Indices.Single().RootEntry().Path, "repo")]));
-            Assert.That(result.Index, Is.SameAs(fixture.Owner.IndexSet));
-        }
-    }
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var owner = new CountingOwner();
+        var session = new MftIndexSession(
+            [await files.OpenIndexAsync(root: RootKey.FromDirectory(files.TreePath))],
+            owner,
+            [files.TreePath],
+            new Dictionary<string, string>());
+        var coordinator = new RepositoryDiscoveryCoordinator(CreateDependencies((_, _, _, _) => Task.FromResult(session)));
+        var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
 
-    [Test]
-    public async Task Discovery_ConnectionDeclined_ReturnsFalse()
-    {
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), paths, [@"X:\"], [], new IndexDiscoveryComposition(
-                _ => throw new InvalidOperationException("UAC declined"), _ => true));
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-            Assert.That(paths, Is.Empty);
-        }
-    }
+        await using var result = await coordinator.DiscoverAsync(request, null, CancellationToken.None);
+        await using var detached = result.DetachIndexSession();
 
-    [Test]
-    public async Task Discovery_CorruptIndexThrowsInvalidDataException_ReturnsFalse()
-    {
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), paths, [@"X:\"], [], new IndexDiscoveryComposition(
-                _ => throw new InvalidDataException("Corrupt MFT index block"), _ => true));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-            Assert.That(paths, Is.Empty);
-        }
-    }
-
-    [Test]
-    public async Task Discovery_ZeroSelectedDrives_DoesNotInvokeConnectionFactory()
-    {
-        var calls = 0;
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), paths, ["not a drive"], [], new IndexDiscoveryComposition(
-                _ =>
-                {
-                    calls++;
-                    throw new AssertionException("No selected drive may connect");
-                },
-                _ => throw new AssertionException("No candidates may be validated")));
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(calls, Is.Zero);
-            Assert.That(paths, Is.Empty);
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.CompleteNonempty));
+            Assert.That(result.Inventory.Paths, Is.EqualTo([Path.Combine(files.TreePath, "repo")]).IgnoreCase);
+            Assert.That(detached, Is.SameAs(session));
         }
     }
 
     [Test]
     public async Task Discovery_DetachedOwnerSurvivesResultDisposal()
     {
-        await using var fixture = new IndexOwnerFixture();
-        await fixture.StartAsync();
-        var result = await DiscoverAsync(fixture, new List<string>());
-        var owner = result.DetachIndexSession();
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var owner = new CountingOwner();
+        var session = new MftIndexSession(
+            [await files.OpenIndexAsync(root: RootKey.FromDirectory(files.TreePath))],
+            owner,
+            [files.TreePath],
+            new Dictionary<string, string>());
+        var coordinator = new RepositoryDiscoveryCoordinator(CreateDependencies((_, _, _, _) => Task.FromResult(session)));
+        var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
+
+        var result = await coordinator.DiscoverAsync(request, null, CancellationToken.None);
+        var detached = result.DetachIndexSession();
         await result.DisposeAsync();
+
+        Assert.That(detached, Is.SameAs(session));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Index, Is.Null);
-            Assert.That(owner, Is.SameAs(fixture.Owner));
+            Assert.That(detached!.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
+            Assert.That(owner.Disposals, Is.Zero);
         }
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(owner!.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
-            Assert.That(fixture.ConnectionDisposals, Is.Zero);
-        }
-        await owner.DisposeAsync();
-        Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+
+        await detached.DisposeAsync();
+        Assert.That(owner.Disposals, Is.EqualTo(1));
     }
 
     [Test]
-    public async Task Discovery_EmptySearchPaths_DoesNotInvokeConnectionFactory()
+    public async Task Discovery_UnexpandableSearchRoot_DoesNotInvokeOpenIndex()
     {
         var calls = 0;
-        var paths = new List<string>();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), paths, [], [], new IndexDiscoveryComposition(
-                _ =>
-                {
-                    calls++;
-                    throw new AssertionException("Empty search paths may not connect");
-                },
-                _ => true));
-        Assert.That(result.Success, Is.False);
-        var detached = result.DetachIndexSession();
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(detached, Is.Null);
-            Assert.That(calls, Is.Zero);
-            Assert.That(paths, Is.Empty);
-        }
-    }
+        var configuration = new GitWizardConfiguration { SearchPaths = { "not a drive" } };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
+        var coordinator = new RepositoryDiscoveryCoordinator(CreateDependencies(
+            (_, _, _, _) =>
+            {
+                calls++;
+                throw new AssertionException("Unexpandable search roots must not open an index.");
+            },
+            (_, _) => throw new AssertionException("No candidates may be validated.")));
 
-    [Test]
-    public async Task Discovery_NoReposFound_DisposesOwnerAndReturnsFalse()
-    {
-        await using var fixture = new IndexOwnerFixture();
-        await fixture.StartAsync();
-        var paths = new List<string>();
-        await using var result = await DiscoverAsync(fixture, paths, _ => false);
+        await using var result = await coordinator.DiscoverAsync(request, null, CancellationToken.None);
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-            Assert.That(paths, Is.Empty);
-            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
+            Assert.That(calls, Is.Zero);
+            Assert.That(result.Inventory.Paths, Is.Empty);
+            Assert.That(result.DetachIndexSession(), Is.Null);
         }
     }
 
@@ -138,56 +92,50 @@ public class BrokerDiscoveryTests
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
-        var owner = new MftIndexSession([await files.OpenIndexAsync()], null, ["X", "Y"], new Dictionary<string, string> { ["Y"] = "scan denied" });
-        var updates = new RecordingUpdateHandler();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration { IncludeTempDirectories = true }, new List<string>(), [files.TreePath, @"Y:\"], [],
-            new IndexDiscoveryComposition(_ => Task.FromResult(owner), _ => true), updates);
-        Assert.That(result.Success, Is.True);
+        var failedRoot = Path.Combine(files.DirectoryPath, "unavailable");
+        var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath, failedRoot }, IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
+        var scope = DiscoveryScope.CreateExpanded(request, (string[])[.. configuration.SearchPaths], [], []);
+        var coordinator = new RepositoryDiscoveryCoordinator(CreateDependencies(
+            StatusSessions.Opener(files, ('X', SyntheticDriveBehavior.Ready), ('Y', SyntheticDriveBehavior.Offline))));
+
+        await using var result = await coordinator.DiscoverScopeAsync(request, scope, null, null, CancellationToken.None);
+        await using var detached = result.DetachIndexSession();
+
+        Assert.That(detached, Is.Not.Null);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(updates.Messages, Has.Some.Contains("Y: scan denied"));
-            Assert.That(result.Index!.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
-            Assert.That(result.ScanErrors, Does.ContainKey("Y"));
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Partial));
+            Assert.That(result.Inventory.Paths, Is.EqualTo([Path.Combine(files.TreePath, "repo")]).IgnoreCase);
+            Assert.That(result.Inventory.Errors.Keys, Does.Contain(RootKey.FromDirectory(failedRoot).ToString()).IgnoreCase);
+            Assert.That(detached!.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Name, Is.EqualTo("repo"));
         }
-        Assert.That(result.ScanErrors["Y"], Is.EqualTo("scan denied"));
     }
 
     [Test]
-    public async Task Discovery_AllDrivesFail_PreservesScanErrorsInResult()
-    {
-        using var files = new PackedIndexFixture();
-        var owner = new MftIndexSession([await files.OpenIndexAsync()], null, ["X"], new Dictionary<string, string> { ["X"] = "Timed out waiting for broker to connect" });
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration(), new List<string>(), [@"X:\"], [],
-            new IndexDiscoveryComposition(_ => Task.FromResult(owner), _ => true));
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.ScanErrors, Does.ContainKey("X"));
-        }
-        Assert.That(result.ScanErrors["X"], Is.EqualTo("Timed out waiting for broker to connect"));
-    }
-
-    [Test]
-    public async Task Discovery_FailureAfterOpenKeepsDriveStatusesAndScanErrors()
+    public async Task Discovery_CandidateProbeFailure_PropagatesAndDisposesOwner()
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
-        var owner = new MftIndexSession([await files.OpenIndexAsync()], null, ["X", "Y"], new Dictionary<string, string> { ["Y"] = "scan denied" });
-        var expected = owner.CaptureRootStatuses();
-        await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-            new GitWizardConfiguration { IncludeTempDirectories = true }, new List<string>(), [files.TreePath, @"Y:\"], [],
-            new IndexDiscoveryComposition(_ => Task.FromResult(owner),
-                _ => throw new IOException("candidate probe failed")));
+        var owner = new CountingOwner();
+        var session = new MftIndexSession(
+            [await files.OpenIndexAsync(root: RootKey.FromDirectory(files.TreePath))],
+            owner,
+            [files.TreePath],
+            new Dictionary<string, string>());
+        var coordinator = new RepositoryDiscoveryCoordinator(CreateDependencies(
+            (_, _, _, _) => Task.FromResult(session),
+            (_, _) => throw new IOException("candidate probe failed")));
+        var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
+
+        Assert.ThrowsAsync<IOException>(async () =>
+            await coordinator.DiscoverAsync(request, null, CancellationToken.None));
+
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Index, Is.Null);
-            Assert.That(owner.IsDisposed, Is.True);
-            Assert.That(result.RootStatuses, Is.EqualTo(expected));
-            Assert.That(result.ScanErrors["Y"], Is.EqualTo("scan denied"));
-            Assert.That(result.ScanErrors["*"], Is.EqualTo("candidate probe failed"));
+            Assert.That(session.IsDisposed, Is.True);
+            Assert.That(owner.Disposals, Is.EqualTo(1));
         }
     }
 
@@ -197,7 +145,7 @@ public class BrokerDiscoveryTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(TestUtilities.IsBrokerConnectionFailure(
-                    "Timed out waiting 30s for the elevated broker to connect to pipe 'mftlib-broker-1'. The broker process was launched, but never connected (headless session, unserviced UAC prompt, or broker crash before connect)."), Is.True);
+                "Timed out waiting 30s for the elevated broker to connect to pipe 'mftlib-broker-1'. The broker process was launched, but never connected (headless session, unserviced UAC prompt, or broker crash before connect)."), Is.True);
             Assert.That(TestUtilities.IsBrokerConnectionFailure(
                 "Failed to launch the elevated broker (the UAC prompt was declined?)"), Is.True);
             Assert.That(TestUtilities.IsBrokerConnectionFailure(
@@ -212,9 +160,17 @@ public class BrokerDiscoveryTests
         }
     }
 
-    static Task<MftDiscoveryResult> DiscoverAsync(IndexOwnerFixture fixture, ICollection<string> paths,
-        Func<string, bool>? candidateExists = null) => GitWizardApi.DiscoverRepositoriesWithIndexAsync(
-        new GitWizardConfiguration { IncludeTempDirectories = true }, paths, [fixture.Owner.Indices.Single().RootEntry().Path], [], new IndexDiscoveryComposition(
-            _ => Task.FromResult(fixture.Owner), candidateExists ?? (_ => true)));
-
+    static RepositoryDiscoveryDependencies CreateDependencies(
+        Func<IReadOnlyList<string>, CacheMode, IProgress<IndexScanProgress>?, CancellationToken, Task<MftIndexSession>> openIndexAsync,
+        Func<string, RepositoryCandidateKind, bool>? candidateExists = null) => new()
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows discovery uses the index session."),
+            OpenIndexAsync = openIndexAsync,
+            ReadListAsync = _ => Task.FromResult<string[]?>(null),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = candidateExists ?? ((_, _) => true),
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        };
 }

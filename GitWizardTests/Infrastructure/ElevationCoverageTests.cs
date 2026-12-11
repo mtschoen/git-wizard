@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using GitWizard;
 using GitWizardTests.TestSupport;
 using MFTLib;
@@ -7,30 +8,32 @@ namespace GitWizardTests;
 
 /// <summary>
 /// <para>
-/// Exercises the real-privilege code path the fake-injected <see cref="ElevationDecisionTests"/>
-/// deliberately cannot reach: the broker-backed discovery path of
-/// <see cref="GitWizardApi.TryDiscoverRepositoriesUsingMftAsync"/> opening a real packed index.
+/// Exercises the real-privilege discovery path that fake-injected <see cref="ElevationDecisionTests"/>
+/// deliberately cannot reach, alongside real broker-fallback paths through
+/// <see cref="RepositoryDiscoveryCoordinator"/> and <c>MftIndexSession.OpenSelectedVolumesAsync</c>.
 /// </para>
 /// <para>
-/// Runs only when the test process is genuinely elevated. A normal non-elevated
-/// <c>dotnet test</c> short-circuits each test to Inconclusive (no UAC, no failure);
-/// <c>scripts/run-coverage.ps1</c> self-elevates to include it in the coverage truth. Mirrors
-/// MFTLib's RequiresAdmin pattern.
+/// <see cref="DiscoverAsync_Elevated_FindsPreExistingRepository"/> carries <c>[Category("RequiresAdmin")]</c>
+/// and runs only when the test process is genuinely elevated. A normal non-elevated <c>dotnet test</c>
+/// short-circuits that test to Inconclusive (no UAC, no failure); <c>scripts/run-coverage.ps1</c>
+/// self-elevates to include it in the coverage truth. Mirrors MFTLib's RequiresAdmin pattern.
+/// The two fake-launcher fallback tests exercise MFTLib's <see cref="ProducerSelection.Automatic"/>
+/// persistent-open walk fallback through <c>MftIndexSession.OpenSelectedVolumesAsync</c> over
+/// <see cref="PackedIndexFixture"/> and run without elevation on Windows.
 /// </para>
 /// <para>
-/// IMPORTANT: the guard MUST be the first statement of each test *body*, not in [SetUp]. NUnit does
-/// NOT reliably skip the test body when SetUp calls Assert.Inconclusive, so a SetUp-only guard lets
-/// the body run against the real provider and fire UAC. (Assume.That in SetUp would also work, but
-/// the body-level guard keeps the intent obvious.)
+/// IMPORTANT: the elevation guard MUST be the first statement of the elevated test *body*, not in [SetUp].
+/// NUnit does NOT reliably skip the test body when SetUp calls Assert.Inconclusive, so a SetUp-only guard
+/// lets the body run against the real provider and fire UAC.
 /// </para>
 /// <para>
 /// Windows-only (MFT is NTFS-specific), so it contributes nothing to the Linux CI coverage gate -
 /// that gate is the cheap cross-platform regression floor; the real-privilege truth comes from the
-/// self-elevating run.
+/// elevated Windows run.
 /// </para>
 /// </summary>
-[Category("RequiresAdmin")]
 [Platform("Win")]
+[SupportedOSPlatform("windows")]
 [NonParallelizable]
 public class ElevationCoverageTests
 {
@@ -47,7 +50,8 @@ public class ElevationCoverageTests
     public void TearDown() => _sandbox?.Dispose();
 
     [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_Elevated_FindsPreExistingRepository()
+    [Category("RequiresAdmin")]
+    public async Task DiscoverAsync_Elevated_FindsPreExistingRepository()
     {
         // Guard FIRST, in the body (NUnit does not reliably skip the body from a SetUp guard).
         if (!ElevationUtilities.DefaultProvider.IsElevated()) { Assert.Inconclusive("Requires admin"); return; }
@@ -58,90 +62,122 @@ public class ElevationCoverageTests
         Directory.CreateDirectory(Path.Combine(repositoryPath, ".git"));
 
         var configuration = new GitWizardConfiguration { SearchPaths = { searchRoot } };
-        var paths = new SortedSet<string>(StringComparer.Ordinal);
+        var dependencies = new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows discovery uses the index session."),
+            OpenIndexAsync = (drives, cacheMode, progress, token) => MftIndexSession.OpenSelectedVolumesAsync(
+                drives,
+                new BrokerSession(UiBrokerLauncher.LaunchUiBroker),
+                new MftIndexSession.CacheSelection(
+                    MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+                    cacheMode),
+                progress,
+                token,
+                options => EnumerationDiscovery.ConfigureWalk(options, configuration)),
+            ReadListAsync = _ => Task.FromResult<string[]?>(null),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = RepositoryCandidateProbe.Exists,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        };
 
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            configuration, paths, brokerLauncher: UiBrokerLauncher.LaunchUiBroker);
+        await using var result = await new RepositoryDiscoveryCoordinator(dependencies).DiscoverAsync(
+            new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []),
+            null, CancellationToken.None);
 
-        var connectionFailure = result.ScanErrors.Values.FirstOrDefault(TestUtilities.IsBrokerConnectionFailure);
+        var connectionFailure = result.Inventory.Errors.Values.FirstOrDefault(TestUtilities.IsBrokerConnectionFailure);
         if (connectionFailure is not null)
         {
             Assert.Fail($"The UI app-host broker never connected: {connectionFailure}");
             return;
         }
 
-        if (result.ScanErrors.Count > 0)
+        if (result.Inventory.Errors.Count > 0)
         {
-            Assert.Fail($"MFT scan failed: {string.Join("; ", result.ScanErrors.Values)}");
+            Assert.Fail($"MFT scan failed: {string.Join("; ", result.Inventory.Errors.Values)}");
             return;
         }
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Success, Is.True,
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.CompleteNonempty),
                 "The UI broker host connected, but the existing repository was not discovered.");
-            Assert.That(paths, Does.Contain(repositoryPath).IgnoreCase);
+            Assert.That(result.Inventory.Paths, Does.Contain(repositoryPath).IgnoreCase);
         }
     }
 
     [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_DeclinedBroker_WalksOwnedRoot()
+    public async Task OpenSelectedVolumesAsync_DeclinedBroker_WalksOwnedRoot()
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
+        var expectedRepositoryPath = Path.Combine(files.TreePath, "repo");
         var receivedBrokerArguments = new List<string>();
         var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
 
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            configuration, new List<string>(), brokerLauncher: brokerArguments =>
+        await using var session = await MftIndexSession.OpenSelectedVolumesAsync(
+            [files.TreePath],
+            new BrokerSession(brokerArguments =>
             {
                 receivedBrokerArguments.Add(brokerArguments);
                 return false;
-            }, configureOptions: files.ConfigureOptions);
+            }),
+            MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+            null,
+            CancellationToken.None,
+            options => files.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration)));
 
-        Assert.That(result.Success, Is.True);
-        var brokerArgumentCount = receivedBrokerArguments.Count;
-        Assert.That(brokerArgumentCount, Is.EqualTo(1));
+        var status = session.CaptureRootStatuses().Single();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(receivedBrokerArguments, Has.Count.EqualTo(1));
+            Assert.That(session.ScanErrors, Is.Empty);
+            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
+            Assert.That(status.IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.ElevationDeclined));
+        }
         using (Assert.EnterMultipleScope())
         {
             Assert.That(receivedBrokerArguments.Single(), Does.StartWith("--broker --pipe "));
-            Assert.That(result.ScanErrors, Is.Empty);
-            Assert.That(result.RootStatuses.Single().IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
-            Assert.That(result.RootStatuses.Single().IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.ElevationDeclined));
-            Assert.That(result.Index!.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Path,
-                Is.EqualTo(Path.Combine(files.TreePath, "repo")));
+            Assert.That(session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Path,
+                Is.EqualTo(expectedRepositoryPath).IgnoreCase);
         }
     }
 
     [Test]
-    public async Task TryDiscoverRepositoriesUsingMftAsync_BrokerNeverConnects_WalksOwnedRoot()
+    public async Task OpenSelectedVolumesAsync_BrokerNeverConnects_WalksOwnedRoot()
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
+        var expectedRepositoryPath = Path.Combine(files.TreePath, "repo");
         var receivedBrokerArguments = new List<string>();
         var configuration = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
 
-        await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
-            configuration, new List<string>(),
-            brokerLauncher: brokerArguments =>
+        await using var session = await MftIndexSession.OpenSelectedVolumesAsync(
+            [files.TreePath],
+            new BrokerSession(brokerArguments =>
             {
                 receivedBrokerArguments.Add(brokerArguments);
                 return true;
-            },
-            connectTimeout: TimeSpan.FromMilliseconds(50), configureOptions: files.ConfigureOptions);
+            }, TimeSpan.FromMilliseconds(50)),
+            MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+            null,
+            CancellationToken.None,
+            options => files.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration)));
 
-        Assert.That(result.Success, Is.True);
-        var brokerArgumentCount = receivedBrokerArguments.Count;
-        Assert.That(brokerArgumentCount, Is.EqualTo(1));
+        var status = session.CaptureRootStatuses().Single();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(receivedBrokerArguments, Has.Count.EqualTo(1));
+            Assert.That(session.ScanErrors, Is.Empty);
+            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
+            Assert.That(status.IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.BrokerUnavailable));
+        }
         using (Assert.EnterMultipleScope())
         {
             Assert.That(receivedBrokerArguments.Single(), Does.StartWith("--broker --pipe "));
-            Assert.That(result.ScanErrors, Is.Empty);
-            Assert.That(result.RootStatuses.Single().IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
-            Assert.That(result.RootStatuses.Single().IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.BrokerUnavailable));
-            Assert.That(result.Index!.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Path,
-                Is.EqualTo(Path.Combine(files.TreePath, "repo")));
+            Assert.That(session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)).Single().Parent!.Value.Path,
+                Is.EqualTo(expectedRepositoryPath).IgnoreCase);
         }
     }
-
 }

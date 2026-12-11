@@ -64,16 +64,18 @@ sealed class ControlledDelayClock : TimeProvider
             return true;
         }
 
-        public void Dispose()
-        {
-            IsDisposed = true;
-            _disposed.TrySetResult();
-        }
+        public void Dispose() => MarkDisposed();
 
         public ValueTask DisposeAsync()
         {
-            Dispose();
+            MarkDisposed();
             return ValueTask.CompletedTask;
+        }
+
+        void MarkDisposed()
+        {
+            IsDisposed = true;
+            _disposed.TrySetResult();
         }
     }
 }

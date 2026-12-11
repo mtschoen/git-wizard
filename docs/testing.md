@@ -115,11 +115,8 @@ dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo 
     --results-directory "$results"
 ```
 
-`AsyncCondition.WaitUntilAsync` (`GitWizardTests/TestSupport/AsyncCondition.cs`) fails on the
-first predicate exception rather than retrying, and its assertion message includes the original
-exception's `ToString()` (stack included), the polled expression text, the poll count, and the
-elapsed duration - do not read a passing stress run as proof that any specific historical failure
-reproduced; it only demonstrates that this revised scenario is not itself racy.
+Do not read a passing stress run as proof that any specific historical failure reproduced; it only
+demonstrates that this revised scenario is not itself racy.
 
 Tests supply owned cache directories. `PackedIndexFixture` keeps the blocks of every index it opens in a
 `MemoryCacheDirectory` (MFTLib's in-memory block store), so those tests write no block files; its `ConfigureOptions`
@@ -139,8 +136,8 @@ one. `GitWizardTests` references `Microsoft.CodeAnalysis.BannedApiAnalyzers`, an
 `GitWizardTests/BannedSymbols.txt` lists the banned symbols as documentation comment IDs. The
 project raises RS0030 to an error through `WarningsAsErrors`, so a banned call fails the build.
 The ban has no suppressions, no `#pragma` exemptions and no baseline of grandfathered sites. A
-symbol joins the list once its last test use is converted, so the list grows as the remaining
-groups are converted (design: [issue 841](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/841);
+symbol joins the list once its last test use is converted (design:
+[issue 841](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/841);
 the same rule and mechanism as MFTLib's
 [wall-clock ban](../external/MFTLib/docs/test-isolation.md#wall-clock-ban)).
 
@@ -168,21 +165,18 @@ NUnit's `[Timeout]` and the runsettings `DefaultTimeout` cannot abort a test on 
 `[CancelAfter]` is per test in code, so waits in test code are untimed and the per-site
 hang-guard symbols are banned.
 
-Banned today: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
-`TimeProvider.System`), timers, `Task.Delay` without a `TimeProvider` (except `Task.Delay(int)`),
-`Thread.Sleep`, timed cancellation (`CancellationTokenSource(TimeSpan)`, `CancelAfter`), every
-timed wait (`WaitAsync`, `Task.Wait`, `Thread.Join`, `WaitHandle.WaitOne`,
-`ManualResetEventSlim.Wait`, `Barrier.SignalAndWait`, `Process.WaitForExit`) and the framework
-timeout attributes (`[Timeout]`, `[MaxTime]`, `[CancelAfter]`), plus the symbols no test uses
-(see the file). A debounce test passes a `TimerSignalingClock` (a `FakeTimeProvider` that reports
+Banned: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
+`TimeProvider.System`), `Stopwatch`, timers, all `Task.Delay` overloads without a `TimeProvider`,
+`Thread.Sleep`, timed cancellation (`CancellationTokenSource(TimeSpan)`, `CancelAfter`),
+`SpinWait.SpinUntil` in every overload, every timed wait (`WaitAsync`, `Task.Wait`, `Thread.Join`,
+`WaitHandle.WaitOne`, `ManualResetEventSlim.Wait`, `Barrier.SignalAndWait`, `Process.WaitForExit`)
+and the framework timeout attributes and delayed constraints (`[Timeout]`, `[MaxTime]`,
+`[CancelAfter]`, `Constraint.After`), plus the remaining timed symbols listed in the file.
+A debounce test passes a `TimerSignalingClock` (a `FakeTimeProvider` that reports
 each timer it creates) to `RepositoryWatchService` and writes batches through
 `PacedVolumeChangeSource`, so it expires each window by advancing the clock. A real child
 process waits through `ChildProcessWaits.WaitForExit` or `WaitForExitAsync` with the test's
 cancellation token, which kills the child when the run is cancelled.
-Not yet banned, because a test still uses them: `Stopwatch` and the `Task.Delay(int)` poll inside
-`AsyncCondition`. Its one remaining caller is the concurrent-save harness in
-`ReportSaveSnapshotTests`, which waits for a thread to park on a private lock that raises no
-signal; that site is awaiting an owner decision. `SpinWait.SpinUntil` is banned in every overload.
 Cleanup in `TempDirectoryCleanup` retries without waiting and reports trees it cannot delete.
 Assembly teardown tries again and reports any remaining failure.
 
@@ -247,7 +241,7 @@ Expected: no output and successful exit.
 
 Central test scaffolding lives in `GitWizardTests/TestSupport/` (`TempDirectory`, `LocalFilesSandbox`,
 `RecordingUpdateHandler`, `QueuedUiDispatcher`, `ThreadedUiDispatcher`, `TestViewModels`,
-`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`,
+`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`,
 `FixedTime`, `CancellationWaits`);
 the main doubles and fixtures are inventoried below.
 
@@ -260,10 +254,9 @@ the main doubles and fixtures are inventoried below.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
-- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time site (`AsyncCondition` polling) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
+- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). `ShortHangGuard` is used as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider` (`HangGuard` and `BrokerHangGuard` remain defined alongside it).
 - `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
 - `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
-- `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
 - `RefreshOverlapProbe`: Records the thread and concurrency of each nested refresh's phase 0, so a test asserts nested refreshes ran inline on the outer refresh's worker.
 - `TimerSignalingClock` / `PacedVolumeChangeSource`: A `FakeTimeProvider` that reports each timer it creates, and a volume source whose batches the test writes one at a time; together they drive `RepositoryWatchService` debounce windows without real time.
 - `WatchSignals`: Re-evaluates awaited conditions on the events an `IndexVolumeChangeSource` and its `FileIndex` instances already raise (readiness, capacity and journal warnings, drive failure, source death, watch state, changes), so a watch test waits for the production callback; a test fake calls `Notify` for state it changes itself.

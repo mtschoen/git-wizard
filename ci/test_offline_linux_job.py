@@ -97,13 +97,17 @@ class OfflineLinuxJobTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             scratch = Path(directory)
             (scratch / "WallClockProbe.cs").write_text(
-                """namespace GitWizardTests;
+                """using System.Diagnostics;
+
+namespace GitWizardTests;
 
 internal static class WallClockProbe
 {
     internal static DateTime ReadClock() => DateTime.UtcNow;
     internal static TimeProvider ReadProvider() => TimeProvider.System;
     internal static Task Delay() => Task.Delay(TimeSpan.FromSeconds(1));
+    internal static Task DelayMilliseconds() => Task.Delay(10);
+    internal static Stopwatch StartTimer() => Stopwatch.StartNew();
     internal static NUnit.Framework.Constraints.DelayedConstraint DelayAssertion() => Is.True.After(5);
 }
 """,
@@ -127,7 +131,7 @@ internal static class WallClockProbe
         output = result.stdout + result.stderr
         self.assertNotEqual(0, result.returncode, output)
         errors = re.findall(r"WallClockProbe\.cs\((\d+),\d+\): error RS0030:", output)
-        self.assertEqual({"5", "6", "7", "8"}, set(errors), output)
+        self.assertEqual({"7", "8", "9", "10", "11", "12"}, set(errors), output)
 
     def test_linux_job_downloads_no_toolchain(self):
         job = linux_job_text()

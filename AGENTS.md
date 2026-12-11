@@ -57,8 +57,7 @@ dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo 
 
 Isolated runs set writable scratch `GITWIZARD_HOME` and `TEMP`; without `GITWIZARD_HOME`, setup uses the profile. The controller runs outside read-only sandboxes.
 
-[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules. Preserve AsyncCondition's
-first-exception failure and stack/expression/poll/elapsed diagnostics.
+[Testing reference](docs/testing.md) and [test organization](docs/test-organization.md): follow their layout and consolidation rules.
 
 Tests supply owned cache directories and synthetic journal windows; `GlobalTestSetup`
 redirects `GITWIZARD_HOME`. [Wall-clock ban](docs/testing.md#wall-clock-ban):

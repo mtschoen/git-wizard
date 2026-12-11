@@ -9,7 +9,7 @@ public partial class GitWizardRepository
 
     internal void RefreshIndex(RepositoryIndexRefreshService service)
     {
-        lock (_refreshGate)
+        using (EnterRefreshGate())
         {
             try
             {

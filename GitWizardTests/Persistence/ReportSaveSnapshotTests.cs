@@ -34,13 +34,15 @@ public class ReportSaveSnapshotTests
             .CreateSerializationNode();
 
         await using var harness = new ConcurrentSaveHarness(fixture.Path, path);
-        var existedWhileRefreshPaused = await harness.RunConcurrentRefreshAndSaveAsync();
+        var (gateContended, existedWhileRefreshPaused) = await harness.RunConcurrentRefreshAndSaveAsync();
 
         var saved = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         var savedRepository = saved[nameof(GitWizardReport.Repositories)]![fixture.Path]!.AsObject();
         string[] expectedRemotes = ["https://example.invalid/repo.git"];
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(gateContended, Is.True,
+                "Save must contend on the repository's refresh gate while Refresh holds it.");
             Assert.That(existedWhileRefreshPaused, Is.False,
                 "Save must wait on the repository's refresh gate before opening or writing the destination file.");
             Assert.That((string?)savedRepository[nameof(GitWizardRepository.CurrentBranch)], Is.EqualTo(expectedBranch));
@@ -107,7 +109,8 @@ public class ReportSaveSnapshotTests
         readonly string _savePath;
         readonly ManualResetEventSlim _midRefresh = new(false);
         readonly ManualResetEventSlim _releaseRefresh = new(false);
-        readonly GitWizardReport _report = new() { SchemaVersion = "0.0" };
+        readonly TaskCompletionSource<bool> _gateContended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly GitWizardReport _report = new();
         readonly GitWizardRepository _repository;
         Exception? _saveException;
 
@@ -116,12 +119,13 @@ public class ReportSaveSnapshotTests
             _savePath = savePath;
             _repository = new GitWizardRepository(repositoryPath)
             {
-                PhaseObserverForTesting = OnPhase
+                PhaseObserverForTesting = OnPhase,
+                RefreshGateContendedForTesting = () => _gateContended.TrySetResult(true)
             };
             _report.Repositories[repositoryPath] = _repository;
         }
 
-        public async Task<bool> RunConcurrentRefreshAndSaveAsync()
+        public async Task<(bool GateContended, bool ExistedWhileRefreshPaused)> RunConcurrentRefreshAndSaveAsync()
         {
             var refreshTask = Task.Run(RefreshRepository);
             _midRefresh.Wait();
@@ -129,12 +133,7 @@ public class ReportSaveSnapshotTests
             var saveThread = new Thread(RunSave) { IsBackground = true };
             saveThread.Start();
 
-            await AsyncCondition.WaitUntilAsync(
-                () => !saveThread.IsAlive ||
-                      (_report.SchemaVersion == GitWizardReport.CurrentSchemaVersion &&
-                       (saveThread.ThreadState & ThreadState.WaitSleepJoin) != 0),
-                TestTimeouts.ShortHangGuard);
-
+            var gateContended = await _gateContended.Task;
             var existedWhileRefreshPaused = File.Exists(_savePath);
             _releaseRefresh.Set();
             await refreshTask;
@@ -146,8 +145,9 @@ public class ReportSaveSnapshotTests
 
             // Prove no refresh gate stayed held after Save returned: another thread can refresh immediately.
             _repository.PhaseObserverForTesting = null;
+            _repository.RefreshGateContendedForTesting = null;
             await Task.Run(RefreshRepository);
-            return existedWhileRefreshPaused;
+            return (gateContended, existedWhileRefreshPaused);
         }
 
         void OnPhase(int phaseIndex)
@@ -173,10 +173,16 @@ public class ReportSaveSnapshotTests
             {
                 _saveException = exception;
             }
+            finally
+            {
+                _gateContended.TrySetResult(false);
+            }
         }
 
         public ValueTask DisposeAsync()
         {
+            _repository.PhaseObserverForTesting = null;
+            _repository.RefreshGateContendedForTesting = null;
             _releaseRefresh.Set();
             _midRefresh.Dispose();
             _releaseRefresh.Dispose();

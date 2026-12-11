@@ -135,6 +135,12 @@ public partial class GitWizardRepository
     internal Action<int>? PhaseObserverForTesting { get; set; }
 
     /// <summary>
+    /// Test-only seam invoked on a thread that finds <see cref="_refreshGate"/> held by another
+    /// thread, immediately before blocking in <see cref="Lock.Enter"/>. Never serialized.
+    /// </summary>
+    internal Action? RefreshGateContendedForTesting { get; set; }
+
+    /// <summary>
     /// Serializes overlapping <see cref="Refresh"/> calls on THIS repository object so no two
     /// threads write its fields at once (docs/architecture.md "Refresh concurrency" - e.g. a
     /// Live-watch refresh racing a batch refresh on the same object). A field rather than a
@@ -147,6 +153,27 @@ public partial class GitWizardRepository
     /// lock gives the same per-object mutual exclusion without that liability.
     /// </summary>
     readonly Lock _refreshGate = new();
+
+    readonly ref struct RefreshGateScope(Lock gate)
+    {
+        public void Dispose() => gate.Exit();
+    }
+
+    RefreshGateScope EnterRefreshGate()
+    {
+        var onContended = RefreshGateContendedForTesting;
+        if (onContended is null)
+        {
+            _refreshGate.Enter();
+        }
+        else if (!_refreshGate.TryEnter())
+        {
+            onContended();
+            _refreshGate.Enter();
+        }
+
+        return new RefreshGateScope(_refreshGate);
+    }
 
     /// <summary>
     /// Clock behind <see cref="RefreshTimeSeconds"/>. Internal so tests inject a deterministic
@@ -177,7 +204,7 @@ public partial class GitWizardRepository
         // own submodule/worktree instances, each with their own _refreshGate), so taking this
         // lock here cannot self-deadlock.
         using var diagnosticScope = UnresolvedUpstreamDiagnosticScope.Open();
-        lock (_refreshGate)
+        using (EnterRefreshGate())
         {
             // The owning thread is the only writer of RefreshTimeSeconds: callers read it back
             // instead of timing the call themselves (docs/architecture.md "Refresh concurrency").
@@ -194,8 +221,6 @@ public partial class GitWizardRepository
             return _refreshOutcome;
         }
     }
-
-    internal const string OwnershipBlockedError = "ownership-blocked: needs safe.directory";
 
     void RefreshLocked(IUpdateHandler? updateHandler, bool fetchRemotes, bool deepRefresh,
         bool allBranches, bool computeLocalCommitCount, GitWizardRepositoryRefreshContext sizeContext)
@@ -272,32 +297,6 @@ public partial class GitWizardRepository
             IsRefreshing = false;
             NotifyRefreshCompleted(updateHandler);
         }
-    }
-
-    internal static bool IsOwnershipBlocked(Exception exception) =>
-        exception is LibGit2SharpException &&
-        exception.Message.StartsWith("repository path '", StringComparison.Ordinal) &&
-        exception.Message.EndsWith("' is not owned by current user", StringComparison.Ordinal);
-
-    static bool TryFormatUnsupportedFormatError(Exception exception, out string refreshError)
-    {
-        if (exception is LibGit2SharpException)
-        {
-            if (exception.Message.Contains("extensions.refstorage", StringComparison.OrdinalIgnoreCase))
-            {
-                refreshError = "Unsupported repository format: reftable (extensions.refstorage)";
-                return true;
-            }
-
-            if (exception.Message.Contains("unknown object format", StringComparison.OrdinalIgnoreCase))
-            {
-                refreshError = $"Unsupported repository format: {exception.Message}";
-                return true;
-            }
-        }
-
-        refreshError = string.Empty;
-        return false;
     }
 
     /// <summary>

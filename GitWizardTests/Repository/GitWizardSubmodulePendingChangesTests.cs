@@ -11,11 +11,45 @@ namespace GitWizardTests;
 [Category("Slow")]
 public class GitWizardSubmodulePendingChangesTests
 {
+    const string SubmodulePath = "ext/lib";
+    TempRepoFixture? _submoduleTemplate;
+
+    [OneTimeTearDown]
+    public void DisposeSubmoduleTemplate()
+    {
+        _submoduleTemplate?.Dispose();
+        _submoduleTemplate = null;
+    }
+
+    TempRepoFixture CopySubmoduleFixture() => CopySubmoduleFixture(out _);
+
+    TempRepoFixture CopySubmoduleFixture(out string submoduleDirectory)
+    {
+        if (_submoduleTemplate is null)
+        {
+            var template = TempRepoFixture.CreateWithInitialCommit();
+            try
+            {
+                template.AddInitializedSubmodule(SubmodulePath);
+            }
+            catch
+            {
+                template.Dispose();
+                throw;
+            }
+
+            _submoduleTemplate = template;
+        }
+
+        var copy = _submoduleTemplate.Copy();
+        submoduleDirectory = Path.Combine(copy.Path, SubmodulePath);
+        return copy;
+    }
+
     [Test]
     public void RefreshPendingChangesStatus_ChangeOnlyInsideSubmoduleWorkingTree_ReportsCleanFromTheStatusCall()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
 
         var repo = new GitWizardRepository(fixture.Path);
@@ -32,8 +66,7 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_DirtySubmodule_MarksParentDirtyWithOneModifiedEntry()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
 
         var repo = new GitWizardRepository(fixture.Path);
@@ -49,8 +82,7 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_DirtySubmoduleAndDirtyParent_AddsOneEntryToTheParentCount()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
         fixture.AddUntrackedFile("parent-only.txt");
 
@@ -67,8 +99,7 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_RepeatedWithDirtySubmodule_DoesNotAccumulateTheCount()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
 
         var repo = new GitWizardRepository(fixture.Path);
@@ -81,8 +112,7 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_CleanSubmodule_LeavesCleanParentClean()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture();
 
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
@@ -97,8 +127,8 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_SubmoduleAtWrongRef_CountsAsOneModifiedEntryOnTheParent()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddSubmoduleAtWrongRef("ext/lib");
+        using var fixture = CopySubmoduleFixture();
+        fixture.AdvanceSubmoduleCommit(SubmodulePath);
 
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
@@ -113,8 +143,8 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_UninitializedSubmodule_DoesNotMakeParentDirty()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddUninitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture();
+        fixture.DeinitializeSubmodule(SubmodulePath);
 
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
@@ -142,8 +172,7 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_DeclaredIndexedHealthySubmodule_RecordsNoHealthEntry()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture();
 
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
@@ -160,12 +189,12 @@ public class GitWizardSubmodulePendingChangesTests
     [TestCase(true, 2)]
     public void Refresh_StagedGitlinkUpdate_Issue476CountsIndexAndChildChanges(bool dirtyChild, int expectedChanges)
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddSubmoduleAtWrongRef("ext/lib");
-        TempRepoFixture.RunGit(fixture.Path, "add", "ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
+        fixture.AdvanceSubmoduleCommit(SubmodulePath);
+        TempRepoFixture.RunGit(fixture.Path, "add", SubmodulePath);
         if (dirtyChild)
         {
-            File.WriteAllText(Path.Combine(fixture.Path, "ext/lib/untracked.txt"), "dirty");
+            File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
         }
 
         var repo = new GitWizardRepository(fixture.Path);
@@ -183,17 +212,16 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_StagedGitlinkAddition_Issue476CountsOneIndexChange()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture();
         using (var parent = new Repository(fixture.Path))
         {
-            parent.Index.Remove("ext/lib");
+            parent.Index.Remove(SubmodulePath);
             parent.Index.Write();
             var author = parent.Head.Tip.Author;
             parent.Commit("remove gitlink, retaining its declaration", author, author);
         }
 
-        TempRepoFixture.RunGit(fixture.Path, "add", "ext/lib");
+        TempRepoFixture.RunGit(fixture.Path, "add", SubmodulePath);
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
 
@@ -209,8 +237,7 @@ public class GitWizardSubmodulePendingChangesTests
     [TestCase(false, 2)]
     public void Refresh_StagedGitlinkRemoval_Issue476CountsIndexAndCurrentChild(bool deinitialize, int expectedChanges)
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
@@ -219,10 +246,10 @@ public class GitWizardSubmodulePendingChangesTests
 
         if (deinitialize)
         {
-            TempRepoFixture.RunGit(fixture.Path, "submodule", "deinit", "-f", "ext/lib");
+            TempRepoFixture.RunGit(fixture.Path, "submodule", "deinit", "-f", SubmodulePath);
         }
 
-        TempRepoFixture.RunGit(fixture.Path, "rm", "--cached", "ext/lib");
+        TempRepoFixture.RunGit(fixture.Path, "rm", "--cached", SubmodulePath);
         repo.Refresh();
 
         using (Assert.EnterMultipleScope())
@@ -231,7 +258,7 @@ public class GitWizardSubmodulePendingChangesTests
             Assert.That(repo.HasPendingChanges, Is.True);
             Assert.That(repo.NumberOfPendingChanges, Is.EqualTo(expectedChanges));
             Assert.That(repo.Submodules!.Values.Single()!.RefreshError, Is.Null);
-            Assert.That(repo.SubmoduleHealth["ext/lib"].Status, Is.EqualTo(SubmoduleHealthStatus.MissingFromIndex));
+            Assert.That(repo.SubmoduleHealth[SubmodulePath].Status, Is.EqualTo(SubmoduleHealthStatus.MissingFromIndex));
         }
     }
 
@@ -325,15 +352,14 @@ public class GitWizardSubmodulePendingChangesTests
     [Test]
     public void Refresh_DirtyChildDeinitialized_Issue476DropsCachedChanges()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
         repo.Refresh();
         Assert.That(repo.HasPendingChanges, Is.True, "Precondition: the cached child was dirty.");
 
-        TempRepoFixture.RunGit(fixture.Path, "submodule", "deinit", "-f", "ext/lib");
+        TempRepoFixture.RunGit(fixture.Path, "submodule", "deinit", "-f", SubmodulePath);
         repo.Refresh();
 
         using (Assert.EnterMultipleScope())
@@ -342,15 +368,14 @@ public class GitWizardSubmodulePendingChangesTests
             Assert.That(repo.HasPendingChanges, Is.False);
             Assert.That(repo.NumberOfPendingChanges, Is.Zero);
             Assert.That(repo.Submodules!.Values, Has.All.Not.Null);
-            Assert.That(repo.SubmoduleHealth["ext/lib"].Status, Is.EqualTo(SubmoduleHealthStatus.Uninitialized));
+            Assert.That(repo.SubmoduleHealth[SubmodulePath].Status, Is.EqualTo(SubmoduleHealthStatus.Uninitialized));
         }
     }
 
     [Test]
     public void Refresh_DirtyChildDeclarationRemoved_Issue476DropsCachedChanges()
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
@@ -381,8 +406,7 @@ public class GitWizardSubmodulePendingChangesTests
     [TestCase(true)]
     public void Refresh_DirtyChildRefreshFails_Issue476DropsCachedChanges(bool malformedIndex)
     {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        var submoduleDirectory = fixture.AddInitializedSubmodule("ext/lib");
+        using var fixture = CopySubmoduleFixture(out var submoduleDirectory);
         File.WriteAllText(Path.Combine(submoduleDirectory, "untracked.txt"), "dirty");
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();

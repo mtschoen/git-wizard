@@ -20,10 +20,74 @@ sealed class TempRepoFixture : IDisposable
     // Temp directories (upstream submodule sources) created alongside this fixture
     // that must also be deleted on dispose.
     readonly List<TempDirectory> _extraCleanupDirs = [];
+    bool _disposed;
 
     TempRepoFixture(TempDirectory directory)
     {
         _directory = directory;
+    }
+
+    /// <summary>
+    /// Copy this repository's working tree and <c>.git</c> directory into a fresh
+    /// <see cref="TempDirectory"/> without invoking <c>git</c>. Intended for per-class
+    /// templates (including initialized submodules with relative <c>.git</c> and
+    /// <c>core.worktree</c> links) whose read-only upstream directories remain owned by
+    /// the template until it is disposed. Copies must not push to or mutate those
+    /// upstreams, and this helper is not for linked worktrees or bare origin remotes
+    /// with absolute back-references.
+    /// </summary>
+    public TempRepoFixture Copy()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var destination = new TempDirectory();
+        try
+        {
+            CopyTree(Path, destination.Path);
+            return new TempRepoFixture(destination);
+        }
+        catch
+        {
+            destination.Dispose();
+            throw;
+        }
+    }
+
+    static void CopyTree(string sourceRoot, string destinationRoot)
+    {
+        if ((File.GetAttributes(sourceRoot) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                $"Cannot copy reparse point '{sourceRoot}' while cloning template repository.");
+        }
+
+        var pending = new Stack<(string Source, string Destination)>();
+        pending.Push((sourceRoot, destinationRoot));
+        while (pending.Count > 0)
+        {
+            var (sourceDirectory, destinationDirectory) = pending.Pop();
+            Directory.CreateDirectory(destinationDirectory);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(
+                sourceDirectory, "*", SearchOption.TopDirectoryOnly))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot copy reparse point '{entry}' while cloning template repository.");
+                }
+
+                var targetPath = System.IO.Path.Combine(
+                    destinationDirectory, System.IO.Path.GetFileName(entry));
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    pending.Push((entry, targetPath));
+                }
+                else
+                {
+                    File.Copy(entry, targetPath);
+                }
+            }
+        }
     }
 
     static void WriteText(string path, string text)
@@ -224,8 +288,15 @@ sealed class TempRepoFixture : IDisposable
     public void AddUninitializedSubmodule(string path)
     {
         AddInitializedSubmodule(path);
-        RunGit(Path, "submodule", "deinit", "-f", path);
+        DeinitializeSubmodule(path);
     }
+
+    /// <summary>
+    /// Deinitialize an existing submodule checkout, leaving the gitlink in the index
+    /// and the entry in <c>.gitmodules</c> without a working-tree checkout.
+    /// </summary>
+    public void DeinitializeSubmodule(string path) =>
+        RunGit(Path, "submodule", "deinit", "-f", path);
 
     /// <summary>
     /// Add a submodule, then advance the submodule's own HEAD with a fresh commit
@@ -234,9 +305,19 @@ sealed class TempRepoFixture : IDisposable
     /// </summary>
     public void AddSubmoduleAtWrongRef(string path)
     {
-        var submoduleDir = AddInitializedSubmodule(path);
-        WriteText(System.IO.Path.Combine(submoduleDir, "drift.txt"), Guid.NewGuid().ToString());
-        StageAndCommit(submoduleDir, "drift.txt", "drift");
+        AddInitializedSubmodule(path);
+        AdvanceSubmoduleCommit(path);
+    }
+
+    /// <summary>
+    /// Advance an existing submodule's own HEAD with a fresh commit without updating
+    /// the superproject's gitlink.
+    /// </summary>
+    public void AdvanceSubmoduleCommit(string path)
+    {
+        var submoduleDirectory = System.IO.Path.Combine(Path, path);
+        WriteText(System.IO.Path.Combine(submoduleDirectory, "drift.txt"), Guid.NewGuid().ToString());
+        StageAndCommit(submoduleDirectory, "drift.txt", "drift");
     }
 
     /// <summary>
@@ -482,6 +563,12 @@ sealed class TempRepoFixture : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         _directory.Dispose();
         foreach (var directory in _extraCleanupDirs)
         {

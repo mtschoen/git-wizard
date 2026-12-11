@@ -336,17 +336,18 @@ jobs:
         shell: bash
         run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
 
-      # The screenshot generator is a manually run development tool; running it here keeps it
-      # from rotting unseen. It renders the real window through headless Avalonia and writes to
-      # an untracked path so the tracked docs image (and the clean-tree check below) stay intact.
+      # The screenshot generator runs on main pushes, nightly (schedule), and manual
+      # workflow_dispatch runs, not on pull requests or merge-train pushes. It renders the real
+      # window through headless Avalonia and writes to an untracked path so the tracked docs image
+      # (and the clean-tree check below) stay intact.
       - name: Generate headless screenshot
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         timeout-minutes: 10
         run: pwsh -NoProfile -NonInteractive -File scripts/update-screenshots.ps1 -OutputPath artifacts/GitWizardUI-ci.png -TimeoutSeconds 180
 
       - name: Upload screenshot
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: GitWizardUI-screenshot

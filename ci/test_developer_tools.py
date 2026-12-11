@@ -1,6 +1,7 @@
 """Contracts for repository developer tools, inventory, and syntax checks."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,68 @@ from bash_resolution import resolve_bash
 from developer_tools import script_paths, validate_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+_EXPRESSION_TOKEN = re.compile(r"\s+|==|!=|&&|\|\||[()]|'[^']*'|[A-Za-z0-9_.-]+")
+
+
+def _expression_tokens(source):
+    tokens, position = [], 0
+    for match in _EXPRESSION_TOKEN.finditer(source):
+        if match.start() != position:
+            raise ValueError(f"Unrecognized token at {position}")
+        position = match.end()
+        if not match.group().isspace():
+            tokens.append(match.group())
+    if position != len(source):
+        raise ValueError(f"Unrecognized token at {position}")
+    return tokens
+
+
+def _evaluate_expression(source, context):
+    tokens, index = _expression_tokens(source), 0
+
+    def primary():
+        nonlocal index
+        if index >= len(tokens):
+            raise ValueError("Unexpected end of expression")
+        token = tokens[index]
+        index += 1
+        if token == "(":
+            value = parse(2)
+            if index >= len(tokens) or tokens[index] != ")":
+                raise ValueError("Expected closing parenthesis")
+            index += 1
+            return value
+        if len(token) >= 2 and token[0] == "'" and token[-1] == "'":
+            return token[1:-1]
+        if token in context:
+            return context[token]
+        raise ValueError(f"Unexpected token or unknown context: {token}")
+
+    def parse(level):
+        nonlocal index
+        left = primary() if level == 0 else parse(level - 1)
+        if level == 0:
+            if index < len(tokens) and tokens[index] in ("==", "!="):
+                operator = tokens[index]
+                index += 1
+                right = primary()
+                return (left == right) if operator == "==" else (left != right)
+            if isinstance(left, bool):
+                return left
+            raise ValueError("Expected comparison")
+        operator = "&&" if level == 1 else "||"
+        while index < len(tokens) and tokens[index] == operator:
+            index += 1
+            right = parse(level - 1)
+            left = (left and right) if operator == "&&" else (left or right)
+        return left
+
+    result = parse(2)
+    if index != len(tokens):
+        raise ValueError("Trailing tokens")
+    return result
 
 
 class DeveloperToolsTests(unittest.TestCase):
@@ -152,6 +215,74 @@ class DeveloperToolsTests(unittest.TestCase):
                         self.assertNotIn(
                             "must not execute", result.stdout + result.stderr
                         )
+
+    def test_ci_screenshot_steps_only_run_for_eligible_events(self):
+        path = ROOT / ".gitea/workflows/ci.yml"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        start = lines.index("  test-windows:")
+        end = next(
+            (
+                index
+                for index in range(start + 1, len(lines))
+                if lines[index].startswith("  ")
+                and not lines[index].startswith(("    ", "  #"))
+                and lines[index].strip()
+            ),
+            len(lines),
+        )
+        job = lines[start:end]
+        job_if = next(line[7:] for line in job if line.startswith("    if:"))
+        steps = "\n".join(job).split("      - name: ")[1:]
+        names = ("Generate headless screenshot", "Upload screenshot")
+        blocks = [
+            next(step for step in steps if step.startswith(name + "\n"))
+            for name in names
+        ]
+        self.assertLess(steps.index(blocks[0]), steps.index(blocks[1]))
+        conditions = [
+            next(
+                line[11:]
+                for line in block.splitlines()
+                if line.startswith("        if:")
+            )
+            for block in blocks
+        ]
+        forbidden = ("always()", "failure()", "cancelled()", "continue-on-error:")
+        for block in blocks:
+            for token in forbidden:
+                self.assertNotIn(token, block)
+        keys = (
+            "github.event_name",
+            "github.ref",
+            "steps.changed-files.outputs.skip_gates",
+            "steps.verified.outputs.run_id",
+            "vars.WINDOWS_CI",
+            "vars.NIGHTLY_CI",
+        )
+        cases = (
+            ("pull_request", "refs/pull/1/merge", "false", "", "", "", False),
+            ("push", "refs/heads/pr-crew/merge-train/1", "false", "", "", "", False),
+            ("push", "refs/heads/main", "false", "", "", "", True),
+            ("push", "refs/heads/main", "true", "", "", "", False),
+            ("push", "refs/heads/main", "false", "12345", "", "", False),
+            ("schedule", "refs/heads/main", "false", "", "", "", True),
+            ("schedule", "refs/heads/main", "false", "", "", "on", True),
+            ("schedule", "refs/heads/main", "false", "", "", "off", False),
+            ("workflow_dispatch", "refs/heads/main", "false", "", "", "", True),
+            ("workflow_dispatch", "refs/heads/main", "false", "", "", "off", True),
+            ("push", "refs/heads/main", "false", "", "off", "", False),
+            ("schedule", "refs/heads/main", "false", "", "off", "", False),
+            ("workflow_dispatch", "refs/heads/main", "false", "", "off", "", False),
+        )
+        for *values, expected in cases:
+            context = dict(zip(keys, values))
+            with self.subTest(context=context):
+                job_runs = _evaluate_expression(job_if, context)
+                outcomes = {
+                    name: job_runs and _evaluate_expression(condition, context)
+                    for name, condition in zip(names, conditions)
+                }
+                self.assertEqual(dict.fromkeys(names, expected), outcomes)
 
     def test_screenshot_workflows_use_bounded_fixture_wrapper(self):
         for name, output in (

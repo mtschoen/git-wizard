@@ -15,7 +15,7 @@ public class RepositoryNodeViewModelStateTests
         var repository = new GitWizardRepository("/x")
         {
             HasSubmoduleIssues = true,
-            Submodules = new() { ["sub"] = null },
+            Submodules = new(StringComparer.Ordinal) { ["sub"] = null },
         };
         repository.SubmoduleHealth.Add("sub", new SubmoduleHealthInfo
         {

@@ -61,7 +61,7 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                submodulesMap ??= Submodules ??= new SortedDictionary<string, GitWizardRepository?>();
+                submodulesMap ??= Submodules ??= new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal);
                 var submoduleRepository = GetOrCreateSubmoduleRepository(submodule, workingDirectory, updateHandler, submodulesMap);
                 if (submoduleRepository == null)
                 {

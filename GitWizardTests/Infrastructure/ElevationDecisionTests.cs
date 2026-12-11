@@ -105,7 +105,7 @@ public class ElevationDecisionTests
     public async Task DiscoverRepositoriesWithIndexAsync_EmptySearchPaths_DoesNotInvokeConnectionFactory()
     {
         var calls = 0;
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         await using var result = await GitWizardApi.DiscoverRepositoriesWithIndexAsync(
             new GitWizardConfiguration(), paths, [], [], new IndexDiscoveryComposition(
                 _ =>

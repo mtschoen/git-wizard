@@ -55,8 +55,7 @@ public class InventoryCommandOutputTests
 
     async Task<(int ExitCode, string Output)> RunAsync(string command, bool minified, string? filter, string? savePath = null)
     {
-        var arguments = new List<string> { command == "sweep" ? "--sweep" : command };
-        arguments.AddRange(["--paths", $"{_alphaPath},{_betaPath}", "--no-mft"]);
+        List<string> arguments = [command == "sweep" ? "--sweep" : command, "--paths", $"{_alphaPath},{_betaPath}", "--no-mft"];
         if (minified)
         {
             arguments.Add("--print-minified");

@@ -61,7 +61,7 @@ public partial class GitWizardReport : IAsyncDisposable
     /// </summary>
     public bool? IncludeTempDirectories { get; set; }
 
-    public SortedDictionary<string, GitWizardRepository> Repositories { get; set; } = new();
+    public SortedDictionary<string, GitWizardRepository> Repositories { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> DeletedPaths { get; private set; } = [];
 
     /// <summary>
@@ -227,7 +227,7 @@ public partial class GitWizardReport : IAsyncDisposable
 
             if (repositoryPaths == null)
             {
-                var discovered = new SortedSet<string>();
+                var discovered = new SortedSet<string>(StringComparer.Ordinal);
                 await report.GetRepositoryPathsAsync(discovered, updateHandler, options, retainDiscoveryIndex: true).ConfigureAwait(false);
                 repositoryPaths = discovered;
             }

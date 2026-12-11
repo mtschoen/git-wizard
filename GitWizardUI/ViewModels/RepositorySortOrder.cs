@@ -24,7 +24,7 @@ static class RepositorySortOrder
             SortMode.RemoteUrl => [.. repositories
                 .OrderBy(r => r.Repository.RemoteUrls.Count > 0
                     ? RepositoryGroupKeys.NormalizeRemoteUrl(r.Repository.RemoteUrls[0])
-                    : "\uffff")], // sort no-remote to end
+                    : "\uffff", StringComparer.Ordinal)], // sort no-remote to end
             SortMode.SizeOnDisk => [.. repositories.OrderByDescending(r => r.Repository.SizeOnDisk)],
             SortMode.Prunable => [.. repositories.OrderByDescending(r => r.PrunableCount)],
             SortMode.StaleBranches => [.. repositories.OrderBy(r => r.Repository.OldestLocalOnlyBranchDate ?? DateTimeOffset.MaxValue)], // no local-only branch sorts last

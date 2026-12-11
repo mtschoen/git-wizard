@@ -106,11 +106,11 @@ public class GitWizardConfigurationTests
         yield return new RoundTripCase("SearchPaths",
             config => config.SearchPaths.Add("/path/one"),
             config => config.SearchPaths,
-            "\"SearchPaths\"", null, new SortedSet<string> { "/path/one" });
+            "\"SearchPaths\"", null, new SortedSet<string>(StringComparer.Ordinal) { "/path/one" });
         yield return new RoundTripCase("IgnoredPaths",
             config => config.IgnoredPaths.Add("/ignored/one"),
             config => config.IgnoredPaths,
-            "\"IgnoredPaths\"", null, new SortedSet<string> { "/ignored/one" });
+            "\"IgnoredPaths\"", null, new SortedSet<string>(StringComparer.Ordinal) { "/ignored/one" });
         yield return new RoundTripCase("SkipHiddenDirectoriesTrue",
             config => config.SkipHiddenDirectories = true,
             config => config.SkipHiddenDirectories,

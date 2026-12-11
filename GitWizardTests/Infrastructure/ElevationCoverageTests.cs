@@ -58,7 +58,7 @@ public class ElevationCoverageTests
         Directory.CreateDirectory(Path.Combine(repositoryPath, ".git"));
 
         var configuration = new GitWizardConfiguration { SearchPaths = { searchRoot } };
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
 
         await using var result = await GitWizardApi.TryDiscoverRepositoriesUsingMftAsync(
             configuration, paths, brokerLauncher: UiBrokerLauncher.LaunchUiBroker);

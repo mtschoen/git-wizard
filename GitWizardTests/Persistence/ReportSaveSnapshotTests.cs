@@ -98,7 +98,7 @@ public class ReportSaveSnapshotTests
     static void MakeSelfReferencing(GitWizardRepository repository)
     {
         typeof(GitWizardRepository).GetProperty(nameof(GitWizardRepository.Submodules))!
-            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?> { ["self"] = repository },
+            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal) { ["self"] = repository },
                 BindingFlags.NonPublic | BindingFlags.Instance, null, null, null);
     }
 

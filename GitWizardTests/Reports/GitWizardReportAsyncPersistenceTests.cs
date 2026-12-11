@@ -85,7 +85,7 @@ public class GitWizardReportAsyncPersistenceTests
         await cancellation.CancelAsync();
         var repository = new GitWizardRepository(Path.Combine(directory.Path, "cyclic"));
         typeof(GitWizardRepository).GetProperty(nameof(GitWizardRepository.Submodules))!
-            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?> { ["self"] = repository },
+            .SetValue(repository, new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal) { ["self"] = repository },
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, null, null);
         var report = new GitWizardReport
         {

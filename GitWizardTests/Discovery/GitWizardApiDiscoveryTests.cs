@@ -24,7 +24,7 @@ public class GitWizardApiDiscoveryTests
     [Test]
     public void GetRepositoryPaths_EmptyDirectory_ReturnsNoPaths()
     {
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>());
         Assert.That(paths, Is.Empty);
     }
@@ -33,7 +33,7 @@ public class GitWizardApiDiscoveryTests
     public void GetRepositoryPaths_NonExistentRoot_LogsAndReturnsEmpty()
     {
         var nonExistent = Path.Combine(_tempRoot!, "non-existent-" + Guid.NewGuid().ToString("N"));
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         Assert.DoesNotThrow(() => EnumeratedDiscovery.GetRepositoryPaths(nonExistent, paths, Array.Empty<string>()));
         Assert.That(paths, Is.Empty);
     }
@@ -44,7 +44,7 @@ public class GitWizardApiDiscoveryTests
         var subRepo = Path.Combine(_tempRoot!, "sub", "repo");
         Directory.CreateDirectory(Path.Combine(subRepo, ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>());
 
         Assert.That(paths, Has.Count.EqualTo(1));
@@ -62,7 +62,7 @@ public class GitWizardApiDiscoveryTests
         Directory.CreateDirectory(Path.Combine(_tempRoot!, "a", "b", "c", ".git"));
         Directory.CreateDirectory(Path.Combine(_tempRoot!, "parent", "child", ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>());
 
         Assert.That(paths, Has.Count.EqualTo(7));
@@ -75,7 +75,7 @@ public class GitWizardApiDiscoveryTests
         Directory.CreateDirectory(submodulePath);
         File.WriteAllText(Path.Combine(submodulePath, ".git"), "gitdir: /some/path");
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>());
 
         Assert.That(paths, Has.Count.EqualTo(1));
@@ -92,7 +92,7 @@ public class GitWizardApiDiscoveryTests
         Directory.CreateDirectory(Path.Combine(dotDir, ".git"));
         Directory.CreateDirectory(Path.Combine(normalDir, ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>(), skipHiddenDirectories: skipHidden);
 
         Assert.That(paths, Has.Count.EqualTo(expectedCount));
@@ -139,7 +139,7 @@ public class GitWizardApiDiscoveryTests
         Directory.CreateDirectory(Path.Combine(_tempRoot!, "b", ".git"));
         Directory.CreateDirectory(Path.Combine(_tempRoot!, "c", ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         var ignoredA = Path.Combine(_tempRoot!, "a");
         var ignoredB = Path.Combine(_tempRoot!, "b");
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, [ignoredA, ignoredB]);
@@ -151,7 +151,7 @@ public class GitWizardApiDiscoveryTests
     [Test]
     public void GetRepositoryPaths_WithNonExistentIgnoredPath_DoesNotThrow()
     {
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         Assert.DoesNotThrow(() => EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, ["/nonexistent/ignored/path"]));
         Assert.That(paths, Is.Empty);
     }
@@ -168,7 +168,7 @@ public class GitWizardApiDiscoveryTests
         Environment.SetEnvironmentVariable("GITWIZARD_IGNORED", ignored);
         try
         {
-            var paths = new SortedSet<string>();
+            var paths = new SortedSet<string>(StringComparer.Ordinal);
             EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, ["%GITWIZARD_IGNORED%"]);
 
             Assert.That(paths, Has.Count.EqualTo(1));
@@ -189,7 +189,7 @@ public class GitWizardApiDiscoveryTests
         Directory.CreateDirectory(Path.Combine(ignored, "repo", ".git"));
         Directory.CreateDirectory(Path.Combine(sibling, "repo", ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, [ignored]);
 
         Assert.That(paths, Has.Count.EqualTo(1));
@@ -203,7 +203,7 @@ public class GitWizardApiDiscoveryTests
         var tempRepo = Path.Combine(_tempRoot!, "scratch", "repo");
         Directory.CreateDirectory(Path.Combine(tempRepo, ".git"));
 
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         if (includeTemp.HasValue)
         {
             EnumeratedDiscovery.GetRepositoryPaths(_tempRoot!, paths, Array.Empty<string>(),

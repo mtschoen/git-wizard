@@ -211,7 +211,9 @@ script, because UAC does not pass the caller's environment to the elevated proce
 an upper bound: vstest stops waiting as soon as the testhost exits. `ci/test_coverage_collection.py`
 and `ci/script-tests/run-coverage.tests.ps1` fail if a collecting run loses the setting. A plain
 `dotnet test` still collects through `GitWizardTests/coverlet.runsettings` without it, so read
-coverage only from those runs.
+coverage only from those runs. Raw `dotnet test` coverage runs without `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000`
+are out of scope; reopen [issue 931](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/931) only on a
+sighting from `ci/gates.sh test` or with `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000` set.
 
 ## Test organization and consolidation
 

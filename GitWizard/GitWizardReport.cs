@@ -61,6 +61,7 @@ public partial class GitWizardReport : IAsyncDisposable
     /// </summary>
     public bool? IncludeTempDirectories { get; set; }
 
+    [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
     public SortedDictionary<string, GitWizardRepository> Repositories { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> DeletedPaths { get; private set; } = [];
 

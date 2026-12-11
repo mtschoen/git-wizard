@@ -27,7 +27,12 @@ public partial class GitWizardRepository
     public bool HasPendingChanges { get; internal set; }
     public int NumberOfPendingChanges { get; private set; }
     public bool IsWorktree { get; internal set; }
+    [JsonInclude]
+    [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
     public SortedDictionary<string, GitWizardRepository?>? Submodules { get; internal set; }
+
+    [JsonInclude]
+    [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
     public SortedDictionary<string, GitWizardRepository?>? Worktrees { get; private set; }
 
     public bool HasSubmoduleIssues { get; internal set; }

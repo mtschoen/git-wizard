@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace GitWizard;
 
@@ -31,6 +32,8 @@ public partial class GitWizardReport
         {
             repositories[kvp.Key] = JsonSerializer.SerializeToNode(kvp.Value, SerializerOptions);
         }
+
+        root[nameof(Repositories)] = OrderPropertiesOrdinally(repositories);
 
         if (root[nameof(NonRepositoryProbes)] is not JsonObject probes)
         {
@@ -99,11 +102,11 @@ public partial class GitWizardReport
     /// </summary>
     static GitWizardReport BuildMergeResult(string jsonText, GitWizardReport refreshed, GitWizardConfiguration configuration)
     {
-        // Build the returned view: deserialize the merged DOM (gives every entry, though
-        // private-set fields on the UNTOUCHED entries read back null - a pre-existing limitation
-        // of reading a report into typed objects), then overlay the freshly-refreshed repos so
-        // the RETURNED target entries carry their full in-memory state (e.g. CurrentBranch). The
-        // ON-DISK file preserves untouched fields other than credentials.
+        // Build the returned view: deserialize the merged DOM (gives every entry; non-[JsonInclude]
+        // private-set fields like CurrentBranch on UNTOUCHED entries still read back null, while
+        // Submodules and Worktrees round-trip with StringComparer.Ordinal), then overlay the
+        // freshly-refreshed repos so the RETURNED target entries carry their full in-memory state.
+        // The ON-DISK file preserves untouched fields other than credentials.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)
@@ -205,6 +208,19 @@ public partial class GitWizardReport
         }
     }
 
+    static JsonObject OrderPropertiesOrdinally(JsonObject source)
+    {
+        var entries = source.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
+        source.Clear();
+        var ordered = new JsonObject();
+        foreach (var (key, value) in entries)
+        {
+            ordered[key] = value;
+        }
+
+        return ordered;
+    }
+
     static void TryDeleteTempFile(string tempPath)
     {
         try
@@ -218,5 +234,71 @@ public partial class GitWizardReport
         {
             GitWizardLog.LogException(cleanupException, $"Failed to clean up temp file {tempPath}.");
         }
+    }
+}
+
+internal sealed class OrdinalSortedDictionaryConverter<TValue> : JsonConverter<SortedDictionary<string, TValue?>>
+    where TValue : class
+{
+    public override SortedDictionary<string, TValue?>? Read(ref Utf8JsonReader reader, Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException(
+                $"Expected StartObject token when reading {typeToConvert.Name}, got {reader.TokenType}.");
+        }
+
+        var result = new SortedDictionary<string, TValue?>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                return result;
+            }
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new JsonException($"Expected PropertyName token, got {reader.TokenType}.");
+            }
+
+            var key = reader.GetString()
+                      ?? throw new JsonException("Dictionary key cannot be null.");
+            if (!reader.Read())
+            {
+                throw new JsonException("Unexpected end of JSON while reading dictionary value.");
+            }
+
+            result[key] = reader.TokenType == JsonTokenType.Null
+                ? null
+                : JsonSerializer.Deserialize<TValue>(ref reader, options);
+        }
+
+        throw new JsonException("Unexpected end of JSON while reading dictionary.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, SortedDictionary<string, TValue?> value,
+        JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, entry) in value)
+        {
+            writer.WritePropertyName(key);
+            if (entry is null)
+            {
+                writer.WriteNullValue();
+            }
+            else
+            {
+                JsonSerializer.Serialize(writer, entry, options);
+            }
+        }
+
+        writer.WriteEndObject();
     }
 }

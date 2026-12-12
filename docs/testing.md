@@ -318,7 +318,7 @@ session) live in [the manual test plan](manual-test-plan.md). Run its
 
 Run `scripts/update-screenshots.ps1` (any shell with PowerShell; no display, elevation or WinAppDriver needed). It builds and runs `GitWizardUI.Screenshot` (headless Avalonia, in `git-wizard.slnx`) against a synthetic three-repository fixture (`GITWIZARD_HOME` redirected under `artifacts/`, `GITWIZARD_NO_MFT=1` so no UAC broker launches) under a hard timeout, and writes `Screenshots/GitWizardUI.png`; `-OutputPath <file>` writes elsewhere. Agents that need to "see" the UI run it and read the image. Never run the tool against this machine's real repositories: a live refresh of hundreds of them never settles within the capture window.
 
-The `test-windows` job in `ci.yml` runs the script to `artifacts/GitWizardUI-ci.png` and uploads the `GitWizardUI-screenshot` artifact on eligible `main` pushes (skipping report-only and verified-tree-reused runs), enabled nightly (`schedule`) runs, and manual `workflow_dispatch` runs - not on pull requests or merge-train pushes. The accepted trade-off is that a broken capture is caught after merge, or on the next enabled nightly when a `main` push reuses a verified tree. Both CI capture entry points call the same fixture wrapper, a 10-minute step deadline also covers build/setup, and missing screenshot artifacts fail their upload step. Manually run development tools are kept and exercised in CI, never deleted for lacking a CI caller; `ci/test_parse_jb_report.py` and `ci/test_verify_windows.py` do this for `ci/parse-jb-report.py` and `scripts/verify-windows.sh` in the contracts gate.
+The `test-windows` job in `ci.yml` runs the script to `artifacts/GitWizardUI-ci.png` and uploads the `GitWizardUI-screenshot` artifact on eligible `main` pushes (skipping report-only and verified-tree-reused runs), enabled nightly (`schedule`) runs, and manual `workflow_dispatch` runs - not on pull requests or merge-train pushes. The accepted trade-off is that a broken capture is caught after merge, or on the next enabled nightly when a `main` push reuses a verified tree. The CI capture calls the fixture wrapper, a 10-minute step deadline also covers build/setup, and a missing screenshot artifact fails the upload step. Manually run development tools are kept and exercised in CI, never deleted for lacking a CI caller; `ci/test_parse_jb_report.py` and `ci/test_verify_windows.py` do this for `ci/parse-jb-report.py` and `scripts/verify-windows.sh` in the contracts gate.
 
 #### Scripted interaction frames
 
@@ -359,10 +359,10 @@ existing headless NUnit setup and a dispatcher drain without real sleeps.
 
 ### CI (recommended for release prep)
 
-Trigger `.gitea/workflows/screenshot.yml` manually from the Actions tab or the
+Trigger `.gitea/workflows/ci.yml` manually from the Actions tab or the
 repository's workflow-dispatch REST endpoint, using the configured forge and bot identity.
 
-The workflow runs on `windows-latest`, captures the screenshot via the same fixture wrapper with a 10-minute step deadline, and uploads `GitWizardUI.png` as a workflow artifact (failing if missing). Download the artifact and commit it to `Screenshots/`.
+The `test-windows` job must be enabled (`WINDOWS_CI` is not `off`). Capture runs after the earlier steps in that job, including the tests and coverage gate, succeed. The job uses the fixture wrapper with a 10-minute step deadline and uploads `GitWizardUI-ci.png` in the `GitWizardUI-screenshot` artifact (failing if missing). Download the artifact and commit the image to `Screenshots/GitWizardUI.png`.
 
 ## Verification sources
 
@@ -372,4 +372,4 @@ pre-build guards are in `Directory.Build.targets`. NUnit setup is in
 Stress workers and iterations are in `GitWizardTests/UI/LiveWatchControllerTests.cs`.
 Screenshot isolation and capture are in `scripts/update-screenshots.ps1` and
 `GitWizardUI.Screenshot/Program.cs`. CI upload names and conditions are in
-`.gitea/workflows/ci.yml` and `.gitea/workflows/screenshot.yml`.
+`.gitea/workflows/ci.yml`.

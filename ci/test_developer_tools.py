@@ -284,11 +284,8 @@ class DeveloperToolsTests(unittest.TestCase):
                 }
                 self.assertEqual(dict.fromkeys(names, expected), outcomes)
 
-    def test_screenshot_workflows_use_bounded_fixture_wrapper(self):
-        for name, output in (
-            ("ci.yml", "artifacts/GitWizardUI-ci.png"),
-            ("screenshot.yml", "Screenshots/GitWizardUI.png"),
-        ):
+    def test_screenshot_workflow_uses_bounded_fixture_wrapper(self):
+        for name, output in (("ci.yml", "artifacts/GitWizardUI-ci.png"),):
             with self.subTest(workflow=name):
                 source = (ROOT / ".gitea/workflows" / name).read_text()
                 steps = source.split("      - name: ")[1:]
@@ -298,6 +295,9 @@ class DeveloperToolsTests(unittest.TestCase):
                     if "-File scripts/update-screenshots.ps1" in step
                 ]
                 self.assertEqual(1, len(captures))
+                self.assertNotIn("-Configuration", captures[0])
+                wrapper = (ROOT / "scripts/update-screenshots.ps1").read_text()
+                self.assertIn("[string]$Configuration = 'Release'", wrapper)
                 self.assertIn("timeout-minutes: 10", captures[0])
                 self.assertIn("-TimeoutSeconds 180", captures[0])
                 self.assertIn(f"-OutputPath {output}", captures[0])

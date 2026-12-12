@@ -58,7 +58,7 @@ class CheckoutTests(unittest.TestCase):
             ],
         )
         self.assertNotRegex(workflow, r"(?m)^[ \t]+git clean -ffxd[ \t]*$")
-        for path in ("release.yml", "preview.yml", "screenshot.yml"):
+        for path in ("release.yml", "preview.yml"):
             source = (root / ".gitea/workflows" / path).read_text(encoding="utf-8")
             self.assertIn("bash ci/gates.sh native", source)
             self.assertNotIn("dotnet build external", source)
@@ -67,10 +67,6 @@ class CheckoutTests(unittest.TestCase):
             "bash ci/gates.sh native",
             (root / ".preview/up").read_text(encoding="utf-8"),
         )
-        screenshot = (root / ".gitea/workflows/screenshot.yml").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn("-c Debug", screenshot)
         release = (root / ".gitea/workflows/release.yml").read_text(encoding="utf-8")
         self.assertEqual(2, release.count("-getProperty:Version"))
         self.assertNotIn(

@@ -94,7 +94,7 @@ public class RepositoryIndexRefreshTests
         var timestamp = FrozenCacheClock.Now.AddDays(-indexAgeDays).UtcDateTime;
         File.SetLastWriteTimeUtc(indexPath, timestamp);
         var indexBytes = File.ReadAllBytes(indexPath);
-        var clock = new StatusClock();
+        var clock = new ControlledDelayClock { Now = FrozenCacheClock.Now };
         var repository = new GitWizardRepository(fixture.Path);
 
         repository.RefreshPendingChangesStatus(library, false, 0, (target, arguments) =>
@@ -176,7 +176,7 @@ public class RepositoryIndexRefreshTests
         using var library = new Repository(fixture.Path);
         var readmePath = Path.Combine(fixture.Path, "README.md");
         File.SetLastWriteTimeUtc(readmePath, File.GetLastWriteTimeUtc(readmePath).AddHours(-1));
-        var clock = new StatusClock();
+        var clock = new ControlledDelayClock { Now = FrozenCacheClock.Now };
         var repository = new GitWizardRepository(fixture.Path)
         {
             StatusTimeSeconds = stickyRouting ? 0.25 : 2,
@@ -331,14 +331,5 @@ public class RepositoryIndexRefreshTests
             Assert.That(repository.IndexRefreshReason, Is.Null);
             Assert.That(repository.RefreshError, Is.Null);
         }
-    }
-
-    sealed class StatusClock : TimeProvider
-    {
-        long _timestamp;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => _timestamp;
-        public override DateTimeOffset GetUtcNow() => FrozenCacheClock.Now;
-        public void Advance(TimeSpan duration) => _timestamp += duration.Ticks;
     }
 }

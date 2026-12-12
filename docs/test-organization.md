@@ -52,6 +52,10 @@ Fixtures exercising `MainViewModel` and its composed view models live under `Git
 | `RepositoryListViewModel.Rows.cs`<br>`RepositoryListViewModel.CachedRows.cs` | `MainViewModelCachedNodeReplacementTests`<br>`MainViewModelRefreshPruneTests` | Cached node replacement and stale/renamed UI path pruning. |
 | `RefreshCoordinator.cs` | `MainViewModelCachedPathsTests` | Persisted cached-path cleanup after scans. |
 | `LiveWatchViewModel.cs`<br>`LiveWatchViewModel.Startup.cs`<br>`LiveWatchViewModel.Readiness.cs`<br>`LiveWatchViewModel.Journals.cs`<br>`LiveWatchViewModel.Capacity.cs` | `LiveWatchViewModelCompositionTests`<br>`MainViewModelLiveEventTests`<br>`MainViewModelLiveCapabilityTests`<br>`MainViewModelLiveStartupTests`<br>`MainViewModelLiveProgressTests`<br>`MainViewModelLiveReadinessTests`<br>`CapacityWarningSettingsTests` | Live owner notifications, streaming/final sorting, shared cache collections, event dispatch, toggle capabilities, startup arming, progress display, readiness tooltips, journal warnings, and capacity warnings with their rescan. |
+| `LiveWatchViewModel.cs`<br>`LiveWatchViewModel.Startup.cs` | `MainViewModelLiveElevationTests` | Elevation prompt outcomes at live startup: declined authentication, stopping while the prompt is open, and the unelevated Linux request before discovery. |
+| `RepositoryListViewModel.cs` | `MainViewModelRefreshTailThreadTests` | Thread ownership of `ApplyFilterAndGrouping` when the refresh tail reaches it off the UI thread. |
+| `LiveWatchController.cs`<br>`LiveWatchController.EventPump.cs`<br>`LiveWatchController.Lifecycle.cs`<br>`LiveWatchController.Status.cs` | `LiveWatchControllerTests` | Event forwarding order, source death with and without respawn, and stop semantics. |
+| `LiveWatchHistoryViewModel.cs` | `LiveWatchHistoryViewModelTests` | Transition history versioning per root, snapshot replay, and expiry timer behaviour. |
 
 ## Verification Procedures
 

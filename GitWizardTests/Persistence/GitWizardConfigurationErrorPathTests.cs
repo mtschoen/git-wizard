@@ -14,27 +14,11 @@ public class GitWizardConfigurationErrorPathTests
     public void Save_LogsAndSwallows_WhenPathIsADirectory()
     {
         using var directory = new TempDirectory("gw-cfg-dir-");
-        var directoryAsPath = directory.Path;
-        var loggedErrors = new List<string?>();
-        var previousTypedSink = GitWizardLog.TypedLogMethod;
-        GitWizardLog.TypedLogMethod = (message, type) =>
-        {
-            if (type == GitWizardLog.LogType.Error)
-            {
-                loggedErrors.Add(message);
-            }
-        };
-        try
-        {
-            var configuration = new GitWizardConfiguration();
-            configuration.Save(directoryAsPath);
-        }
-        finally
-        {
-            GitWizardLog.TypedLogMethod = previousTypedSink;
-        }
+        using var errorLog = new ErrorLogCapture();
 
-        Assert.That(loggedErrors, Has.Some.Contains("Failed to save configuration"),
+        new GitWizardConfiguration().Save(directory.Path);
+
+        Assert.That(errorLog.Messages, Has.Some.Contains("Failed to save configuration"),
             "Save must report the swallowed write failure through the log.");
     }
 
@@ -42,9 +26,31 @@ public class GitWizardConfigurationErrorPathTests
     public async Task SaveAsync_LogsAndSwallows_WhenPathIsADirectory()
     {
         using var directory = new TempDirectory("gw-cfg-dir-");
-        var directoryAsPath = directory.Path;
-        var configuration = new GitWizardConfiguration();
-        await configuration.SaveAsync(directoryAsPath);
-        Assert.Pass("SaveAsync swallowed the directory-target write error.");
+        using var errorLog = new ErrorLogCapture();
+
+        await new GitWizardConfiguration().SaveAsync(directory.Path);
+
+        Assert.That(errorLog.Messages, Has.Some.Contains("Failed to save configuration"),
+            "SaveAsync must report the swallowed write failure through the log.");
+    }
+
+    sealed class ErrorLogCapture : IDisposable
+    {
+        readonly Action<string?, GitWizardLog.LogType>? _previousTypedSink = GitWizardLog.TypedLogMethod;
+
+        public ErrorLogCapture()
+        {
+            GitWizardLog.TypedLogMethod = (message, type) =>
+            {
+                if (type == GitWizardLog.LogType.Error)
+                {
+                    Messages.Add(message);
+                }
+            };
+        }
+
+        public List<string?> Messages { get; } = [];
+
+        public void Dispose() => GitWizardLog.TypedLogMethod = _previousTypedSink;
     }
 }

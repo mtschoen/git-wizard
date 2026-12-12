@@ -1,4 +1,5 @@
 using GitWizard.Watch;
+using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 
 namespace GitWizardTests.UI;
@@ -6,32 +7,10 @@ namespace GitWizardTests.UI;
 [TestFixture]
 public class LiveWatchHistoryViewModelTests
 {
-    sealed class HistoryClock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
-        public HistoryTimer? Timer { get; private set; }
-        public override DateTimeOffset GetUtcNow() => Now;
-        public override ITimer CreateTimer(TimerCallback callback, object? state,
-            TimeSpan dueTime, TimeSpan period) => Timer = new HistoryTimer(callback, state);
-    }
-
-    sealed class HistoryTimer(TimerCallback callback, object? state) : ITimer
-    {
-        public bool IsDisposed { get; private set; }
-        public void Fire() => callback(state);
-        public bool Change(TimeSpan dueTime, TimeSpan period) => !IsDisposed;
-        public void Dispose() => IsDisposed = true;
-        public ValueTask DisposeAsync()
-        {
-            IsDisposed = true;
-            return ValueTask.CompletedTask;
-        }
-    }
-
     [Test]
     public void FaultAndRecoveryRemainSeparateUntilTheyExpire()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         using var history = new LiveWatchHistoryViewModel(action => action(), clock);
         var session = Guid.NewGuid();
         var events = new[]
@@ -55,7 +34,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void PosixCaseDistinctRootsTrackVersionsIndependently()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         using var history = new LiveWatchHistoryViewModel(action => action(), clock);
         var session = Guid.NewGuid();
         history.Apply([new VolumeWatchTransition(session, "/srv/Repos", 5, "Faulted", "first", clock.Now)]);
@@ -67,7 +46,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void WindowsDriveCaseVariantsShareOneVersionSlot()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         using var history = new LiveWatchHistoryViewModel(action => action(), clock);
         var session = Guid.NewGuid();
         history.Apply([new VolumeWatchTransition(session, "X", 5, "Faulted", "first", clock.Now)]);
@@ -78,7 +57,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void CapacityIsBoundedToSixtyFourEntries()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         using var history = new LiveWatchHistoryViewModel(action => action(), clock);
         var session = Guid.NewGuid();
         var events = Enumerable.Range(1, 70).Select(version =>
@@ -92,7 +71,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void NewSessionAcceptsVersionOneAfterPriorSessionHigherVersions()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         using var history = new LiveWatchHistoryViewModel(action => action(), clock);
         var firstSession = Guid.NewGuid();
         var firstSessionEvents = Enumerable.Range(1, 70).Select(version =>
@@ -113,7 +92,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void TimerFiresExpiryThroughDispatcherAndStopsWhenEmptyOrDisposed()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         var dispatched = new List<Action>();
         using var history = new LiveWatchHistoryViewModel(dispatched.Add, clock);
         var session = Guid.NewGuid();
@@ -162,7 +141,7 @@ public class LiveWatchHistoryViewModelTests
     [Test]
     public void AfterDispose_ApplyExpireAndDisposeChangeNothing()
     {
-        var clock = new HistoryClock();
+        var clock = new ControlledDelayClock();
         var history = new LiveWatchHistoryViewModel(action => action(), clock);
         history.Dispose();
 

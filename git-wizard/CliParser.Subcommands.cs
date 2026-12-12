@@ -24,7 +24,6 @@ static partial class CliParser
         CommandOption SavePath,
         CommandOption ConfigPath,
         CommandOption Minified,
-        CommandOption PrintMinified,
         CommandOption NoMft,
         CommandOption Verbose,
         CommandOption Silent,
@@ -49,15 +48,14 @@ static partial class CliParser
         var branchesApp = app.Command("branches", _ => { });
         branchesApp.Description = "Scan all clones for local branches and report upstream divergence and unique commit counts.";
         var notMergedOption = branchesApp.Option("--not-merged <BRANCH>", "Requires a branch; show only branches not merged into it", CommandOptionType.SingleValue);
-        var notOption = branchesApp.Option("--not <BRANCH>", "Alias for --not-merged <BRANCH>", CommandOptionType.SingleValue);
         var localOnlyOption = branchesApp.Option("--local-only", "Keep only unmerged branches whose commits are on no remote-tracking ref, and unmerged stashes", CommandOptionType.NoValue);
         var inventoryOptions = AddInventoryOptions(branchesApp);
 
         return new SubcommandHandle(branchesApp, inventoryOptions.Help, () =>
             BuildInventoryConfiguration(inventoryOptions, CommandKind.Branches) with
             {
-                NotMergedBranch = notMergedOption.Value() ?? notOption.Value(),
-                NotMergedOnly = notMergedOption.HasValue() || notOption.HasValue(),
+                NotMergedBranch = notMergedOption.Value(),
+                NotMergedOnly = notMergedOption.HasValue(),
                 LocalOnly = localOnlyOption.HasValue()
             });
     }
@@ -91,7 +89,6 @@ static partial class CliParser
         SavePath: subcommand.Option("--save-path <PATH>", "Path where the report will be saved to disk", CommandOptionType.MultipleValue),
         ConfigPath: subcommand.Option("--config-path <PATH>", "Path to custom configuration file", CommandOptionType.MultipleValue),
         Minified: subcommand.Option("--minified", "Print the output as minified JSON", CommandOptionType.NoValue),
-        PrintMinified: subcommand.Option("--print-minified", "Alias for --minified", CommandOptionType.NoValue),
         NoMft: subcommand.Option("--no-mft", "Use uncached directory-walk indexes (WalkOnly), without MFT scanning, elevation, or NTFS journal watch", CommandOptionType.NoValue),
         Verbose: subcommand.Option("-v|--verbose", "Enable verbose logging.", CommandOptionType.NoValue),
         Silent: subcommand.Option("-s|--silent", "Do not print to the console", CommandOptionType.NoValue),
@@ -115,7 +112,7 @@ static partial class CliParser
             FilterPattern = GetLastValue(options.Filter),
             PathsArgument = GetLastValue(options.Paths),
             RefreshReport = false,
-            Minified = options.Minified.HasValue() || options.PrintMinified.HasValue(),
+            Minified = options.Minified.HasValue(),
             SavePath = savePath,
             CustomConfigurationPath = configPath,
             HasParseError = hasError,

@@ -84,18 +84,18 @@ function Get-MatrixRows {
         @{ Name = 'report-verbose-short'; Arguments = @('--no-mft', '-v', '--filter', 'clean'); Contains = @('Repositories: 1') }
         @{ Name = 'report-silent'; Arguments = @('--no-mft', '--silent', '--filter', 'clean'); NotContains = @('Repositories:') }
         @{ Name = 'report-silent-short'; Arguments = @('--no-mft', '-s', '--filter', 'clean'); NotContains = @('Repositories:') }
-        @{ Name = 'report-silent-consumer-alias'; Arguments = @('--no-mft', '-silent', '--filter', 'clean'); NotContains = @('Repositories:') }
+        @{ Name = 'report-single-dash-silent-refused'; Arguments = @('--no-mft', '-silent', '--filter', 'clean'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'report-json'; Arguments = @('--no-mft', '--json', '--filter', 'clean'); Contains = @('"SchemaVersion"'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'report-json-minified'; Arguments = @('--no-mft', '--json', '--minified', '--filter', 'clean'); Contains = @('"Repositories":{'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'report-json-all-branches'; Arguments = @('--no-mft', '--json', '--minified', '--all-branches', '--filter', 'prunable'); ExitCode = 1; Contains = @('"BranchScope":"all"') }
         @{ Name = 'report-json-no-local-commit-count'; Arguments = @('--no-mft', '--json', '--minified', '--no-local-commit-count', '--filter', 'clean'); Contains = @('"BranchScope":"actionable"') }
-        @{ Name = 'report-print-minified-refused'; Arguments = @('--no-mft', '--print-minified'); ExitCode = 2; Contains = @('--json --minified'); Probe = $true }
+        @{ Name = 'report-print-minified-refused'; Arguments = @('--no-mft', '--print-minified'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'report-minified-without-json-refused'; Arguments = @('--no-mft', '--minified'); ExitCode = 2; Contains = @('--json --minified'); Probe = $true }
         @{ Name = 'report-paths'; Arguments = @('--no-mft', '--paths', '{clean}'); Contains = @('Repositories: 1') }
         @{ Name = 'report-paths-short'; Arguments = @('--no-mft', '-p', '{clean},{dirty}'); ExitCode = 1; Contains = @('Repositories: 2') }
-        @{ Name = 'report-paths-consumer-alias'; Arguments = @('--no-mft', '-paths', '{clean}'); Contains = @('Repositories: 1') }
+        @{ Name = 'report-single-dash-paths-refused'; Arguments = @('--no-mft', '-paths', '{clean}'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'report-save-path'; Arguments = @('--no-mft', '--filter', 'clean', '--save-path', '{out}/report.json'); Verify = (New-MatrixFileCheck '{out}/report.json') }
-        @{ Name = 'report-save-path-consumer-alias'; Arguments = @('--no-mft', '--filter', 'clean', '-save-path', '{out}/report-alias.json'); Verify = (New-MatrixFileCheck '{out}/report-alias.json') }
+        @{ Name = 'report-single-dash-save-path-refused'; Arguments = @('--no-mft', '--filter', 'clean', '-save-path', '{out}/report-alias.json'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'report-save-path-missing-directory'; Arguments = @('--no-mft', '--save-path', '{out}/no-such-directory/report.json'); ExitCode = 2; Contains = @('--save-path does not exist'); Probe = $true }
         @{ Name = 'report-save-path-is-directory'; Arguments = @('--no-mft', '--paths', '{clean}', '--json', '--save-path', '{out}'); ExitCode = 4; Contains = @('Failed to save report'); Probe = $true }
         @{ Name = 'report-config-path'; Arguments = @('--no-mft', '--config-path', '{home}/config.json', '--filter', 'clean'); Contains = @('Repositories: 1') }
@@ -107,15 +107,15 @@ function Get-MatrixRows {
         @{ Name = 'report-no-local-commit-count'; Arguments = @('--no-mft', '--no-local-commit-count', '--filter', 'clean'); Contains = @('Repositories: 1') }
 
         @{ Name = 'sweep'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}'); Contains = @('"DirtyTrackedFiles"', '"StashCount": 1'); Verify = (New-MatrixJsonCheck) }
-        @{ Name = 'sweep-print-minified'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}', '--print-minified'); Contains = @('"StashCount":1'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'sweep-minified'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}', '--minified'); Contains = @('"StashCount":1'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'merge'; Arguments = @('--no-mft', '--merge', '--paths', '{dirty}', '--save-path', '{out}/report.json'); Verify = (New-MatrixFileCheck '{out}/report.json') }
         @{ Name = 'merge-missing-arguments'; Arguments = @('--no-mft', '--merge'); ExitCode = 2; Contains = @('--merge requires both --paths'); Probe = $true }
 
         @{ Name = 'tags'; Arguments = @('tags', '--no-mft', '--paths', '{clean}', '--minified'); Contains = @('"Name":"archive/one"', '"ExistsOnRemote":true', '"Name":"local/two"', '"ExistsOnRemote":false'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'tags-match'; Arguments = @('tags', '--no-mft', '--paths', '{clean}', '--match', 'archive/*', '--minified'); Contains = @('"MatchPattern":"archive/*"', 'archive/one'); NotContains = @('local/two') }
         @{ Name = 'tags-match-short'; Arguments = @('tags', '--no-mft', '--paths', '{clean}', '-m', 'local/*', '--minified'); Contains = @('local/two'); NotContains = @('archive/one') }
-        @{ Name = 'tags-common-options'; Arguments = @('tags', '--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/tags.json', '--config-path', '{home}/config.json', '--print-minified'); Contains = @('archive/one'); NotContains = @('dirty'); Verify = (New-MatrixFileCheck '{out}/tags.json') }
-        @{ Name = 'tags-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/tags-before.json', '--config-path', '{home}/config.json', '--print-minified', 'tags'); Contains = @('archive/one'); NotContains = @('dirty'); Verify = (New-MatrixFileCheck '{out}/tags-before.json') }
+        @{ Name = 'tags-common-options'; Arguments = @('tags', '--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/tags.json', '--config-path', '{home}/config.json', '--minified'); Contains = @('archive/one'); NotContains = @('dirty'); Verify = (New-MatrixFileCheck '{out}/tags.json') }
+        @{ Name = 'tags-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/tags-before.json', '--config-path', '{home}/config.json', '--minified', 'tags'); Contains = @('archive/one'); NotContains = @('dirty'); Verify = (New-MatrixFileCheck '{out}/tags-before.json') }
         @{ Name = 'tags-options-mixed'; Arguments = @('--no-mft', '-v', 'tags', '-p', '{clean}', '--minified'); Contains = @('"Name":"archive/one"', '"ExistsOnRemote":true', '"Name":"local/two"', '"ExistsOnRemote":false'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'tags-root-only-option-refused'; Arguments = @('--all-branches', 'tags', '--no-mft'); ExitCode = 2; Contains = @("The root option --all-branches is not accepted by the 'tags' subcommand."); Probe = $true }
         @{
@@ -141,9 +141,9 @@ function Get-MatrixRows {
         @{ Name = 'branches'; Arguments = @('branches', '--no-mft', '--paths', '{dirty}', '--minified'); Contains = @('"Name":"wip"', '"IsMerged":false'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'branches-local-only'; Arguments = @('branches', '--no-mft', '--paths', '{dirty},{prunable}', '--local-only', '--minified'); Contains = @('"Name":"wip"', '"Name":"open"') }
         @{ Name = 'branches-not-merged'; Arguments = @('branches', '--no-mft', '--paths', '{prunable}', '--not-merged', 'main', '--minified'); Contains = @('"BaseBranch":"main"', '"Name":"open"'); NotContains = @('"Name":"done"') }
-        @{ Name = 'branches-not'; Arguments = @('branches', '--no-mft', '--paths', '{prunable}', '--not', 'main', '--minified'); Contains = @('"BaseBranch":"main"', '"Name":"open"'); NotContains = @('"Name":"done"') }
-        @{ Name = 'branches-common-options'; Arguments = @('branches', '--no-mft', '-v', '-p', '{dirty},{clean}', '-f', 'dirty', '--save-path', '{out}/branches.json', '--config-path', '{home}/config.json', '--print-minified'); Contains = @('"Name":"wip"'); Verify = (New-MatrixFileCheck '{out}/branches.json') }
-        @{ Name = 'branches-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{dirty},{clean}', '-f', 'dirty', '--save-path', '{out}/branches-before.json', '--config-path', '{home}/config.json', '--print-minified', 'branches'); Contains = @('"Name":"wip"'); Verify = (New-MatrixFileCheck '{out}/branches-before.json') }
+        @{ Name = 'branches-not-refused'; Arguments = @('branches', '--no-mft', '--paths', '{prunable}', '--not', 'main'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
+        @{ Name = 'branches-common-options'; Arguments = @('branches', '--no-mft', '-v', '-p', '{dirty},{clean}', '-f', 'dirty', '--save-path', '{out}/branches.json', '--config-path', '{home}/config.json', '--minified'); Contains = @('"Name":"wip"'); Verify = (New-MatrixFileCheck '{out}/branches.json') }
+        @{ Name = 'branches-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{dirty},{clean}', '-f', 'dirty', '--save-path', '{out}/branches-before.json', '--config-path', '{home}/config.json', '--minified', 'branches'); Contains = @('"Name":"wip"'); Verify = (New-MatrixFileCheck '{out}/branches-before.json') }
         @{ Name = 'branches-options-mixed'; Arguments = @('--no-mft', '-v', 'branches', '-p', '{dirty}', '--minified'); Contains = @('"Name":"wip"', '"IsMerged":false'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'branches-root-only-option-refused'; Arguments = @('--all-branches', 'branches', '--no-mft'); ExitCode = 2; Contains = @("The root option --all-branches is not accepted by the 'branches' subcommand."); Probe = $true }
         @{ Name = 'branches-configured-search'; Arguments = @('branches', '--no-mft', '--minified'); Contains = $inventoryPaths + @('"Name":"wip"', '"Name":"open"'); NotContains = @('.pr-crew'); Verify = (New-MatrixJsonCheck) }
@@ -155,8 +155,8 @@ function Get-MatrixRows {
         @{ Name = 'prune-dry-run'; Arguments = @('prune', '--no-mft', '--paths', '{prunable}', '--base', 'main', '--minified'); Contains = @('"Applied":false', '"Name":"done"', '"Action":"would-delete"'); Verify = (New-MatrixBranchCheck '{prunable}' 'done' $true) }
         @{ Name = 'prune-branches'; Arguments = @('prune', '--no-mft', '--paths', '{prunable}', '--branches', '--base', 'main', '--minified'); Contains = @('"Kind":"branch"', '"Name":"done"'); NotContains = @('"Kind":"stash"') }
         @{ Name = 'prune-stashes'; Arguments = @('prune', '--no-mft', '--paths', '{dirty}', '--stashes', '--base', 'main', '--minified'); Contains = @('"Kind":"stash"', '"SkipReason":"not-merged"'); NotContains = @('"Kind":"branch"') }
-        @{ Name = 'prune-common-options'; Arguments = @('prune', '--no-mft', '-v', '-p', '{prunable},{clean}', '-f', 'prunable', '--base', 'main', '--save-path', '{out}/prune.json', '--config-path', '{home}/config.json', '--print-minified'); Contains = @('"Name":"done"'); Verify = (New-MatrixFileCheck '{out}/prune.json') }
-        @{ Name = 'prune-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{prunable},{clean}', '-f', 'prunable', '--save-path', '{out}/prune-before.json', '--config-path', '{home}/config.json', '--print-minified', 'prune', '--base', 'main'); Contains = @('"Name":"done"'); Verify = (New-MatrixFileCheck '{out}/prune-before.json') }
+        @{ Name = 'prune-common-options'; Arguments = @('prune', '--no-mft', '-v', '-p', '{prunable},{clean}', '-f', 'prunable', '--base', 'main', '--save-path', '{out}/prune.json', '--config-path', '{home}/config.json', '--minified'); Contains = @('"Name":"done"'); Verify = (New-MatrixFileCheck '{out}/prune.json') }
+        @{ Name = 'prune-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{prunable},{clean}', '-f', 'prunable', '--save-path', '{out}/prune-before.json', '--config-path', '{home}/config.json', '--minified', 'prune', '--base', 'main'); Contains = @('"Name":"done"'); Verify = (New-MatrixFileCheck '{out}/prune-before.json') }
         @{ Name = 'prune-options-mixed'; Arguments = @('--no-mft', '-v', 'prune', '-p', '{prunable}', '--base', 'main', '--minified'); Contains = @('"Applied":false', '"Name":"done"', '"Action":"would-delete"'); Verify = (New-MatrixBranchCheck '{prunable}' 'done' $true) }
         @{ Name = 'prune-root-only-option-refused'; Arguments = @('--all-branches', 'prune', '--no-mft'); ExitCode = 2; Contains = @("The root option --all-branches is not accepted by the 'prune' subcommand."); Probe = $true }
         @{ Name = 'prune-configured-search'; Arguments = @('prune', '--no-mft', '--base', 'main', '--minified'); Contains = $inventoryPaths + @('"Applied":false', '"Name":"done"', '"Action":"would-delete"'); NotContains = @('.pr-crew'); Verify = (New-MatrixBranchCheck '{prunable}' 'done' $true) }

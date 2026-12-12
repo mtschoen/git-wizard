@@ -296,7 +296,7 @@ sealed class RunConfigurationTests
             (["--filter", "needle"], "--filter"), (["-f", "needle"], "-f"),
             (["--save-path", SavePathInExistingDirectory], "--save-path"),
             (["--config-path", ExistingConfigFile], "--config-path"),
-            (["--minified"], "--minified"), (["--print-minified"], "--print-minified"),
+            (["--minified"], "--minified"),
             (["--no-mft"], "--no-mft"),
             (["--verbose"], "--verbose"), (["-v"], "-v"),
             (["--silent"], "--silent"), (["-s"], "-s")
@@ -581,20 +581,6 @@ sealed class RunConfigurationTests
     }
 
     [Test]
-    public void Parse_ConsumerAliases_NormalizedCorrectly()
-    {
-        using var directory = new TempDirectory();
-        var savePath = Path.Combine(directory.Path, "report.json");
-        var parsed = CliParser.Parse(["-paths", "/test/repo", "-save-path", savePath, "-silent"]);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(parsed.PathsArgument, Is.EqualTo("/test/repo"));
-            Assert.That(parsed.SavePath, Is.EqualTo(savePath));
-            Assert.That(parsed.Silent, Is.True);
-        }
-    }
-
-    [Test]
     public void Parse_PathsWithLiteralDashSilent_PreservesValue()
     {
         var parsed = CliParser.Parse(["--paths", "-silent"]);
@@ -656,15 +642,5 @@ sealed class RunConfigurationTests
 
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => Program.RunCommandCoreAsync(configuration, new GitWizardConfiguration()));
-    }
-
-    [Test]
-    public void Parse_AliasAfterTheEndOfOptionsMarker_IsNotRewritten()
-    {
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(CliParser.Parse(["-silent"]).Silent, Is.True);
-            Assert.That(CliParser.Parse(["--", "-silent"]).Silent, Is.False);
-        }
     }
 }

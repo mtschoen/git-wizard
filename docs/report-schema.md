@@ -235,12 +235,10 @@ Run: created=2 refreshed=2 skipped=0
 ```
 
 Use `git-wizard --json` for strict JSON report output. Ordinary report compact output is
-`git-wizard --json --minified`. Obsolete report flags exit 2 with a usage error: `--summary`,
-`--print-minified` (rejected for ordinary reports even when combined with `--json`), and bare
-`--minified` without `--json`. Automation modes
-(`--sweep`, `tags`, `branches`) remain pure JSON and continue to accept `--print-minified`
-and `--minified`. Legacy single-dash options `-paths`, `-save-path`, and `-silent` are
-accepted for project-tracker compatibility.
+`git-wizard --json --minified`. Bare `--minified` without `--json` exits 2 with a usage error.
+Automation modes (`--sweep`, `tags`, `branches`, `prune`) are always JSON and accept `--minified`.
+Each option has one spelling: an unknown option such as `--summary`, `--print-minified`,
+`--not` or a single-dash long option (`-paths`) exits 2 with a usage error.
 
 ## Exit codes
 
@@ -407,7 +405,7 @@ Each confirmed drop prints `Dropped stash@{n} (<sha>); restore with: git -C '<re
 
 The inventory commands (`--sweep`, `tags`, `branches`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
 
-`git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>` / `--not <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
+`git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
 
 Upstream tracking is resolved only when the branch's configured remote exactly
 matches a configured remote name. URL-valued remotes, missing remote names, and

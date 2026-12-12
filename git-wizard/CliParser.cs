@@ -15,41 +15,6 @@ static partial class CliParser
     internal static RunConfiguration ParseProcessArgs(string[] processArgs, TextWriter? stdout = null, TextWriter? stderr = null) =>
         Parse(processArgs.Length > 0 ? processArgs[1..] : processArgs, stdout, stderr);
 
-    static string[] NormalizeConsumerAliases(string[] args)
-    {
-        var normalized = new string[args.Length];
-        var expectsValue = false;
-        var index = 0;
-        var endOfOptions = false;
-        foreach (var argument in args)
-        {
-            if (endOfOptions || expectsValue)
-            {
-                expectsValue = false;
-                normalized[index++] = argument;
-                continue;
-            }
-            if (argument == "--")
-            {
-                endOfOptions = true;
-                normalized[index++] = argument;
-                continue;
-            }
-            var resolved = argument switch
-            {
-                "-paths" => "--paths",
-                "-save-path" => "--save-path",
-                "-silent" => "--silent",
-                _ => argument
-            };
-            normalized[index++] = resolved;
-            expectsValue = resolved is "--paths" or "-p" or "--save-path"
-                or "--config-path" or "--filter" or "-f" or "--match" or "-m"
-                or "--not" or "--not-merged" or "--base";
-        }
-        return normalized;
-    }
-
     public static RunConfiguration Parse(string[] args, TextWriter? stdout = null, TextWriter? stderr = null)
     {
         using var app = new CommandLineApplication();
@@ -77,7 +42,7 @@ static partial class CliParser
 
         try
         {
-            var parseResult = app.Parse(NormalizeConsumerAliases(args));
+            var parseResult = app.Parse(args);
             selectedSubcommand = parseResult.SelectedCommand == app ? null : parseResult.SelectedCommand;
             if (selectedSubcommand is not null)
             {
@@ -90,12 +55,9 @@ static partial class CliParser
         }
         catch (CommandParsingException ex)
         {
-            // Parsing failed (e.g., unknown tokens like testhost.dll paths in tests);
-            // return default configuration rather than throwing.
-            GitWizardLog.Log($"CLI parse failed, using defaults: {ex.Message}", GitWizardLog.LogType.Verbose);
-            // Unknown/unrecognized flags are surfaced as a parse error so that
-            // stale callers fail loudly (exit 2) instead of silently running with
-            // defaults - important during the CLI flag migration.
+            // An unknown option or a missing value is a parse error, so the caller exits 2
+            // instead of running with defaults.
+            GitWizardLog.Log($"CLI parse failed: {ex.Message}", GitWizardLog.LogType.Verbose);
             return new RunConfiguration { HasParseError = true };
         }
 
@@ -164,7 +126,6 @@ static partial class CliParser
         CommandOption ClearIndexCache,
         CommandOption IndexCacheStatus,
         CommandOption DeleteAllLocalFiles,
-        CommandOption PrintMinified,
         CommandOption Minified,
         CommandOption DbSize,
         CommandOption AllBranches,
@@ -198,7 +159,6 @@ static partial class CliParser
             "Inspect the current MFT cache policy and exit without discovery or a broker; Windows only. Cannot combine with cache deletion flags.",
             CommandOptionType.NoValue);
         var deleteAllLocalFilesOption = app.Option("--delete-all-local-files", "Delete local files only when no mft-index subtree exists; refuse otherwise. This command does not clear persistent index blocks (combine with --no-refresh to avoid recreating local files).", CommandOptionType.NoValue);
-        var printMinifiedOption = app.Option("--print-minified", "Compatibility formatting flag for automation commands only", CommandOptionType.NoValue);
         var minifiedOption = app.Option("--minified", "Compact JSON output (requires --json for ordinary reports)", CommandOptionType.NoValue);
         var dbSizeOption = app.Option("--db-size", "Show the size of the GitWizard local files folder (~/.GitWizard/) and exit", CommandOptionType.NoValue);
         var allBranchesOption = app.Option("--all-branches", "Include all branches (even clean/merged/no-work branches) in the report instead of only actionable ones", CommandOptionType.NoValue);
@@ -228,7 +188,6 @@ static partial class CliParser
             clearIndexCacheOption,
             indexCacheStatusOption,
             deleteAllLocalFilesOption,
-            printMinifiedOption,
             minifiedOption,
             dbSizeOption,
             allBranchesOption,
@@ -276,8 +235,8 @@ static partial class CliParser
 
         var command = ResolveCommand(options);
         var json = options.Json.HasValue();
-        var minified = options.Minified.HasValue() || options.PrintMinified.HasValue();
-        hasError |= HasInvalidReportFormat(options, command, minified, json);
+        var minified = options.Minified.HasValue();
+        hasError |= HasInvalidReportFormat(command, minified, json);
 
         return new RunConfiguration
         {
@@ -303,7 +262,7 @@ static partial class CliParser
     }
 
     // The order is the order Program runs the commands in, so a command line that names several
-    // modes keeps the one that used to win.
+    // modes resolves to the first one Program would run.
     static CommandKind ResolveCommand(RootOptions options)
     {
         if (options.IndexCacheStatus.HasValue())
@@ -339,9 +298,9 @@ static partial class CliParser
         return options.Watch.HasValue() ? CommandKind.Watch : CommandKind.Report;
     }
 
-    static bool HasInvalidReportFormat(RootOptions options, CommandKind command, bool minified, bool json)
+    static bool HasInvalidReportFormat(CommandKind command, bool minified, bool json)
     {
-        if (command != CommandKind.Report || (!options.PrintMinified.HasValue() && (!minified || json)))
+        if (command != CommandKind.Report || !minified || json)
         {
             return false;
         }

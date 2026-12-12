@@ -34,12 +34,12 @@ public class ProgramInventoryEntryPointTests
     }
 
     [Test]
-    public async Task Main_SweepWithPrintMinified_PrintsSingleLineJsonAndReturnsZero()
+    public async Task Main_SweepWithMinified_PrintsSingleLineJsonAndReturnsZero()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddOriginRemoteAndPush();
 
-        var result = await RunCliInProcessAsync("--sweep", "--print-minified", "--paths", fixture.Path);
+        var result = await RunCliInProcessAsync("--sweep", "--minified", "--paths", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -55,6 +55,19 @@ public class ProgramInventoryEntryPointTests
     public async Task Main_SweepWithUnknownOption_ReturnsParseErrorWithoutJson()
     {
         var result = await RunCliInProcessAsync("--sweep", "--unknown-sweep-option");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.ExitCode, Is.EqualTo(2));
+            Assert.That(result.StandardOutput, Does.Not.Contain("\"Repositories\""));
+        }
+    }
+
+    [TestCase("-silent")]
+    [TestCase("--sweep", "--print-minified")]
+    public async Task Main_RemovedAliasSpelling_ReturnsParseError(params string[] arguments)
+    {
+        var result = await RunCliInProcessAsync(arguments);
 
         using (Assert.EnterMultipleScope())
         {
@@ -181,14 +194,13 @@ public class ProgramInventoryEntryPointTests
         }
     }
 
-    [TestCase("--print-minified")]
-    [TestCase("--minified")]
-    public async Task Main_TagsWithMinifiedOption_PrintsSingleLineJson(string minifiedOption)
+    [Test]
+    public async Task Main_TagsWithMinifiedOption_PrintsSingleLineJson()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddTag("v1.0.0");
 
-        var result = await RunCliInProcessAsync("tags", minifiedOption, "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("tags", "--minified", "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -225,14 +237,13 @@ public class ProgramInventoryEntryPointTests
         }
     }
 
-    [TestCase("--print-minified")]
-    [TestCase("--minified")]
-    public async Task Main_BranchesWithMinifiedOption_PrintsSingleLineJson(string minifiedOption)
+    [Test]
+    public async Task Main_BranchesWithMinifiedOption_PrintsSingleLineJson()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.CommitOnNewBranch("feature-min", "f.txt");
 
-        var result = await RunCliInProcessAsync("branches", minifiedOption, "-p", fixture.Path);
+        var result = await RunCliInProcessAsync("branches", "--minified", "-p", fixture.Path);
 
         using var document = JsonDocument.Parse(result.StandardOutput);
         using (Assert.EnterMultipleScope())
@@ -249,7 +260,7 @@ public class ProgramInventoryEntryPointTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var destination = Path.Combine(fixture.Path, "consumer-report.json");
-        var result = await RunCliInProcessAsync("-paths", fixture.Path, "-save-path", destination, "-silent");
+        var result = await RunCliInProcessAsync("--paths", fixture.Path, "--save-path", destination, "--silent");
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.ExitCode, Is.AnyOf(0, 1));

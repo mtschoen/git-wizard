@@ -58,7 +58,7 @@ public class InventoryCommandOutputTests
         List<string> arguments = [command == "sweep" ? "--sweep" : command, "--paths", $"{_alphaPath},{_betaPath}", "--no-mft"];
         if (minified)
         {
-            arguments.Add("--print-minified");
+            arguments.Add("--minified");
         }
 
         if (filter != null)

@@ -282,7 +282,7 @@ The green Live state still means "the pump started". Startup phases remain besid
 Use the focused sweep mode before travel, migration, or machine maintenance:
 
 ```bash
-git-wizard --sweep --print-minified
+git-wizard --sweep --minified
 git-wizard --sweep --paths /work/repo-a,/work/repo-b
 ```
 
@@ -324,7 +324,7 @@ git-wizard tags -m 'archive/2026-01' | jq -r '.Repositories[].Path' | while read
 done
 
 # 3. Prove zero occurrences remain across all repositories and submodules
-git-wizard tags -m 'archive/2026-01' --print-minified
+git-wizard tags -m 'archive/2026-01' --minified
 # Output: {"SchemaVersion":"1.0","MatchPattern":"archive/2026-01","Repositories":[]}
 ```
 

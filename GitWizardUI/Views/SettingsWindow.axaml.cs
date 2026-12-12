@@ -3,26 +3,57 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using GitWizardUI.Services;
 using GitWizardUI.ViewModels;
+using GitWizardUI.ViewModels.Services;
 
 namespace GitWizardUI.Views;
 
 public partial class SettingsWindow : Window
 {
     readonly SettingsViewModel _viewModel;
+    readonly LiveWatchViewModel? _designTimeLiveWatch;
 
-    public SettingsWindow() : this(null) { }
+    // Avalonia's runtime XAML loader and the previewer need a public parameterless constructor
+    // (AVLN3001 otherwise). Only they use it: it gives the window an inert LiveWatchViewModel built
+    // without a clipboard, which the window disposes when it closes. The application opens the
+    // window through the constructor below, passing the main window's LiveWatchViewModel.
+    public SettingsWindow()
+    {
+        _designTimeLiveWatch = CreateDesignTimeLiveWatch();
+        _viewModel = Initialize(_designTimeLiveWatch);
+    }
 
-    public SettingsWindow(LiveWatchViewModel? liveWatch)
+    public SettingsWindow(LiveWatchViewModel liveWatch) => _viewModel = Initialize(liveWatch);
+
+    SettingsViewModel Initialize(LiveWatchViewModel liveWatch)
     {
         InitializeComponent();
         Icon = IconLoader.Load();
-        _viewModel = new SettingsViewModel(new AvaloniaFolderPicker(), liveWatch, new AvaloniaUiDispatcher());
-        DataContext = _viewModel;
+        var viewModel = new SettingsViewModel(new AvaloniaFolderPicker(), liveWatch, new AvaloniaUiDispatcher());
+        DataContext = viewModel;
+        return viewModel;
+    }
+
+    static LiveWatchViewModel CreateDesignTimeLiveWatch()
+    {
+        var dispatcher = new AvaloniaUiDispatcher();
+        var statusHeader = new StatusHeaderViewModel();
+        var errorLog = new ErrorLogViewModel();
+        var preparedDiscoveryIndex = new PreparedDiscoveryIndexStore();
+        var repositoryList = new RepositoryListViewModel(dispatcher, statusHeader, errorLog);
+        var refresh = new RefreshCoordinator(dispatcher, TimeProvider.System, repositoryList, statusHeader,
+            preparedDiscoveryIndex, errorLog);
+        return new LiveWatchViewModel(new UiEnvironment(dispatcher, TimeProvider.System), repositoryList, refresh,
+            statusHeader, preparedDiscoveryIndex, errorLog);
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.CloseJournalWarnings();
+        if (_designTimeLiveWatch is not null)
+        {
+            _ = _designTimeLiveWatch.DisposeAsync().AsTask().RunAndLogFaults("Disposing the design-time live watch");
+        }
+
         base.OnClosed(e);
     }
 

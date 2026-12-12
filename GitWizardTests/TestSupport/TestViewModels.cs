@@ -13,6 +13,6 @@ static class TestViewModels
 
     public static SettingsViewModel CreateSettings(IFolderPicker? folderPicker = null,
         LiveWatchViewModel? liveWatch = null, IUiDispatcher? dispatcher = null) =>
-        new(folderPicker ?? new StubFolderPicker(), liveWatch,
+        new(folderPicker ?? new StubFolderPicker(), liveWatch ?? Create().LiveWatch,
             dispatcher ?? new StubUiDispatcher());
 }

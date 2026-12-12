@@ -63,7 +63,7 @@ public partial class MainWindow : Window, IAsyncDisposable
         => _ = _viewModel.Refresh.RefreshAsync().RunAndLogFaults("Refreshing repositories");
 
     Task ShowSettingsDialogAsync()
-        => new SettingsWindow((DataContext as MainViewModel)?.LiveWatch).ShowDialog(this);
+        => new SettingsWindow(_viewModel.LiveWatch).ShowDialog(this);
 
     void SettingsMenuItem_Click(object? sender, RoutedEventArgs e)
         => _ = ShowSettingsDialogAsync();

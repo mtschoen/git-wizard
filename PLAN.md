@@ -57,8 +57,8 @@ file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when pic
       `ExpandIgnoredPath` cover `%VAR%` and `~` aliases; no NuGet package expands `~` plus
       environment variables cross-platform, so no library is adopted. All three expanders
       share one private `ExpandHomeAndEnvironment` helper.*
-- [x] **Async save/load for cached files** (configs and reports) - done: report persistence now has `ReadJsonObjectFromFileAsync`, `WriteAtomicAsync`, `SaveAtomicAsync` and `MergeIntoFileAsync`; the CLI merge path is async.
-      *Note: report persistence is async only; `SaveAsync`, `SaveAtomicAsync` and
+- [x] **Async save/load for cached files** (configs and reports) - done: report persistence now has `ReadJsonObjectFromFileAsync`, `WriteAtomicAsync`, `SaveAsync` and `MergeIntoFileAsync`; the CLI merge path is async.
+      *Note: report persistence is async only; `SaveAsync` and
       `MergeIntoFileAsync` are its entry points.*
 - [x] **Make filters additive rather than mutually exclusive.** (`FilterType` is now a flags enum;
       active filters intersect, so each one narrows the list.)

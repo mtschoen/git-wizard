@@ -56,7 +56,7 @@ public class GitWizardReportComparerRoundTripTests
         var originalJson = await File.ReadAllTextAsync(cachedPath);
         TestUtilities.ResetStaticCaches();
         var loadedSync = LoadSync();
-        await generated.SaveAtomicAsync(cachedPath);
+        await generated.SaveAsync(cachedPath);
         TestUtilities.ResetStaticCaches();
         var loadedAsync = await GitWizardReport.GetCachedReportAsync();
         string[] expectedRepos = [repoB, repoA, repoZ, repoUmlaut];
@@ -73,13 +73,13 @@ public class GitWizardReportComparerRoundTripTests
         AssertJsonKeyOrderMatches(originalJson, await File.ReadAllTextAsync(resavedPath), repoB);
     }
 
-    [TestCase(false, false), TestCase(false, true), TestCase(true, false), TestCase(true, true)]
+    [TestCase(false), TestCase(true)]
     public async Task RoundTrip_InMemoryMixedCaseAndNonAscii_PreservesOrdinalComparerOrderAndLookups(
-        bool atomicSave, bool asyncLoad)
+        bool asyncLoad)
     {
         var report = BuildInMemoryReport();
         var cachedPath = GitWizardReport.GetCachedReportPath();
-        await (atomicSave ? report.SaveAtomicAsync(cachedPath) : report.SaveAsync(cachedPath));
+        await report.SaveAsync(cachedPath);
 
         var originalJson = await File.ReadAllTextAsync(cachedPath);
         TestUtilities.ResetStaticCaches();

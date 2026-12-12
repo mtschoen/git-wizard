@@ -177,7 +177,7 @@ public class GitWizardReportPersistenceTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task SaveAtomicAsync_WritesReportAtomically_AndPreservesDirectoryInvariants(bool overwrite)
+    public async Task SaveAsync_WritesReportAtomically_AndPreservesDirectoryInvariants(bool overwrite)
     {
         var dir = Path.Combine(_tempRoot!, "atomic_" + (overwrite ? "overwrite" : "new"), "sub");
         var path = Path.Combine(dir, "report.json");
@@ -190,7 +190,7 @@ public class GitWizardReportPersistenceTests
 
         var report = new GitWizardReport { SchemaVersion = "0.0" };
         report.Repositories["/new/repo"] = new GitWizardRepository("/new/repo");
-        await report.SaveAtomicAsync(path);
+        await report.SaveAsync(path);
 
         Assert.That(File.Exists(path), Is.True);
         var jsonText = await File.ReadAllTextAsync(path);

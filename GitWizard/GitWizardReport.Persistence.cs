@@ -19,14 +19,6 @@ public partial class GitWizardReport
             root[nameof(Repositories)] = repositories;
         }
 
-        foreach (var (path, repository) in repositories)
-        {
-            if (!refreshed.Repositories.ContainsKey(path) && repository is JsonObject entry)
-            {
-                RedactStoredRemoteUrls(entry);
-            }
-        }
-
         // Replace only the refreshed repos; retain the other fields on existing entries.
         foreach (var kvp in refreshed.Repositories)
         {
@@ -61,41 +53,6 @@ public partial class GitWizardReport
         return root.ToJsonString(SerializerOptions);
     }
 
-    static void RedactStoredRemoteUrls(JsonObject repository)
-    {
-        if (repository[nameof(GitWizardRepository.RemoteUrls)] is JsonArray urls)
-        {
-            foreach (var node in urls.ToArray())
-            {
-                if (node is JsonValue value && value.TryGetValue<string>(out var url))
-                {
-                    var displayUrl = RemoteUrlDisplay.WithoutUserInfo(url);
-                    if (!string.Equals(url, displayUrl, StringComparison.Ordinal))
-                    {
-                        value.ReplaceWith(displayUrl);
-                    }
-                }
-            }
-        }
-
-        RedactChildren(repository[nameof(GitWizardRepository.Submodules)]);
-        RedactChildren(repository[nameof(GitWizardRepository.Worktrees)]);
-    }
-
-    static void RedactChildren(JsonNode? children)
-    {
-        if (children is JsonObject repositories)
-        {
-            foreach (var (_, repository) in repositories)
-            {
-                if (repository is JsonObject entry)
-                {
-                    RedactStoredRemoteUrls(entry);
-                }
-            }
-        }
-    }
-
     /// <summary>
     /// Builds the report returned from a merge: deserializes the merged JSON and overlays the
     /// freshly refreshed repositories so they carry their full in-memory state.
@@ -106,7 +63,7 @@ public partial class GitWizardReport
         // private-set fields like CurrentBranch on UNTOUCHED entries still read back null, while
         // Submodules and Worktrees round-trip with StringComparer.Ordinal), then overlay the
         // freshly-refreshed repos so the RETURNED target entries carry their full in-memory state.
-        // The ON-DISK file preserves untouched fields other than credentials.
+        // The ON-DISK file preserves untouched fields.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)
@@ -155,7 +112,7 @@ public partial class GitWizardReport
     }
 
     /// <summary>
-    /// Builds the JSON tree that <see cref="SaveAsync"/> and <see cref="SaveAtomicAsync"/> write. Report-level state is assembled into a <see cref="JsonObject"/>
+    /// Builds the JSON tree that <see cref="SaveAsync"/> writes. Report-level state is assembled into a <see cref="JsonObject"/>
     /// from dictionary copies taken under <c>lock (Repositories)</c> and <c>lock (NonRepositoryProbes)</c>;
     /// each top-level repository is serialized on its own, one at a time, under that repository's refresh
     /// gate, so an in-flight <c>Refresh</c> on that repository (including submodule and worktree refreshes

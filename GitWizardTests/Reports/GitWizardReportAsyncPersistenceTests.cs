@@ -6,7 +6,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 /// <summary>
-/// Tests for the asynchronous report persistence paths: <c>SaveAtomicAsync</c>,
+/// Tests for the asynchronous report persistence paths: <c>SaveAsync</c>,
 /// <c>ReadJsonObjectFromFileAsync</c>, <c>MergeIntoFileAsync</c> and the shared
 /// <c>WriteAtomicAsync</c> atomic write: an atomic temp-file-then-move write, a merge
 /// that keeps untouched entries, and cancellation behaviour.
@@ -18,14 +18,14 @@ public class GitWizardReportAsyncPersistenceTests
     const string NewContent = "{\"new\": true}";
 
     [Test]
-    public async Task SaveAtomicAsync_RoundTripsReport_AndLeavesNoTempFiles()
+    public async Task SaveAsync_RoundTripsReport_AndLeavesNoTempFiles()
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "nested", "report.json");
         var report = new GitWizardReport { SchemaVersion = "0.0" };
         report.Repositories["/new/repo"] = new GitWizardRepository("/new/repo");
 
-        await report.SaveAtomicAsync(path);
+        await report.SaveAsync(path);
 
         var root = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         string[] expectedFiles = [path];
@@ -38,7 +38,7 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
-    public async Task SaveAtomicAsync_ReplacesExistingFile()
+    public async Task SaveAsync_ReplacesExistingFile()
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
@@ -46,7 +46,7 @@ public class GitWizardReportAsyncPersistenceTests
         var report = new GitWizardReport { SchemaVersion = "0.0" };
         report.Repositories["/new/repo"] = new GitWizardRepository("/new/repo");
 
-        await report.SaveAtomicAsync(path);
+        await report.SaveAsync(path);
 
         var root = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         using (Assert.EnterMultipleScope())
@@ -58,13 +58,13 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
-    public async Task SaveAtomicAsync_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
+    public async Task SaveAsync_WhenTargetIsDirectory_ThrowsAndLeavesNoTempFiles()
     {
         using var directory = new TempDirectory();
         var target = Path.Combine(directory.Path, "directory-target");
         Directory.CreateDirectory(target);
 
-        Assert.That(async () => await new GitWizardReport().SaveAtomicAsync(target),
+        Assert.That(async () => await new GitWizardReport().SaveAsync(target),
             Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
 
         using (Assert.EnterMultipleScope())
@@ -74,9 +74,8 @@ public class GitWizardReportAsyncPersistenceTests
         }
     }
 
-    [TestCase(false, TestName = "SaveAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
-    [TestCase(true, TestName = "SaveAtomicAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772")]
-    public async Task AsyncSave_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile(bool atomic)
+    [Test]
+    public async Task SaveAsync_WhenAlreadyCancelled_ThrowsWithoutSerializingAndKeepsExistingFile_Issue772()
     {
         using var directory = new TempDirectory();
         var path = Path.Combine(directory.Path, "report.json");
@@ -93,17 +92,7 @@ public class GitWizardReportAsyncPersistenceTests
             Repositories = { [repository.WorkingDirectory!] = repository }
         };
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            if (atomic)
-            {
-                await report.SaveAtomicAsync(path, cancellation.Token);
-            }
-            else
-            {
-                await report.SaveAsync(path, cancellation.Token);
-            }
-        });
+        Assert.ThrowsAsync<OperationCanceledException>(async () => await report.SaveAsync(path, cancellation.Token));
 
         using (Assert.EnterMultipleScope())
         {

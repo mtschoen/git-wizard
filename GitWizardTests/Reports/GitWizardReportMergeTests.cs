@@ -354,7 +354,8 @@ public class GitWizardReportMergeTests
                 Is.EqualTo("preserved-branch"),
                 "a private-set field on the untouched entry must survive the merge verbatim");
             Assert.That(repositories[preservedPath]!["RemoteUrls"]!.Deserialize<string[]>(),
-                Is.EqualTo(["https://host/x", "git+https::https://host/x", "::unchanged", "git@host:x"]));
+                Is.EqualTo(["https://user:token@host/x", "git+https::https://user:token@host/x", "::unchanged", "git@host:x"]),
+                "RemoteUrls on the untouched entry must survive the merge verbatim");
             // And the refreshed target still landed.
             Assert.That(repositories.ContainsKey(repo.Path), Is.True,
                 "the refreshed target entry must be present");

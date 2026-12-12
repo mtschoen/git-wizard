@@ -287,11 +287,7 @@ public class ReportPublicationTests
             }
         };
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await incompleteReport.SaveAsync(tempFile));
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await incompleteReport.SaveAtomicAsync(tempFile));
-        }
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await incompleteReport.SaveAsync(tempFile));
 
         var completeReport = new GitWizardReport
         {
@@ -309,10 +305,8 @@ public class ReportPublicationTests
         };
 
         Assert.DoesNotThrowAsync(async () => await completeReport.SaveAsync(tempFile));
-        Assert.DoesNotThrowAsync(async () => await completeReport.SaveAtomicAsync(tempFile));
 
         var nullInventoryReport = new GitWizardReport();
         Assert.DoesNotThrowAsync(async () => await nullInventoryReport.SaveAsync(tempFile));
-        Assert.DoesNotThrowAsync(async () => await nullInventoryReport.SaveAtomicAsync(tempFile));
     }
 }

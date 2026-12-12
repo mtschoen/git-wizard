@@ -39,15 +39,15 @@ The report file has **no lockfile**. Writes are atomic at the file level - the C
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
 
-`SaveAsync` and `SaveAtomicAsync` build the whole JSON tree before they open a
+`SaveAsync` builds the whole JSON tree before it opens a
 file. Each top-level repository is serialized on its own under the same refresh gate its `Refresh`
 holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
 through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
 directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
-serialized against a parent report save. Both let serializer and I/O failures reach the caller
-instead of logging them. A serializer failure leaves the previous file untouched. A non-atomic write
-failure can leave it truncated or partial; an atomic write failure leaves it untouched. The atomic
-variant attempts to remove its temp file, logging any cleanup failure.
+serialized against a parent report save. It lets serializer and I/O failures reach the caller
+instead of logging them. A serializer failure leaves the previous file untouched. The write is atomic
+(same-directory temp file, then an overwriting rename), so a write failure leaves the destination
+untouched; the temp file is removed on a best-effort basis, logging any cleanup failure.
 
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
@@ -127,7 +127,7 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `UseCliStatus` | `bool` | no | Whether pending-changes status stays routed to the Git CLI after a previous status check exceeded 1 second, keeping small repositories that become fast under the CLI from flipping back to LibGit2Sharp |
 | `IndexRefreshReason` | `string` | yes | `DeadIndexLock` when the resolved Git directory's `index.lock` is older than 10 minutes; otherwise `StaleIndex` when the current status check took over 1 second and at least one stat-dirty tracked file still matches its indexed checkout content. Evaluated after both Git CLI and LibGit2Sharp status, including time-routed small repositories. Only slow repositories run `git --no-optional-locks diff-files --name-only -z --no-ext-diff --ignore-submodules=all --`, followed by in-process comparison of checkout-filtered indexed content with the working files. Fast repositories skip the evidence probe. Index-file age is irrelevant. Absent when neither condition holds or no unchanged-content evidence can be read. Detection does not refresh or write the index. |
 | `RefreshError` | `string` | yes | Error message if refresh failed |
-| `RemoteUrls` | `string[]` | no | Display URLs with URI user-info removed (including after a `<transport>::` helper prefix); unparseable scheme URLs appear as `[invalid remote URL]`. SCP-style remotes such as `git@host:path` are unchanged. Desktop rename detection compares SSH URI usernames in memory only. A targeted merge also strips user-info from stored remote URLs in entries it does not refresh. |
+| `RemoteUrls` | `string[]` | no | For refreshed entries, display URLs with URI user-info removed (including after a `<transport>::` helper prefix); unparseable scheme URLs appear as `[invalid remote URL]`. SCP-style remotes such as `git@host:path` are unchanged. Desktop rename detection compares SSH URI usernames in memory only. A targeted merge preserves stored URLs in untouched entries, including any user-info in those URLs. |
 | `AuthorEmails` | `string[]` | yes | Unique author emails from the first 200 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `RecentCommits` | `CommitInfo[]` | yes | First 10 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `Submodules` | `object` | yes | Map of path to repository object (null if uninitialized) |

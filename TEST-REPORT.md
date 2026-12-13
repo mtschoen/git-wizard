@@ -1,27 +1,27 @@
 # Test report: generated on main by CI; must not be edited in a pull request
 
-Source commit: 439e0544097016cf16ea401cf9a1df018c70c079
-Workflow run: 72973
-Generated at: 2026-12-11T04:53:50Z (workflow run creation time).
+Source commit: 59671efd0a66fa65cbce916b67c3899c6d59870c
+Workflow run: 74290
+Generated at: 2026-12-13T04:53:57Z (workflow run creation time).
 
 ## Windows
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
-| GitWizardTests | 2923 | 2810 | 0 | 113 |
+| GitWizardTests | 2915 | 2802 | 0 | 113 |
 
 | Managed coverage | Line | Branch |
 | --- | ---: | ---: |
-| coverage.cobertura.xml | 90.79% | 86.87% |
+| coverage.cobertura.xml | 90.74% | 86.72% |
 
 ## Linux
 
 | Test project | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
-| GitWizardTests | 2923 | 2843 | 0 | 80 |
+| GitWizardTests | 2915 | 2838 | 0 | 77 |
 
 | Managed coverage | Line | Branch |
 | --- | ---: | ---: |
-| coverage.cobertura.xml | 92.98% | 88.53% |
+| coverage.cobertura.xml | 93.15% | 88.49% |
 
 Full TRX and coverage reports are retained as CI artifacts.

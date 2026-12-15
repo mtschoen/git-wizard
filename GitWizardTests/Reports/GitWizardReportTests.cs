@@ -118,7 +118,7 @@ public class GitWizardReportTests
         var report = new GitWizardReport(config);
         var handler = new RecordingUpdateHandler();
 
-        report.Refresh(new SortedSet<string> { fixture.Path }, handler);
+        report.Refresh(new SortedSet<string>(StringComparer.Ordinal) { fixture.Path }, handler);
 
         using (Assert.EnterMultipleScope())
         {
@@ -133,7 +133,7 @@ public class GitWizardReportTests
     {
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
-        Assert.DoesNotThrow(() => report.Refresh(new SortedSet<string>()));
+        Assert.DoesNotThrow(() => report.Refresh(new SortedSet<string>(StringComparer.Ordinal)));
     }
 
     [Test]
@@ -146,7 +146,7 @@ public class GitWizardReportTests
 
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
-        report.Refresh(new SortedSet<string> { dir1, dir2 });
+        report.Refresh(new SortedSet<string>(StringComparer.Ordinal) { dir1, dir2 });
 
         Assert.That(report.NonRepositoryPaths, Has.Count.EqualTo(2));
     }
@@ -243,7 +243,7 @@ public class GitWizardReportTests
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(config);
 
-        report.Refresh(new SortedSet<string> { fixture.Path });
+        report.Refresh(new SortedSet<string>(StringComparer.Ordinal) { fixture.Path });
 
         var repo = report.Repositories[fixture.Path];
         Assert.That(repo.RefreshTimeSeconds, Is.GreaterThanOrEqualTo(0));
@@ -263,7 +263,7 @@ public class GitWizardReportTests
         // Seed paths directly from temp repos (like the sibling Refresh_* tests) instead of
         // running discovery - discovery would trigger MFT/UAC on Windows, and the subject under
         // test here is parallel Refresh, not discovery.
-        var repositoryPaths = new SortedSet<string> { repoA.Path, repoB.Path };
+        var repositoryPaths = new SortedSet<string>(StringComparer.Ordinal) { repoA.Path, repoB.Path };
         Parallel.For(0, 10, _ => report.Refresh(repositoryPaths));
 
         // Ten concurrent full refreshes over the same two paths race unsynchronized
@@ -284,7 +284,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { tempRepo.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { tempRepo.Path };
         report.Refresh(paths);
         using (Assert.EnterMultipleScope())
         {
@@ -317,7 +317,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { validRepo.Path, deletedPath };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { validRepo.Path, deletedPath };
         report.Refresh(paths);
 
         Assert.That(report.DeletedPaths, Has.Count.EqualTo(1));
@@ -336,7 +336,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { validRepo.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { validRepo.Path };
         report.Refresh(paths);
 
         Assert.That(report.DeletedPaths, Is.Empty);
@@ -351,7 +351,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { nonRepoPath };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { nonRepoPath };
         report.Refresh(paths);
 
         Assert.That(report.NonRepositoryPaths, Has.Count.EqualTo(1));
@@ -380,7 +380,7 @@ public class GitWizardReportTests
 
         Repository.Init(path);
 
-        var paths = new SortedSet<string> { path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { path };
         report.Refresh(paths);
 
         using (Assert.EnterMultipleScope())
@@ -398,7 +398,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { validRepo.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { validRepo.Path };
         report.Refresh(paths);
 
         Assert.That(report.NonRepositoryPaths, Is.Empty);
@@ -412,7 +412,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { tempRepo.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { tempRepo.Path };
         report.Refresh(paths);
         Assert.That(report.Repositories.ContainsKey(tempRepo.Path), Is.True);
 
@@ -433,7 +433,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { fixture.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { fixture.Path };
         report.Refresh(paths, fetchRemotes: fetchRemotes, deepRefresh: deepRefresh);
 
         Assert.That(report.Repositories.ContainsKey(fixture.Path), Is.True);
@@ -447,7 +447,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { fixture.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { fixture.Path };
         report.Refresh(paths, allBranches: true);
 
         Assert.That(report.Repositories.ContainsKey(fixture.Path), Is.True);
@@ -462,7 +462,7 @@ public class GitWizardReportTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { fixture.Path };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { fixture.Path };
         report.Refresh(paths, computeLocalCommitCount: false);
 
         var repo = report.Repositories[fixture.Path];

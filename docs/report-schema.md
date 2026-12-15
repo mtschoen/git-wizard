@@ -39,15 +39,15 @@ The report file has **no lockfile**. Writes are atomic at the file level - the C
 the same directory and renames it over the destination, so a concurrent reader always sees
 either the complete old file or the complete new file, never a half-written one.
 
-`SaveAsync` and `SaveAtomicAsync` build the whole JSON tree before they open a
+`SaveAsync` builds the whole JSON tree before it opens a
 file. Each top-level repository is serialized on its own under the same refresh gate its `Refresh`
 holds, so a concurrent refresh of that repository (including submodule and worktree refreshes driven
 through it) cannot tear or fail the read, and no gate is held during file I/O; a `Refresh` called
 directly on a child `Submodules` or `Worktrees` instance takes only the child's gate and is not
-serialized against a parent report save. Both let serializer and I/O failures reach the caller
-instead of logging them. A serializer failure leaves the previous file untouched. A non-atomic write
-failure can leave it truncated or partial; an atomic write failure leaves it untouched. The atomic
-variant attempts to remove its temp file, logging any cleanup failure.
+serialized against a parent report save. It lets serializer and I/O failures reach the caller
+instead of logging them. A serializer failure leaves the previous file untouched. The write is atomic
+(same-directory temp file, then an overwriting rename), so a write failure leaves the destination
+untouched; the temp file is removed on a best-effort basis, logging any cleanup failure.
 
 There is **no protection against concurrent writers**, however. If two callers refresh
 **disjoint** sets of repos at the same time (e.g. projdash issuing a targeted `--merge` for
@@ -127,7 +127,7 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `UseCliStatus` | `bool` | no | Whether pending-changes status stays routed to the Git CLI after a previous status check exceeded 1 second, keeping small repositories that become fast under the CLI from flipping back to LibGit2Sharp |
 | `IndexRefreshReason` | `string` | yes | `DeadIndexLock` when the resolved Git directory's `index.lock` is older than 10 minutes; otherwise `StaleIndex` when the current status check took over 1 second and at least one stat-dirty tracked file still matches its indexed checkout content. Evaluated after both Git CLI and LibGit2Sharp status, including time-routed small repositories. Only slow repositories run `git --no-optional-locks diff-files --name-only -z --no-ext-diff --ignore-submodules=all --`, followed by in-process comparison of checkout-filtered indexed content with the working files. Fast repositories skip the evidence probe. Index-file age is irrelevant. Absent when neither condition holds or no unchanged-content evidence can be read. Detection does not refresh or write the index. |
 | `RefreshError` | `string` | yes | Error message if refresh failed |
-| `RemoteUrls` | `string[]` | no | Display URLs with URI user-info removed (including after a `<transport>::` helper prefix); unparseable scheme URLs appear as `[invalid remote URL]`. SCP-style remotes such as `git@host:path` are unchanged. Desktop rename detection compares SSH URI usernames in memory only. A targeted merge also strips user-info from stored remote URLs in entries it does not refresh. |
+| `RemoteUrls` | `string[]` | no | For refreshed entries, display URLs with URI user-info removed (including after a `<transport>::` helper prefix); unparseable scheme URLs appear as `[invalid remote URL]`. SCP-style remotes such as `git@host:path` are unchanged. Desktop rename detection compares SSH URI usernames in memory only. A targeted merge preserves stored URLs in untouched entries, including any user-info in those URLs. |
 | `AuthorEmails` | `string[]` | yes | Unique author emails from the first 200 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `RecentCommits` | `CommitInfo[]` | yes | First 10 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `Submodules` | `object` | yes | Map of path to repository object (null if uninitialized) |
@@ -235,12 +235,10 @@ Run: created=2 refreshed=2 skipped=0
 ```
 
 Use `git-wizard --json` for strict JSON report output. Ordinary report compact output is
-`git-wizard --json --minified`. Obsolete report flags exit 2 with a usage error: `--summary`,
-`--print-minified` (rejected for ordinary reports even when combined with `--json`), and bare
-`--minified` without `--json`. Automation modes
-(`--sweep`, `tags`, `branches`) remain pure JSON and continue to accept `--print-minified`
-and `--minified`. Legacy single-dash options `-paths`, `-save-path`, and `-silent` are
-accepted for project-tracker compatibility.
+`git-wizard --json --minified`. Bare `--minified` without `--json` exits 2 with a usage error.
+Automation modes (`--sweep`, `tags`, `branches`, `prune`) are always JSON and accept `--minified`.
+Each option has one spelling: an unknown option such as `--summary`, `--print-minified`,
+`--not` or a single-dash long option (`-paths`) exits 2 with a usage error.
 
 ## Exit codes
 
@@ -407,7 +405,7 @@ Each confirmed drop prints `Dropped stash@{n} (<sha>); restore with: git -C '<re
 
 The inventory commands (`--sweep`, `tags`, `branches`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
 
-`git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>` / `--not <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
+`git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
 
 Upstream tracking is resolved only when the branch's configured remote exactly
 matches a configured remote name. URL-valued remotes, missing remote names, and

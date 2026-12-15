@@ -169,7 +169,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeEndOfInput);
         while (!disposal.IsCompleted)
         {
-            var nextTimer = clock.NextTimerAsync().AsTask();
+            var nextTimer = clock.NextTimerAsync(TestContext.CurrentContext.CancellationToken).AsTask();
             if (await Task.WhenAny(disposal, nextTimer) == nextTimer)
             {
                 (await nextTimer).Fire();

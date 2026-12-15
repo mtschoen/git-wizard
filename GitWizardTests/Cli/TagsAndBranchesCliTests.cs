@@ -50,11 +50,10 @@ public class TagsAndBranchesCliTests
         }
     }
 
-    [TestCase("--print-minified")]
-    [TestCase("--minified")]
-    public void Parse_TagsCommand_WithStandardOptions(string minifiedOption)
+    [Test]
+    public void Parse_TagsCommand_WithStandardOptions()
     {
-        var result = CliParser.Parse(["tags", "-p", "/repo/one,/repo/two", "-f", "repo", minifiedOption, "--no-mft", "-v"]);
+        var result = CliParser.Parse(["tags", "-p", "/repo/one,/repo/two", "-f", "repo", "--minified", "--no-mft", "-v"]);
 
         using (Assert.EnterMultipleScope())
         {
@@ -102,11 +101,11 @@ public class TagsAndBranchesCliTests
         }
     }
 
-    [TestCase("--not-merged", "main")]
-    [TestCase("--not", "develop")]
-    public void Parse_BranchesCommand_NotMergedOptionSetsBranch(string notMergedOption, string branch)
+    [Test]
+    public void Parse_BranchesCommand_NotMergedOptionSetsBranch()
     {
-        var result = CliParser.Parse(["branches", notMergedOption, branch]);
+        const string branch = "main";
+        var result = CliParser.Parse(["branches", "--not-merged", branch]);
 
         using (Assert.EnterMultipleScope())
         {
@@ -117,11 +116,30 @@ public class TagsAndBranchesCliTests
         }
     }
 
+    [TestCase("-paths", "/repo")]
+    [TestCase("-save-path", "report.json")]
+    [TestCase("-silent")]
     [TestCase("--print-minified")]
-    [TestCase("--minified")]
-    public void Parse_BranchesCommand_WithStandardOptions(string minifiedOption)
+    [TestCase("--sweep", "--print-minified")]
+    [TestCase("tags", "--print-minified")]
+    [TestCase("branches", "--print-minified")]
+    [TestCase("prune", "--print-minified")]
+    [TestCase("branches", "--not", "main")]
+    public void Parse_RemovedAliasSpelling_FailsLikeAnUnknownOption(params string[] arguments)
     {
-        var result = CliParser.Parse(["branches", "-p", "/path/a", "-f", "alpha", minifiedOption, "--no-mft"]);
+        var result = CliParser.Parse(arguments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result, Is.EqualTo(CliParser.Parse(["--unknown-option"])));
+            Assert.That(result.HasParseError, Is.True);
+        }
+    }
+
+    [Test]
+    public void Parse_BranchesCommand_WithStandardOptions()
+    {
+        var result = CliParser.Parse(["branches", "-p", "/path/a", "-f", "alpha", "--minified", "--no-mft"]);
 
         using (Assert.EnterMultipleScope())
         {

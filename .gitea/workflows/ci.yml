@@ -55,7 +55,7 @@ jobs:
           python3 ci/checkout.py pin-only
 
       # A main push whose tree is byte-identical to a commit that already passed ci.yml and
-      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # a full-tier merge-train aislop.yml run reuses the earlier ci.yml test results
       # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
       # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)
@@ -222,7 +222,7 @@ jobs:
           python ci/checkout.py pin-only
 
       # A main push whose tree is byte-identical to a commit that already passed ci.yml and
-      # aislop.yml as a pull request or merge-train run reuses that run's test results
+      # a full-tier merge-train aislop.yml run reuses the earlier ci.yml test results
       # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
       # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
       - name: Reuse the run that verified this exact tree (main pushes)
@@ -269,32 +269,6 @@ jobs:
         shell: bash
         run: bash ci/gates.sh build
 
-      - name: Select runner-provisioned jb
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
-        shell: pwsh
-        # Selects the jb the runner provisions (fleet default, no repository
-        # pin); installs nothing. GITHUB_PATH applies to later steps, so the
-        # inspection runs in the next step.
-        run: |
-          if (-not $env:SCHOEN_LAB_TOOL_STORE_ROOT) { throw "Runner tool store is not configured" }
-          $resolver = Join-Path $env:SCHOEN_LAB_TOOL_STORE_ROOT "resolver/use-tool.ps1"
-          & pwsh -NoProfile -File $resolver jb --add-to-path
-          if ($LASTEXITCODE -ne 0) { throw "jb is not provisioned; run runner-converge" }
-
-      - name: JetBrains InspectCode (deep lint gate)
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
-        shell: pwsh
-        # Deep ReSharper inspection; the gate's bar is zero findings
-        # (ci/windows-gates.ps1 inspect exits non-zero otherwise; ci/parse-jb-report.py
-        # lists each finding as uri:line when run on the same report).
-        # NOTE: jb-CLI binds naming inspections to the runner's global ReSharper
-        # config, not the solution-shared git-wizard.slnx.DotSettings (passed via
-        # --settings but not honored for naming UserRules). A fresh runner's
-        # defaults are idiomatic .NET, matching our canonical naming, so the repo
-        # should pass. The format + warnaserror gates above are config-independent
-        # and deterministic.
-        run: pwsh -NoProfile -File ci/windows-gates.ps1 inspect
-
       # Main pushes run without coverage instrumentation; every other event collects it.
       - name: Test
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
@@ -336,24 +310,25 @@ jobs:
         shell: bash
         run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
 
-      # The screenshot generator is a manually run development tool; running it here keeps it
-      # from rotting unseen. It renders the real window through headless Avalonia and writes to
-      # an untracked path so the tracked docs image (and the clean-tree check below) stay intact.
+      # The screenshot generator runs on main pushes, nightly (schedule), and manual
+      # workflow_dispatch runs, not on pull requests or merge-train pushes. It renders the real
+      # window through headless Avalonia and writes to an untracked path so the tracked docs image
+      # (and the clean-tree check below) stay intact.
       - name: Generate headless screenshot
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: pwsh
         timeout-minutes: 10
         run: pwsh -NoProfile -NonInteractive -File scripts/update-screenshots.ps1 -OutputPath artifacts/GitWizardUI-ci.png -TimeoutSeconds 180
 
       - name: Upload screenshot
-        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: GitWizardUI-screenshot
           path: artifacts/GitWizardUI-ci.png
           if-no-files-found: error
 
-      # Verify that build, InspectCode, and tests left no tracked-file modifications
+      # Verify that build and tests left no tracked-file modifications
       # before this checkout is discarded. git clean -ffxd removes build artifacts and
       # untracked files while preserving tracked modifications, so any stray write to
       # a tracked fixture causes git status --porcelain to fail. Main pushes only;

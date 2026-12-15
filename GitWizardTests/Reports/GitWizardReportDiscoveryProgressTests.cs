@@ -48,7 +48,7 @@ public class GitWizardReportDiscoveryProgressTests
         using var cache = new MemoryCacheDirectory(new FrozenCacheClock());
         var coordinator = new RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies.CreateDefault(cache.Apply));
         var handler = new RecordingUpdateHandler();
-        var discoveredPaths = new SortedSet<string>();
+        var discoveredPaths = new SortedSet<string>(StringComparer.Ordinal);
 
         // noMft: true skips MFT discovery (which would pop UAC on Windows), so this always runs
         // the recursive-root crawl that reports discovery progress.
@@ -71,7 +71,7 @@ public class GitWizardReportDiscoveryProgressTests
             SearchPaths = { root },
             IgnoredPaths = []
         };
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(1));
         Assert.That(paths.Single(), Does.Contain("myrepo").IgnoreCase);
@@ -89,7 +89,7 @@ public class GitWizardReportDiscoveryProgressTests
             SearchPaths = { root },
             IgnoredPaths = []
         };
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         var handler = new RecordingUpdateHandler
         {
             StartingProgress = (_, _) => throw new InvalidOperationException("boom"),
@@ -113,7 +113,7 @@ public class GitWizardReportDiscoveryProgressTests
             SearchPaths = { root1, root2 },
             IgnoredPaths = []
         };
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Has.Count.EqualTo(2));
     }
@@ -123,7 +123,7 @@ public class GitWizardReportDiscoveryProgressTests
     {
         var report = new GitWizardReport();
         report.SearchPaths.Add("/nonexistent/search/path");
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
         await report.GetRepositoryPathsAsync(paths, null, NoMftWithoutRepositoryList, retainDiscoveryIndex: false);
         Assert.That(paths, Is.Empty);
     }

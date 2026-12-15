@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using System.Text.Json;
 using GitWizard;
 using GitWizardTests.TestSupport;
@@ -13,13 +12,18 @@ public class ProgramLocalFilesEntryPointTests
     [Test]
     public async Task Main_ClearCacheFailureWithRebuildReport_KeepsDiagnosticOnStandardErrorAndStandardOutputIsJson()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Only a read-only directory blocks the delete off Windows, and it also blocks the atomic report save.");
+        }
+
         using var repository = TempRepoFixture.CreateWithInitialCommit();
         using var sandbox = new LocalFilesSandbox();
         var home = sandbox.Path;
         var repositoryListPath = Path.Combine(home, "repositories.txt");
         await File.WriteAllTextAsync(repositoryListPath, repository.Path + Environment.NewLine);
         await File.WriteAllTextAsync(Path.Combine(home, "report.json"), "{}");
-        var restore = MakeUndeletable(repositoryListPath, home);
+        var restore = MakeUndeletable(repositoryListPath);
         try
         {
             var result = await RunCliInProcessAsync(
@@ -40,35 +44,13 @@ public class ProgramLocalFilesEntryPointTests
     }
 
 
-    // Makes File.Delete on the repository list fail: a read-only attribute on Windows, a
-    // read-only containing directory elsewhere. Returns the action that undoes it.
-    static Action MakeUndeletable(string filePath, string directoryPath)
+    // Makes File.Delete on the repository list fail with a read-only attribute, which leaves the
+    // report save working. Elsewhere only a read-only containing directory blocks the delete, and it
+    // would also block the atomic report save, so the scenario is Windows-only. Returns the undo action.
+    static Action MakeUndeletable(string filePath)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return MakeDirectoryUndeletable(filePath, directoryPath);
-        }
-
         File.SetAttributes(filePath, FileAttributes.ReadOnly);
         return () => File.SetAttributes(filePath, FileAttributes.Normal);
-    }
-
-    [UnsupportedOSPlatform("windows")]
-    static Action MakeDirectoryUndeletable(string filePath, string directoryPath)
-    {
-        var originalMode = File.GetUnixFileMode(directoryPath);
-        File.SetUnixFileMode(directoryPath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
-        {
-            File.Delete(filePath);
-            File.SetUnixFileMode(directoryPath, originalMode);
-            Assert.Inconclusive("The runner can delete from a read-only directory.");
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-
-        return () => File.SetUnixFileMode(directoryPath, originalMode);
     }
 
     [TestCase(false)]

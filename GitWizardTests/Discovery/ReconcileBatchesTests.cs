@@ -108,11 +108,13 @@ public class ReconcileBatchesTests
         var (coordinator, accumulator) = Create(recorder);
         var knownRoot = Path.Combine(RepositoriesRoot, "known");
         accumulator.Paths.Add(knownRoot);
-        var batches = new List<VolumeChangeBatch>();
-        batches.AddRange(Enumerable.Range(0, 5_000).Select(index => Batch(Path.Combine(knownRoot, "src", $"file{index}.cs"))));
-        batches.AddRange(Enumerable.Range(0, 5_000).Select(index => Batch(Path.Combine(Directory, $"file{index}.obj"))));
-        batches.AddRange(Enumerable.Range(0, 7).Select(RepositoryMarker));
-        batches.AddRange(Enumerable.Range(0, 2).Select(index => Batch(Path.Combine(RepositoriesRoot, $"bare{index}.git", "HEAD"))));
+        List<VolumeChangeBatch> batches =
+        [
+            .. Enumerable.Range(0, 5_000).Select(index => Batch(Path.Combine(knownRoot, "src", $"file{index}.cs"))),
+            .. Enumerable.Range(0, 5_000).Select(index => Batch(Path.Combine(Directory, $"file{index}.obj"))),
+            .. Enumerable.Range(0, 7).Select(RepositoryMarker),
+            .. Enumerable.Range(0, 2).Select(index => Batch(Path.Combine(RepositoriesRoot, $"bare{index}.git", "HEAD")))
+        ];
 
         coordinator.ReconcileBatches(batches, null, accumulator, null, CancellationToken.None);
 

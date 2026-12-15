@@ -415,8 +415,8 @@ function Get-MatrixRowTokens {
     $tokens = [System.Collections.Generic.List[string]]::new()
     $prefix = ''
     $expectsValue = $false
-    $valueOptions = @('--paths', '-p', '-paths', '--filter', '-f', '--save-path', '-save-path',
-        '--config-path', '--match', '-m', '--not', '--not-merged', '--base')
+    $valueOptions = @('--paths', '-p', '--filter', '-f', '--save-path',
+        '--config-path', '--match', '-m', '--not-merged', '--base')
     foreach ($argument in $arguments) {
         if ($expectsValue) { $expectsValue = $false; continue }
         if ($argument -eq '--') { break }
@@ -456,10 +456,6 @@ function Get-MatrixUsage {
             }
             elseif ($section -eq 'commands' -and $line -match '^  ([a-z][a-z-]*)\s{2,}\S') { $tokens.Add($Matches[1]) }
         }
-    }
-    # Spellings NormalizeConsumerAliases rewrites before parsing; the help text does not list them.
-    foreach ($consumer in @(@('-paths', '--paths'), @('-save-path', '--save-path'), @('-silent', '--silent'))) {
-        if ($tokens -contains $consumer[1]) { $aliases[$consumer[0]] = $consumer[1] }
     }
     return [pscustomobject]@{ Tokens = @($tokens | Select-Object -Unique); Aliases = $aliases }
 }

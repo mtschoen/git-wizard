@@ -7,7 +7,7 @@ namespace GitWizardUI.ViewModels;
 
 public partial class SettingsViewModel
 {
-    readonly LiveWatchViewModel? _liveWatch;
+    readonly LiveWatchViewModel _liveWatch;
     readonly IUiDispatcher _journalDispatcher;
     int _journalOperationInProgress;
     bool _journalWarningsClosed;
@@ -34,11 +34,7 @@ public partial class SettingsViewModel
         try
         {
             await _journalDispatcher.InvokeAsync(() => warning.StatusMessage = "Enlarging...").ConfigureAwait(false);
-            if (_liveWatch is null)
-            {
-                finalStatus = "Failed: Start Live watching before enlarging a journal.";
-            }
-            else if (_liveWatch.GetGrowRefusalMessage(warning.Warning) is { } refusalMessage)
+            if (_liveWatch.GetGrowRefusalMessage(warning.Warning) is { } refusalMessage)
             {
                 finalStatus = $"Failed: {refusalMessage}";
             }
@@ -53,7 +49,7 @@ public partial class SettingsViewModel
         catch (Exception exception)
         {
             GitWizardLog.LogException(exception, $"Enlarging the journal on {warning.DriveLetter} failed.");
-            finalStatus = _liveWatch?.GetGrowRefusalMessage(warning.Warning) is { } refusalMessage
+            finalStatus = _liveWatch.GetGrowRefusalMessage(warning.Warning) is { } refusalMessage
                 ? $"Failed: {refusalMessage}"
                 : $"Failed: Could not enlarge the change journal on {warning.DriveLetter}:. Check the log for details.";
         }
@@ -70,14 +66,7 @@ public partial class SettingsViewModel
                 return;
             }
 
-            if (_liveWatch is null)
-            {
-                JournalWarnings.Remove(warning);
-            }
-            else
-            {
-                _liveWatch.RemoveJournalWarning(warning);
-            }
+            _liveWatch.RemoveJournalWarning(warning);
         }).ConfigureAwait(false);
     }
 
@@ -112,7 +101,7 @@ public partial class SettingsViewModel
     public void CloseJournalWarnings()
     {
         _journalWarningsClosed = true;
-        _liveWatch?.ClearResolvedJournalWarnings();
+        _liveWatch.ClearResolvedJournalWarnings();
     }
 
     public async Task IgnoreJournalWarningAsync(JournalWarningViewModel warning)
@@ -145,10 +134,6 @@ public partial class SettingsViewModel
             if (failureStatus is not null)
             {
                 warning.StatusMessage = failureStatus;
-            }
-            else if (_liveWatch is null)
-            {
-                JournalWarnings.Remove(warning);
             }
             else
             {

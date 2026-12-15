@@ -10,8 +10,7 @@ public partial class GitWizardReport
     /// <paramref name="savePath"/> if present (otherwise starts from an empty report), refreshes only the
     /// supplied <paramref name="repositoryPaths"/>, upserts those entries into the existing report's
     /// repository collection by path key, preserving every other entry except that invalid UTF-8 bytes
-    /// in the existing file are decoded as U+FFFD and embedded URL userinfo is redacted from stored
-    /// <c>RemoteUrls</c>, stamps <see cref="CurrentSchemaVersion"/> on the whole report, and writes it
+    /// in the existing file are decoded as U+FFFD, stamps <see cref="CurrentSchemaVersion"/> on the whole report, and writes it
     /// back atomically (temp file in the same directory followed by an overwriting rename) so a
     /// concurrent reader never observes a half-written file. The existing report is read and the merged
     /// report written with true asynchronous file I/O so a caller on a UI or request thread is never
@@ -110,27 +109,6 @@ public partial class GitWizardReport
         return ParseReportObject(System.Text.Encoding.UTF8.GetString(buffer, 0, totalRead), path);
     }
 
-    public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
-    {
-        if (DiscoveryInventory is { CanPublishFullInventory: false })
-        {
-            throw new InvalidOperationException("Incomplete discovery report cannot be saved.");
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        SchemaVersion = CurrentSchemaVersion;
-        var snapshot = CreateSerializationNode();
-        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
-            bufferSize: 4096, useAsync: true);
-        await WriteSerializationNodeAsync(stream, snapshot, cancellationToken).ConfigureAwait(false);
-    }
-
     static async Task WriteSerializationNodeAsync(Stream stream, JsonObject node, CancellationToken cancellationToken)
     {
         await using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = SerializerOptions.WriteIndented });
@@ -144,7 +122,7 @@ public partial class GitWizardReport
     /// sees either the old file or the new one. Stamps <see cref="CurrentSchemaVersion"/> before writing.
     /// Cancellation leaves any existing file untouched and attempts to remove the temp file.
     /// </summary>
-    public Task SaveAtomicAsync(string path, CancellationToken cancellationToken = default)
+    public Task SaveAsync(string path, CancellationToken cancellationToken = default)
     {
         if (DiscoveryInventory is { CanPublishFullInventory: false })
         {

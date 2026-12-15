@@ -15,7 +15,7 @@ public partial class GitWizardRepository
     /// </summary>
     internal JsonNode? SerializeConsistently(JsonSerializerOptions options)
     {
-        lock (_refreshGate)
+        using (EnterRefreshGate())
         {
             return JsonSerializer.SerializeToNode(this, options);
         }

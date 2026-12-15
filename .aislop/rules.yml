@@ -1,0 +1,52 @@
+rules:
+  - name: ui-declares-no-pinvoke
+    type: forbid_pattern
+    where:
+      - "GitWizardUI/**/*.cs"
+      - "GitWizardUI.Screenshot/**/*.cs"
+    pattern:
+      - "[LibraryImport("
+      - "[DllImport("
+    severity: error
+    message: "UI projects must not declare P/Invoke directly; route native interop through core GitWizard."
+
+  - name: ui-never-references-linux-interop
+    type: forbid_pattern
+    where:
+      - "GitWizardUI/**/*.cs"
+      - "GitWizardUI.Screenshot/**/*.cs"
+    pattern:
+      - "FanotifyInterop"
+      - "LinuxOwnershipRepair"
+      - "ProcessTerminator"
+    severity: error
+    message: "UI projects must not reference Linux interop types directly; use core watch abstractions."
+
+  - name: core-and-cli-never-reference-the-ui
+    type: forbid_pattern
+    where:
+      - "GitWizard/**/*.cs"
+      - "git-wizard/**/*.cs"
+    pattern:
+      - "using Avalonia"
+      - "using GitWizardUI"
+    severity: error
+    message: "Core library and CLI must not reference Avalonia or GitWizardUI."
+
+  - name: core-project-is-a-leaf
+    type: forbid_pattern
+    where: "GitWizard/GitWizard.csproj"
+    pattern: "<ProjectReference"
+    severity: error
+    message: "GitWizard core project must remain a leaf with no ProjectReference entries."
+
+  - name: core-and-cli-projects-do-not-reference-the-ui
+    type: forbid_pattern
+    where:
+      - "GitWizard/GitWizard.csproj"
+      - "git-wizard/git-wizard.csproj"
+    pattern:
+      - "GitWizardUI"
+      - "Avalonia"
+    severity: error
+    message: "Core library and CLI project files must not reference GitWizardUI or Avalonia."

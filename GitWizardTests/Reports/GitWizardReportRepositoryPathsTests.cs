@@ -20,7 +20,7 @@ public class GitWizardReportRepositoryPathsTests
     public async Task GetRepositoryPaths_WithEmptySearchPaths_DoesNotThrow()
     {
         var report = new GitWizardReport();
-        var paths = new SortedSet<string>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
 
         // noMft: true skips MFT discovery so the test pops no UAC on Windows; with empty search
         // paths the recursive fallback is a no-op, so the assertion is unchanged.
@@ -44,7 +44,7 @@ public class GitWizardReportRepositoryPathsTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { validRepo.Path, nonRepoPath };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { validRepo.Path, nonRepoPath };
         report.Refresh(paths);
 
         using (Assert.EnterMultipleScope())
@@ -76,7 +76,7 @@ public class GitWizardReportRepositoryPathsTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { deletedPath };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { deletedPath };
         report.Refresh(paths);
 
         Assert.That(report.Repositories.ContainsKey(deletedPath), Is.True,
@@ -115,7 +115,7 @@ public class GitWizardReportRepositoryPathsTests
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         var report = new GitWizardReport(configuration);
 
-        var paths = new SortedSet<string> { validRepo.Path, nonRepoPath, deletedPath };
+        var paths = new SortedSet<string>(StringComparer.Ordinal) { validRepo.Path, nonRepoPath, deletedPath };
         report.Refresh(paths);
 
         using (Assert.EnterMultipleScope())

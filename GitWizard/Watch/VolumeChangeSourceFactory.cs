@@ -51,6 +51,13 @@ public static partial class VolumeChangeSourceFactory
     }
 
     /// <summary>
+    /// Probes Linux fanotify support for the filesystem containing <paramref name="path"/>.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    public static FanotifyCapabilityResult ProbeLinuxCapability(string path = "/") =>
+        FanotifyInterop.Probe(path);
+
+    /// <summary>
     /// Creates the platform-appropriate <see cref="IVolumeChangeSource"/> implementation.
     /// </summary>
     /// <exception cref="PlatformNotSupportedException">

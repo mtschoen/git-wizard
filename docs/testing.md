@@ -115,11 +115,8 @@ dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo 
     --results-directory "$results"
 ```
 
-`AsyncCondition.WaitUntilAsync` (`GitWizardTests/TestSupport/AsyncCondition.cs`) fails on the
-first predicate exception rather than retrying, and its assertion message includes the original
-exception's `ToString()` (stack included), the polled expression text, the poll count, and the
-elapsed duration - do not read a passing stress run as proof that any specific historical failure
-reproduced; it only demonstrates that this revised scenario is not itself racy.
+Do not read a passing stress run as proof that any specific historical failure reproduced; it only
+demonstrates that this revised scenario is not itself racy.
 
 Tests supply owned cache directories. `PackedIndexFixture` keeps the blocks of every index it opens in a
 `MemoryCacheDirectory` (MFTLib's in-memory block store), so those tests write no block files; its `ConfigureOptions`
@@ -139,8 +136,8 @@ one. `GitWizardTests` references `Microsoft.CodeAnalysis.BannedApiAnalyzers`, an
 `GitWizardTests/BannedSymbols.txt` lists the banned symbols as documentation comment IDs. The
 project raises RS0030 to an error through `WarningsAsErrors`, so a banned call fails the build.
 The ban has no suppressions, no `#pragma` exemptions and no baseline of grandfathered sites. A
-symbol joins the list once its last test use is converted, so the list grows as the remaining
-groups are converted (design: [issue 841](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/841);
+symbol joins the list once its last test use is converted (design:
+[issue 841](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/841);
 the same rule and mechanism as MFTLib's
 [wall-clock ban](../external/MFTLib/docs/test-isolation.md#wall-clock-ban)).
 
@@ -168,21 +165,18 @@ NUnit's `[Timeout]` and the runsettings `DefaultTimeout` cannot abort a test on 
 `[CancelAfter]` is per test in code, so waits in test code are untimed and the per-site
 hang-guard symbols are banned.
 
-Banned today: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
-`TimeProvider.System`), timers, `Task.Delay` without a `TimeProvider` (except `Task.Delay(int)`),
-`Thread.Sleep`, timed cancellation (`CancellationTokenSource(TimeSpan)`, `CancelAfter`), every
-timed wait (`WaitAsync`, `Task.Wait`, `Thread.Join`, `WaitHandle.WaitOne`,
-`ManualResetEventSlim.Wait`, `Barrier.SignalAndWait`, `Process.WaitForExit`) and the framework
-timeout attributes (`[Timeout]`, `[MaxTime]`, `[CancelAfter]`), plus the symbols no test uses
-(see the file). A debounce test passes a `TimerSignalingClock` (a `FakeTimeProvider` that reports
+Banned: clock reads (`DateTime`, `DateTimeOffset`, `Environment.TickCount`,
+`TimeProvider.System`), `Stopwatch`, timers, all `Task.Delay` overloads without a `TimeProvider`,
+`Thread.Sleep`, timed cancellation (`CancellationTokenSource(TimeSpan)`, `CancelAfter`),
+`SpinWait.SpinUntil` in every overload, every timed wait (`WaitAsync`, `Task.Wait`, `Thread.Join`,
+`WaitHandle.WaitOne`, `ManualResetEventSlim.Wait`, `Barrier.SignalAndWait`, `Process.WaitForExit`)
+and the framework timeout attributes and delayed constraints (`[Timeout]`, `[MaxTime]`,
+`[CancelAfter]`, `Constraint.After`), plus the remaining timed symbols listed in the file.
+A debounce test passes a `TimerSignalingClock` (a `FakeTimeProvider` that reports
 each timer it creates) to `RepositoryWatchService` and writes batches through
 `PacedVolumeChangeSource`, so it expires each window by advancing the clock. A real child
 process waits through `ChildProcessWaits.WaitForExit` or `WaitForExitAsync` with the test's
 cancellation token, which kills the child when the run is cancelled.
-Not yet banned, because a test still uses them: `Stopwatch` and the `Task.Delay(int)` poll inside
-`AsyncCondition`. Its one remaining caller is the concurrent-save harness in
-`ReportSaveSnapshotTests`, which waits for a thread to park on a private lock that raises no
-signal; that site is awaiting an owner decision. `SpinWait.SpinUntil` is banned in every overload.
 Cleanup in `TempDirectoryCleanup` retries without waiting and reports trees it cannot delete.
 Assembly teardown tries again and reports any remaining failure.
 
@@ -217,7 +211,9 @@ script, because UAC does not pass the caller's environment to the elevated proce
 an upper bound: vstest stops waiting as soon as the testhost exits. `ci/test_coverage_collection.py`
 and `ci/script-tests/run-coverage.tests.ps1` fail if a collecting run loses the setting. A plain
 `dotnet test` still collects through `GitWizardTests/coverlet.runsettings` without it, so read
-coverage only from those runs.
+coverage only from those runs. Raw `dotnet test` coverage runs without `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000`
+are out of scope; reopen [issue 931](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/931) only on a
+sighting from `ci/gates.sh test` or with `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000` set.
 
 ## Test organization and consolidation
 
@@ -247,7 +243,7 @@ Expected: no output and successful exit.
 
 Central test scaffolding lives in `GitWizardTests/TestSupport/` (`TempDirectory`, `LocalFilesSandbox`,
 `RecordingUpdateHandler`, `QueuedUiDispatcher`, `ThreadedUiDispatcher`, `TestViewModels`,
-`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`, `AsyncCondition`,
+`ScriptedVolumeChangeSource`, `FakeFanotifyNative`, `RootStatuses`, `TestTimeouts`,
 `FixedTime`, `CancellationWaits`);
 the main doubles and fixtures are inventoried below.
 
@@ -260,10 +256,9 @@ the main doubles and fixtures are inventoried below.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.
-- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). Bound only the not-yet-converted real-time site (`AsyncCondition` polling) and serve as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider`.
+- `TestTimeouts`: Canonical timeouts exposed as get-only properties (`HangGuard` at 10s, `BrokerHangGuard` at 30s, `ShortHangGuard` at 5s). `ShortHangGuard` is used as scenario data where a production constructor reads its timeout from an injected `FakeTimeProvider` (`HangGuard` and `BrokerHangGuard` remain defined alongside it).
 - `FixedTime`: Fixed `DateTime` and `DateTimeOffset` values for timestamps a test only records.
 - `CancellationWaits`: `UntilCancelledAsync(token)`, the timer-free park for a double that never finishes on its own.
-- `AsyncCondition`: Deterministic condition poller (`WaitUntilAsync`) reporting poll count, elapsed time, and expression details upon timeout or predicate failure.
 - `RefreshOverlapProbe`: Records the thread and concurrency of each nested refresh's phase 0, so a test asserts nested refreshes ran inline on the outer refresh's worker.
 - `TimerSignalingClock` / `PacedVolumeChangeSource`: A `FakeTimeProvider` that reports each timer it creates, and a volume source whose batches the test writes one at a time; together they drive `RepositoryWatchService` debounce windows without real time.
 - `WatchSignals`: Re-evaluates awaited conditions on the events an `IndexVolumeChangeSource` and its `FileIndex` instances already raise (readiness, capacity and journal warnings, drive failure, source death, watch state, changes), so a watch test waits for the production callback; a test fake calls `Notify` for state it changes itself.
@@ -273,7 +268,7 @@ the main doubles and fixtures are inventoried below.
 - `RecordedTimestampClock`: A `TimeProvider` constructed with timestamps in seconds whose successive `GetTimestamp` reads return the corresponding ticks, for elapsed-time assertions.
 - `StubUiDispatcher` / `ReentrantUiDispatcher`: Synchronous `IUiDispatcher` doubles; the stub runs every action inline as the UI thread, and the reentrant one runs one continuation as soon as a condition becomes true inside a dispatch.
 - `StubUserDialogs` / `StubClipboardService` / `StubFolderPicker`: Recording doubles for the desktop dialog, clipboard and folder-picker interfaces, with scripted results.
-- `TempRepoFixture`: A throwaway libgit2 repository in a temp directory, for pending-change and unpushed-commit state.
+- `TempRepoFixture`: A throwaway libgit2 repository in a temp directory, for pending-change and unpushed-commit state, with `Copy()` for per-class template reuse.
 - `GitScenarioRepo`: A throwaway repository driven through the git CLI for merge-detection and prune scenarios (squash and rebase merges, stashes, worktrees, a bare origin).
 - `PackedIndexFixture` / `IndexOwnerFixture` / `IndexCacheFixture`: Synthetic packed MFT index blocks, an index owner built over them, and an on-disk index cache directory, so index-backed tests need no real volume.
 
@@ -323,7 +318,7 @@ session) live in [the manual test plan](manual-test-plan.md). Run its
 
 Run `scripts/update-screenshots.ps1` (any shell with PowerShell; no display, elevation or WinAppDriver needed). It builds and runs `GitWizardUI.Screenshot` (headless Avalonia, in `git-wizard.slnx`) against a synthetic three-repository fixture (`GITWIZARD_HOME` redirected under `artifacts/`, `GITWIZARD_NO_MFT=1` so no UAC broker launches) under a hard timeout, and writes `Screenshots/GitWizardUI.png`; `-OutputPath <file>` writes elsewhere. Agents that need to "see" the UI run it and read the image. Never run the tool against this machine's real repositories: a live refresh of hundreds of them never settles within the capture window.
 
-The Windows job in `ci.yml` runs the script to `artifacts/GitWizardUI-ci.png` on every non-pin-only run and uploads it as the `GitWizardUI-screenshot` artifact, so the generator cannot rot unseen. Both CI capture entry points call the same fixture wrapper, a 10-minute step deadline also covers build/setup, and missing screenshot artifacts fail their upload step. Manually run development tools are kept and exercised in CI, never deleted for lacking a CI caller; `ci/test_parse_jb_report.py` and `ci/test_verify_windows.py` do this for `ci/parse-jb-report.py` and `scripts/verify-windows.sh` in the contracts gate.
+The `test-windows` job in `ci.yml` runs the script to `artifacts/GitWizardUI-ci.png` and uploads the `GitWizardUI-screenshot` artifact on eligible `main` pushes (skipping report-only and verified-tree-reused runs), enabled nightly (`schedule`) runs, and manual `workflow_dispatch` runs - not on pull requests or merge-train pushes. The accepted trade-off is that a broken capture is caught after merge, or on the next enabled nightly when a `main` push reuses a verified tree. The CI capture calls the fixture wrapper, a 10-minute step deadline also covers build/setup, and a missing screenshot artifact fails the upload step. Manually run development tools are kept and exercised in CI, never deleted for lacking a CI caller; `ci/test_parse_jb_report.py` and `ci/test_verify_windows.py` do this for `ci/parse-jb-report.py` and `scripts/verify-windows.sh` in the contracts gate.
 
 #### Scripted interaction frames
 
@@ -364,10 +359,10 @@ existing headless NUnit setup and a dispatcher drain without real sleeps.
 
 ### CI (recommended for release prep)
 
-Trigger `.gitea/workflows/screenshot.yml` manually from the Actions tab or the
+Trigger `.gitea/workflows/ci.yml` manually from the Actions tab or the
 repository's workflow-dispatch REST endpoint, using the configured forge and bot identity.
 
-The workflow runs on `windows-latest`, captures the screenshot via the same fixture wrapper with a 10-minute step deadline, and uploads `GitWizardUI.png` as a workflow artifact (failing if missing). Download the artifact and commit it to `Screenshots/`.
+The `test-windows` job must be enabled (`WINDOWS_CI` is not `off`). Capture runs after the earlier steps in that job, including the tests and coverage gate, succeed. The job uses the fixture wrapper with a 10-minute step deadline and uploads `GitWizardUI-ci.png` in the `GitWizardUI-screenshot` artifact (failing if missing). Download the artifact and commit the image to `Screenshots/GitWizardUI.png`.
 
 ## Verification sources
 
@@ -377,4 +372,4 @@ pre-build guards are in `Directory.Build.targets`. NUnit setup is in
 Stress workers and iterations are in `GitWizardTests/UI/LiveWatchControllerTests.cs`.
 Screenshot isolation and capture are in `scripts/update-screenshots.ps1` and
 `GitWizardUI.Screenshot/Program.cs`. CI upload names and conditions are in
-`.gitea/workflows/ci.yml` and `.gitea/workflows/screenshot.yml`.
+`.gitea/workflows/ci.yml`.

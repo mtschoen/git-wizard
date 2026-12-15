@@ -13,7 +13,7 @@ public partial class GitWizardRepository
             return;
         }
 
-        Worktrees ??= new SortedDictionary<string, GitWizardRepository?>();
+        Worktrees ??= new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal);
         foreach (var worktree in worktrees)
         {
             try

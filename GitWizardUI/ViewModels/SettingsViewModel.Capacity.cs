@@ -17,9 +17,7 @@ public partial class SettingsViewModel
         string? refusal;
         try
         {
-            refusal = _liveWatch is null
-                ? "Open Settings from the main window to rescan."
-                : await _liveWatch.RestartLiveToRescanAsync().ConfigureAwait(false);
+            refusal = await _liveWatch.RestartLiveToRescanAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {

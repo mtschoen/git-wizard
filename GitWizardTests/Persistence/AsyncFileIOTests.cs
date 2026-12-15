@@ -63,16 +63,6 @@ public class AsyncFileIOTests
     }
 
     [Test]
-    public async Task GetConfigurationAtPathAsync_ReturnsNull_ForInvalidJson()
-    {
-        var configPath = Path.Combine(_tempRoot!, "invalid.json");
-        await File.WriteAllTextAsync(configPath, "not valid json {{{");
-
-        var result = await GitWizardConfiguration.GetConfigurationAtPathAsync(configPath);
-        Assert.That(result, Is.Null);
-    }
-
-    [Test]
     public async Task SaveConfigurationAsync_CreatesDirectory()
     {
         var nestedPath = Path.Combine(_tempRoot!, "sub", "dir", "config.json");

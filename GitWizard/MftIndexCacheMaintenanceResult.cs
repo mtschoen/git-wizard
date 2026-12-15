@@ -12,13 +12,14 @@ public sealed record MftIndexCacheMaintenanceResult(
 
     public string ToClearText()
     {
-        var lines = new List<string>();
-        lines.AddRange(Deletions.Select(row => $"{Identity(row.File)}: {row.Outcome}" +
-            (row.FailureMessage is null ? string.Empty : $" - {row.FailureMessage}")));
-
-        lines.Add("Cache inspection (point in time):");
-        lines.AddRange(Inventory.Select(row => $"{Identity(row.File)}: {row.Availability}" +
-            (row.Validation is null ? string.Empty : $" - {row.Validation}")));
+        List<string> lines =
+        [
+            .. Deletions.Select(row => $"{Identity(row.File)}: {row.Outcome}" +
+                (row.FailureMessage is null ? string.Empty : $" - {row.FailureMessage}")),
+            "Cache inspection (point in time):",
+            .. Inventory.Select(row => $"{Identity(row.File)}: {row.Availability}" +
+                (row.Validation is null ? string.Empty : $" - {row.Validation}"))
+        ];
 
         if (Inventory.Count == 0 && Errors.Count == 0)
         {

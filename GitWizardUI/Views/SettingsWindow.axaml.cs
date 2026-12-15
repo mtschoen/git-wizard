@@ -3,26 +3,75 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using GitWizardUI.Services;
 using GitWizardUI.ViewModels;
+using GitWizardUI.ViewModels.Services;
 
 namespace GitWizardUI.Views;
 
 public partial class SettingsWindow : Window
 {
     readonly SettingsViewModel _viewModel;
+    readonly DesignTimeLiveWatch? _designTimeLiveWatch;
 
-    public SettingsWindow() : this(null) { }
+    // Avalonia's runtime XAML loader and the previewer need a public parameterless constructor
+    // (AVLN3001 otherwise). Only they use it: it gives the window an inert LiveWatchViewModel built
+    // without a clipboard, which the window disposes when it closes. The application opens the
+    // window through the constructor below, passing the main window's LiveWatchViewModel.
+    public SettingsWindow()
+    {
+        _designTimeLiveWatch = DesignTimeLiveWatch.Create();
+        _viewModel = Initialize(_designTimeLiveWatch.LiveWatch);
+    }
 
-    public SettingsWindow(LiveWatchViewModel? liveWatch)
+    public SettingsWindow(LiveWatchViewModel liveWatch) => _viewModel = Initialize(liveWatch);
+
+    SettingsViewModel Initialize(LiveWatchViewModel liveWatch)
     {
         InitializeComponent();
         Icon = IconLoader.Load();
-        _viewModel = new SettingsViewModel(new AvaloniaFolderPicker(), liveWatch, new AvaloniaUiDispatcher());
-        DataContext = _viewModel;
+        var viewModel = new SettingsViewModel(new AvaloniaFolderPicker(), liveWatch, new AvaloniaUiDispatcher());
+        DataContext = viewModel;
+        return viewModel;
+    }
+
+    // Owns every disposable the inert design-time LiveWatchViewModel is built from, because the view
+    // model disposes neither the repository list nor the prepared discovery index it is handed.
+    sealed class DesignTimeLiveWatch : IAsyncDisposable
+    {
+        readonly RepositoryListViewModel _repositoryList;
+        readonly PreparedDiscoveryIndexStore _preparedDiscoveryIndex = new();
+
+        public static DesignTimeLiveWatch Create() => new();
+
+        DesignTimeLiveWatch()
+        {
+            var dispatcher = new AvaloniaUiDispatcher();
+            var statusHeader = new StatusHeaderViewModel();
+            var errorLog = new ErrorLogViewModel();
+            _repositoryList = new RepositoryListViewModel(dispatcher, statusHeader, errorLog);
+            var refresh = new RefreshCoordinator(dispatcher, TimeProvider.System, _repositoryList, statusHeader,
+                _preparedDiscoveryIndex, errorLog);
+            LiveWatch = new LiveWatchViewModel(new UiEnvironment(dispatcher, TimeProvider.System), _repositoryList,
+                refresh, statusHeader, _preparedDiscoveryIndex, errorLog);
+        }
+
+        public LiveWatchViewModel LiveWatch { get; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await LiveWatch.DisposeAsync().ConfigureAwait(false);
+            await _preparedDiscoveryIndex.DisposeAsync().ConfigureAwait(false);
+            _repositoryList.Dispose();
+        }
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.CloseJournalWarnings();
+        if (_designTimeLiveWatch is not null)
+        {
+            _ = _designTimeLiveWatch.DisposeAsync().AsTask().RunAndLogFaults("Disposing the design-time live watch");
+        }
+
         base.OnClosed(e);
     }
 

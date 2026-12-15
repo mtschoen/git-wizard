@@ -43,7 +43,7 @@ public class PruneCliTests
     [Test]
     public void Parse_Prune_WithOptions()
     {
-        var result = CliParser.Parse(["prune", "--branches", "--apply", "--base", "develop", "-p", "/repo", "-f", "re", "--print-minified", "-v"]);
+        var result = CliParser.Parse(["prune", "--branches", "--apply", "--base", "develop", "-p", "/repo", "-f", "re", "--minified", "-v"]);
 
         using (Assert.EnterMultipleScope())
         {

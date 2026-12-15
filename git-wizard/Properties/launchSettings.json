@@ -5,7 +5,7 @@
     },
     "git-wizard-silent": {
       "commandName": "Project",
-      "commandLineArgs": "-silent"
+      "commandLineArgs": "--silent"
     },
     "git-wizard-rebuild": {
       "commandName": "Project",

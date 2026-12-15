@@ -39,11 +39,11 @@ public class IndexVolumeChangeSourceWindowsTests
         var drive = GetFixtureDrive(TempDirectory.SystemTempPath);
         var launches = 0;
         await using var source = new IndexVolumeChangeSource((drives, progress, cancellationToken) =>
-            GitWizard.MftIndexSession.OpenWindowsAsync(drives, arguments =>
+            OpenWindowsSessionAsync(drives, arguments =>
             {
                 launches++;
                 return UiBrokerLauncher.LaunchUiBroker(arguments);
-            }, null, progress, cancellationToken));
+            }, progress, cancellationToken));
         var testToken = TestContext.CurrentContext.CancellationToken;
         var arm = await source.ArmAndCatchUpAsync([drive], testToken);
         Assert.That(arm.Errors, Does.Not.ContainKey(drive));
@@ -89,8 +89,8 @@ public class IndexVolumeChangeSourceWindowsTests
         GitWizard.MftIndexSession? session = null;
         await using var source = new IndexVolumeChangeSource(async (drives, progress, cancellationToken) =>
         {
-            session = await GitWizard.MftIndexSession.OpenWindowsAsync(
-                drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken);
+            session = await OpenWindowsSessionAsync(
+                drives, UiBrokerLauncher.LaunchUiBroker, progress, cancellationToken);
             return session;
         });
         var armToken = TestContext.CurrentContext.CancellationToken;
@@ -162,12 +162,25 @@ public class IndexVolumeChangeSourceWindowsTests
         GitWizard.MftIndexSession? opened = null;
         var source = new IndexVolumeChangeSource(async (drives, progress, cancellationToken) =>
         {
-            opened = await GitWizard.MftIndexSession.OpenWindowsAsync(
-                drives, UiBrokerLauncher.LaunchUiBroker, null, progress, cancellationToken);
+            opened = await OpenWindowsSessionAsync(
+                drives, UiBrokerLauncher.LaunchUiBroker, progress, cancellationToken);
             return opened;
         });
         return (source, () => opened ?? throw new InvalidOperationException("The broker session was not opened."));
     }
+
+    [SupportedOSPlatform("windows")]
+    static Task<GitWizard.MftIndexSession> OpenWindowsSessionAsync(
+        IReadOnlyList<string> drives,
+        Func<string, bool> brokerLauncher,
+        IProgress<IndexScanProgress>? progress,
+        CancellationToken cancellationToken) =>
+        GitWizard.MftIndexSession.OpenSelectedVolumesAsync(
+            drives,
+            new BrokerSession(brokerLauncher),
+            GitWizard.MftIndexCachePolicy.GetCacheDirectory(GitWizard.GitWizardApi.GetLocalFilesPath()),
+            progress,
+            cancellationToken);
 
     static string GetFixtureDrive(string fixturePath)
     {

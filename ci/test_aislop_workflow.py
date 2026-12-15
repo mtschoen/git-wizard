@@ -1,4 +1,4 @@
-"""Contracts for the aislop workflow: the gate carries the retired format check and runs nightly."""
+"""Contracts for the aislop workflow: the gate carries the retired format and InspectCode checks and runs nightly."""
 
 import unittest
 from pathlib import Path
@@ -22,6 +22,20 @@ def job_block(lines, name):
 
 
 class AislopWorkflowTests(unittest.TestCase):
+    def test_only_pull_requests_select_the_reduced_tier(self):
+        lines = read_lines(".gitea/workflows/aislop.yml")
+        triggers = lines[lines.index("on:") + 1 : lines.index("concurrency:")]
+        self.assertEqual(
+            ["  pull_request:", "  push:", "  schedule:", "  workflow_dispatch:"],
+            [line for line in triggers if line.startswith("  ") and not line.startswith("   ")],
+        )
+        self.assertIn("    branches: [main, 'pr-crew/merge-train/**']", triggers)
+        step = lines.index("      - name: aislop quality gate")
+        self.assertIn(
+            "          AISLOP_TIER: ${{ github.event_name == 'pull_request' && 'pull-request' || 'full' }}",
+            lines[step:],
+        )
+
     def test_the_single_job_runs_nightly_on_any_runner_and_honors_the_nightly_switch(self):
         lines = read_lines(".gitea/workflows/aislop.yml")
         self.assertIn("  schedule:", lines)
@@ -36,12 +50,41 @@ class AislopWorkflowTests(unittest.TestCase):
         self.assertEqual(1, config.count("    jbExcludeTypes: []"))
         self.assertEqual(1, config.count("    subcommands: [whitespace, style, analyzers]"))
 
+    def test_config_enables_architecture_and_dependency_audit_with_all_rules(self):
+        config = read_lines(".aislop/config.yml")
+        engines_start = config.index("engines:")
+        engines_end = next(
+            (i for i in range(engines_start + 1, len(config)) if config[i] and not config[i].startswith((" ", "#"))),
+            len(config),
+        )
+        security_start = config.index("security:")
+        security_end = next(
+            (i for i in range(security_start + 1, len(config)) if config[i] and not config[i].startswith((" ", "#"))),
+            len(config),
+        )
+        self.assertEqual(1, config[engines_start:engines_end].count("  architecture: true"))
+        self.assertEqual(1, config[security_start:security_end].count("  audit: true"))
+
+        rules = read_lines(".aislop/rules.yml")
+        expected_rules = [
+            "ui-declares-no-pinvoke",
+            "ui-never-references-linux-interop",
+            "core-and-cli-never-reference-the-ui",
+            "core-project-is-a-leaf",
+            "core-and-cli-projects-do-not-reference-the-ui",
+        ]
+        for rule_name in expected_rules:
+            self.assertEqual(1, rules.count(f"  - name: {rule_name}"), rule_name)
+
     def test_ci_workflow_no_longer_runs_the_retired_steps(self):
         text = chr(10).join(read_lines(".gitea/workflows/ci.yml"))
-        self.assertNotIn("ci/gates.sh format", text)
-        # Retiring the Windows InspectCode wrapper is separate from retiring the Linux format step.
-        self.assertIn("windows-gates.ps1 inspect", text)
-        self.assertIn("JetBrains InspectCode", text)
+        for retired in (
+            "ci/gates.sh format",
+            "windows-gates.ps1 inspect",
+            "JetBrains InspectCode",
+            "Select runner-provisioned jb",
+        ):
+            self.assertNotIn(retired, text)
 
 
 if __name__ == "__main__":

@@ -29,14 +29,14 @@ public class RepositorySizeCalculatorLimitTests
     {
         using var files = new PackedIndexFixture();
         var repository = Path.Combine(files.TreePath, "repo");
-        var rows = new List<SyntheticRow>
-        {
+        List<SyntheticRow> rows =
+        [
             DirectoryRow(5, "root", 5),
             DirectoryRow(6, "repo", 5),
-            new(7, "known.bin", 6) { Size = 50 }
-        };
-        rows.AddRange(Enumerable.Range(0, unknownFileCount).Select(position =>
-            new SyntheticRow((uint)(8 + position), $"unknown-{position}.bin", 6) { Size = null }));
+            new(7, "known.bin", 6) { Size = 50 },
+            .. Enumerable.Range(0, unknownFileCount).Select(position =>
+                new SyntheticRow((uint)(8 + position), $"unknown-{position}.bin", 6) { Size = null })
+        ];
         var producer = new SyntheticMftProducer(_ => rows)
         {
             JournalCursor = new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, PackedIndexFixture.NextUsn),

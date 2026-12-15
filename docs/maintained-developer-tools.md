@@ -77,9 +77,9 @@ journal, desktop, remote-host, registry-download, or coverage behavior.
 The attended procedures remain in [the manual test plan](manual-test-plan.md).
 
 The screenshot wrapper redirects GITWIZARD_HOME to a three-repository fixture
-and sets GITWIZARD_NO_MFT=1. Both screenshot workflows use it, impose a
-10-minute step deadline in addition to its capture timeout, and upload its
-nonempty PNG. Never run screenshot capture against real repositories.
+and sets GITWIZARD_NO_MFT=1. The `ci.yml` screenshot step uses it, imposes a
+10-minute step deadline in addition to its capture timeout, and writes a
+nonempty PNG for the upload step. Never run screenshot capture against real repositories.
 
 ## CLI ordering checks
 

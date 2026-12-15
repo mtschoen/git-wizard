@@ -9,11 +9,21 @@ from preflight_scratch import BASH, ROOT, ScratchDirectoryTestCase
 
 
 def passing_report():
-    return {"score": 100, "summary": {"files": 10}}
+    return {
+        "score": 100,
+        "summary": {"files": 10},
+        "engines": {"lint": {"executions": [
+            {"tool": "jb inspectcode", "status": "ran"},
+            {"tool": "roslynator", "status": "ran"},
+        ]}},
+    }
 
 
 def write_scanner_cli(clone, report, exit_code=None):
-    script = f"console.log(JSON.stringify({json.dumps(report)}));\n"
+    script = (
+        'console.error("scanner args:", process.argv.slice(2).join(" "));\n'
+        f"console.log(JSON.stringify({json.dumps(report)}));\n"
+    )
     if exit_code is not None:
         script += f"process.exit({exit_code});\n"
     (clone / "dist/cli.js").write_text(script)
@@ -126,7 +136,30 @@ class AislopGateTests(ScratchDirectoryTestCase):
             ceiling=self.directory,
         )
         environment["AISLOP_TOOL_DIRECTORY"] = clone.as_posix()
+        environment.pop("AISLOP_TIER", None)
         return clone, environment
+
+    def test_invalid_tier_stops_before_scanner_launch(self):
+        _, environment = self.scanner_environment()
+        status, output = self.run_scanner({**environment, "AISLOP_TIER": "push"})
+        self.assertEqual(2, status, output)
+        self.assertNotIn("scanner args:", output)
+
+    def test_gate_enforces_tier_at_the_scanner_boundary(self):
+        clone, environment = self.scanner_environment()
+        report = passing_report()
+        report["skippedByRequest"] = ["lint.csharp.jb"]
+        report["engines"]["lint"]["executions"][0]["status"] = "skipped-by-request"
+        write_scanner_cli(clone, report)
+        for tier, code, arguments in (
+            ("full", 1, "ci . --json"),
+            ("pull-request", 0, "ci . --json --skip-engine lint.csharp.jb"),
+        ):
+            with self.subTest(tier=tier):
+                status, output = self.run_scanner({**environment, "AISLOP_TIER": tier})
+                self.assertIn(f"scanner args: {arguments}\n", output)
+                self.assertEqual(code, status, output)
+                self.assertEqual(tier == "pull-request", "skipped by tier: lint.csharp.jb" in output)
 
     def test_failed_aislop_upgrade_refuses_stale_dist(self):
         clone, environment = self.scanner_environment()
@@ -220,6 +253,8 @@ class AislopGateTests(ScratchDirectoryTestCase):
                 )
                 status, output = self.run_scanner(environment)
                 self.assertEqual(scanner_exit, status, output)
+                self.assertIn("scanner args: ci . --json\n", output)
+                self.assertNotIn("skipped by tier:", output)
                 self.assertIn("aislop score 100 over 10 files", output)
                 if scanner_exit:
                     self.assertIn("fixture diagnostic", output)

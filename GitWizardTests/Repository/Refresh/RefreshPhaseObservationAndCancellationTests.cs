@@ -22,7 +22,7 @@ public class RefreshPhaseObservationAndCancellationTests
 
         try
         {
-            var paths = new SortedSet<string>();
+            var paths = new SortedSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < repositoryCount; i++)
             {
                 var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -187,7 +187,7 @@ public class RefreshPhaseObservationAndCancellationTests
         };
 
         report.Repositories[fixture.Path] = repository;
-        report.Refresh(new SortedSet<string> { fixture.Path });
+        report.Refresh(new SortedSet<string>(StringComparer.Ordinal) { fixture.Path });
 
         using (Assert.EnterMultipleScope())
         {

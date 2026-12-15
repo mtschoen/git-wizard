@@ -17,7 +17,10 @@ sealed class ControlledDelayClock : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+    // The wall-clock reading; tests that expire entries by age set it directly.
+    public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+    public override DateTimeOffset GetUtcNow() => Now;
 
     public override long GetTimestamp() => _timestamp;
 
@@ -64,16 +67,18 @@ sealed class ControlledDelayClock : TimeProvider
             return true;
         }
 
-        public void Dispose()
-        {
-            IsDisposed = true;
-            _disposed.TrySetResult();
-        }
+        public void Dispose() => MarkDisposed();
 
         public ValueTask DisposeAsync()
         {
-            Dispose();
+            MarkDisposed();
             return ValueTask.CompletedTask;
+        }
+
+        void MarkDisposed()
+        {
+            IsDisposed = true;
+            _disposed.TrySetResult();
         }
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace GitWizard;
 
@@ -18,19 +19,13 @@ public partial class GitWizardReport
             root[nameof(Repositories)] = repositories;
         }
 
-        foreach (var (path, repository) in repositories)
-        {
-            if (!refreshed.Repositories.ContainsKey(path) && repository is JsonObject entry)
-            {
-                RedactStoredRemoteUrls(entry);
-            }
-        }
-
         // Replace only the refreshed repos; retain the other fields on existing entries.
         foreach (var kvp in refreshed.Repositories)
         {
             repositories[kvp.Key] = JsonSerializer.SerializeToNode(kvp.Value, SerializerOptions);
         }
+
+        root[nameof(Repositories)] = OrderPropertiesOrdinally(repositories);
 
         if (root[nameof(NonRepositoryProbes)] is not JsonObject probes)
         {
@@ -58,52 +53,17 @@ public partial class GitWizardReport
         return root.ToJsonString(SerializerOptions);
     }
 
-    static void RedactStoredRemoteUrls(JsonObject repository)
-    {
-        if (repository[nameof(GitWizardRepository.RemoteUrls)] is JsonArray urls)
-        {
-            foreach (var node in urls.ToArray())
-            {
-                if (node is JsonValue value && value.TryGetValue<string>(out var url))
-                {
-                    var displayUrl = RemoteUrlDisplay.WithoutUserInfo(url);
-                    if (!string.Equals(url, displayUrl, StringComparison.Ordinal))
-                    {
-                        value.ReplaceWith(displayUrl);
-                    }
-                }
-            }
-        }
-
-        RedactChildren(repository[nameof(GitWizardRepository.Submodules)]);
-        RedactChildren(repository[nameof(GitWizardRepository.Worktrees)]);
-    }
-
-    static void RedactChildren(JsonNode? children)
-    {
-        if (children is JsonObject repositories)
-        {
-            foreach (var (_, repository) in repositories)
-            {
-                if (repository is JsonObject entry)
-                {
-                    RedactStoredRemoteUrls(entry);
-                }
-            }
-        }
-    }
-
     /// <summary>
     /// Builds the report returned from a merge: deserializes the merged JSON and overlays the
     /// freshly refreshed repositories so they carry their full in-memory state.
     /// </summary>
     static GitWizardReport BuildMergeResult(string jsonText, GitWizardReport refreshed, GitWizardConfiguration configuration)
     {
-        // Build the returned view: deserialize the merged DOM (gives every entry, though
-        // private-set fields on the UNTOUCHED entries read back null - a pre-existing limitation
-        // of reading a report into typed objects), then overlay the freshly-refreshed repos so
-        // the RETURNED target entries carry their full in-memory state (e.g. CurrentBranch). The
-        // ON-DISK file preserves untouched fields other than credentials.
+        // Build the returned view: deserialize the merged DOM (gives every entry; non-[JsonInclude]
+        // private-set fields like CurrentBranch on UNTOUCHED entries still read back null, while
+        // Submodules and Worktrees round-trip with StringComparer.Ordinal), then overlay the
+        // freshly-refreshed repos so the RETURNED target entries carry their full in-memory state.
+        // The ON-DISK file preserves untouched fields.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)
@@ -152,7 +112,7 @@ public partial class GitWizardReport
     }
 
     /// <summary>
-    /// Builds the JSON tree that <see cref="SaveAsync"/> and <see cref="SaveAtomicAsync"/> write. Report-level state is assembled into a <see cref="JsonObject"/>
+    /// Builds the JSON tree that <see cref="SaveAsync"/> writes. Report-level state is assembled into a <see cref="JsonObject"/>
     /// from dictionary copies taken under <c>lock (Repositories)</c> and <c>lock (NonRepositoryProbes)</c>;
     /// each top-level repository is serialized on its own, one at a time, under that repository's refresh
     /// gate, so an in-flight <c>Refresh</c> on that repository (including submodule and worktree refreshes
@@ -205,6 +165,19 @@ public partial class GitWizardReport
         }
     }
 
+    static JsonObject OrderPropertiesOrdinally(JsonObject source)
+    {
+        var entries = source.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
+        source.Clear();
+        var ordered = new JsonObject();
+        foreach (var (key, value) in entries)
+        {
+            ordered[key] = value;
+        }
+
+        return ordered;
+    }
+
     static void TryDeleteTempFile(string tempPath)
     {
         try
@@ -218,5 +191,71 @@ public partial class GitWizardReport
         {
             GitWizardLog.LogException(cleanupException, $"Failed to clean up temp file {tempPath}.");
         }
+    }
+}
+
+internal sealed class OrdinalSortedDictionaryConverter<TValue> : JsonConverter<SortedDictionary<string, TValue?>>
+    where TValue : class
+{
+    public override SortedDictionary<string, TValue?>? Read(ref Utf8JsonReader reader, Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException(
+                $"Expected StartObject token when reading {typeToConvert.Name}, got {reader.TokenType}.");
+        }
+
+        var result = new SortedDictionary<string, TValue?>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                return result;
+            }
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new JsonException($"Expected PropertyName token, got {reader.TokenType}.");
+            }
+
+            var key = reader.GetString()
+                      ?? throw new JsonException("Dictionary key cannot be null.");
+            if (!reader.Read())
+            {
+                throw new JsonException("Unexpected end of JSON while reading dictionary value.");
+            }
+
+            result[key] = reader.TokenType == JsonTokenType.Null
+                ? null
+                : JsonSerializer.Deserialize<TValue>(ref reader, options);
+        }
+
+        throw new JsonException("Unexpected end of JSON while reading dictionary.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, SortedDictionary<string, TValue?> value,
+        JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, entry) in value)
+        {
+            writer.WritePropertyName(key);
+            if (entry is null)
+            {
+                writer.WriteNullValue();
+            }
+            else
+            {
+                JsonSerializer.Serialize(writer, entry, options);
+            }
+        }
+
+        writer.WriteEndObject();
     }
 }

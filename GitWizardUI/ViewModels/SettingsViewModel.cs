@@ -82,15 +82,15 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    public SettingsViewModel(IFolderPicker folderPicker, LiveWatchViewModel? liveWatch, IUiDispatcher dispatcher)
+    public SettingsViewModel(IFolderPicker folderPicker, LiveWatchViewModel liveWatch, IUiDispatcher dispatcher)
     {
         _folderPicker = folderPicker;
         _liveWatch = liveWatch;
         _journalDispatcher = dispatcher;
         _configuration = GitWizardConfiguration.GetGlobalConfiguration();
 
-        JournalWarnings = liveWatch?.JournalWarnings ?? [];
-        CapacityWarnings = liveWatch?.CapacityWarnings ?? [];
+        JournalWarnings = liveWatch.JournalWarnings;
+        CapacityWarnings = liveWatch.CapacityWarnings;
 
         foreach (var path in _configuration.SearchPaths)
         {

@@ -15,7 +15,7 @@ Resolve the CLI with `command -v git-wizard`. If it is absent, report the host a
 
 | Question | Command |
 | --- | --- |
-| What work is not safely remote-backed? | `git-wizard --sweep --print-minified` |
+| What work is not safely remote-backed? | `git-wizard --sweep --minified` |
 | Which branches and stashes exist only on this machine? | `git-wizard branches --local-only --minified` |
 | Which local branches and stashes have already landed? | `git-wizard prune --minified --no-mft` (dry run; about a minute is normal) |
 | Delete everything eligible in the approved scope | `git-wizard prune --apply` plus the dry run's scope/base/kind options (needs explicit owner approval) |
@@ -34,7 +34,7 @@ In a shell where nobody can answer an elevation prompt, pass `--no-mft`.
 
 ## Reading a run
 
-- Capture stdout only; diagnostics go to stderr. Over SSH: `ssh -- "$host" 'git-wizard --sweep --print-minified' > "$host-sweep.json"`.
+- Capture stdout only; diagnostics go to stderr. Over SSH: `ssh -- "$host" 'git-wizard --sweep --minified' > "$host-sweep.json"`.
 - Check the exit code before the JSON. `0` means a complete report and says nothing about findings: a sweep that lists unpushed branches still exits `0`. `5` means partial discovery: read-only inventory commands (`--sweep`, `tags`, `branches`, dry-run `prune`) include a top-level `Discovery` summary (`MissingSearchPaths`, `FailedRoots`) in JSON, while `--scan-only` prints a plain path list. In both cases stderr names what could not be searched. `3` means inventory found nothing usable, or an ordinary report or `prune --apply` refused an incomplete discovery. `--scan-only` exits `1` when discovery is unusable; the ordinary report (no subcommand, no `--sweep`) exits `1` when a repository needs attention.
 - Each command has its own shape. Sweep and branches have `Repositories`; prune has `Candidates`, `Errors` and `Applied`.
 - stderr can run to hundreds of kilobytes of stack traces. `grep 'Discovery error'` finds the lines that matter.

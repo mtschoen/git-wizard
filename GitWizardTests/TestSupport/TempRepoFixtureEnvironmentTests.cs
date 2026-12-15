@@ -1,3 +1,4 @@
+using GitWizard;
 using LibGit2Sharp;
 
 namespace GitWizardTests.TestSupport;
@@ -70,5 +71,110 @@ sealed class TempRepoFixtureEnvironmentTests
         var worktreePath = fixture.AddWorktree("linked");
 
         Assert.That(Directory.Exists(worktreePath), Is.True);
+    }
+
+    [Test]
+    public void Copy_ProducesIndependentRepositoryWithoutGitOnPath()
+    {
+        using var emptyPath = new TempDirectory();
+        Environment.SetEnvironmentVariable("PATH", emptyPath.Path);
+
+        var template = TempRepoFixture.CreateWithInitialCommit();
+        try
+        {
+            using var first = template.Copy();
+            using var second = template.Copy();
+
+            first.AddUntrackedFile("copy-only.txt");
+            first.AppendCommit("copy-commit.txt");
+
+            var firstRepo = new GitWizardRepository(first.Path);
+            var secondRepo = new GitWizardRepository(second.Path);
+            var templateRepo = new GitWizardRepository(template.Path);
+            firstRepo.Refresh();
+            secondRepo.Refresh();
+            templateRepo.Refresh();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstRepo.HasPendingChanges, Is.True);
+                Assert.That(secondRepo.HasPendingChanges, Is.False);
+                Assert.That(templateRepo.HasPendingChanges, Is.False);
+                Assert.That(File.Exists(Path.Combine(second.Path, "copy-only.txt")), Is.False);
+                Assert.That(File.Exists(Path.Combine(second.Path, "copy-commit.txt")), Is.False);
+                Assert.That(File.Exists(Path.Combine(template.Path, "copy-only.txt")), Is.False);
+                Assert.That(File.Exists(Path.Combine(template.Path, "copy-commit.txt")), Is.False);
+            }
+        }
+        finally
+        {
+            template.Dispose();
+        }
+
+        Assert.Throws<ObjectDisposedException>(() => template.Copy());
+    }
+
+    [Test, Category("Slow")]
+    public void Copy_SubmoduleTemplate_PreservesSubmoduleLayoutWithoutGitOnPath()
+    {
+        using var template = TempRepoFixture.CreateWithInitialCommit();
+        template.AddInitializedSubmodule("ext/lib");
+
+        using var emptyPath = new TempDirectory();
+        Environment.SetEnvironmentVariable("PATH", emptyPath.Path);
+
+        using var first = template.Copy();
+        using var second = template.Copy();
+
+        var firstRepo = new GitWizardRepository(first.Path);
+        var secondRepo = new GitWizardRepository(second.Path);
+        var templateRepo = new GitWizardRepository(template.Path);
+        firstRepo.Refresh();
+        secondRepo.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(firstRepo.RefreshError, Is.Null);
+            Assert.That(firstRepo.HasPendingChanges, Is.False);
+            Assert.That(firstRepo.HasSubmoduleIssues, Is.False);
+            Assert.That(firstRepo.Submodules, Has.Count.EqualTo(1));
+            Assert.That(secondRepo.RefreshError, Is.Null);
+            Assert.That(secondRepo.HasPendingChanges, Is.False);
+            Assert.That(secondRepo.HasSubmoduleIssues, Is.False);
+            Assert.That(secondRepo.Submodules, Has.Count.EqualTo(1));
+        }
+
+        var untrackedFile = Path.Combine(first.Path, "ext/lib", "untracked.txt");
+        File.WriteAllText(untrackedFile, "dirty");
+        firstRepo.Refresh();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(firstRepo.RefreshError, Is.Null);
+            Assert.That(firstRepo.HasPendingChanges, Is.True);
+            Assert.That(firstRepo.NumberOfPendingChanges, Is.EqualTo(1));
+        }
+
+        File.Delete(untrackedFile);
+        first.AdvanceSubmoduleCommit("ext/lib");
+
+        firstRepo.Refresh();
+        secondRepo.Refresh();
+        templateRepo.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(firstRepo.RefreshError, Is.Null);
+            Assert.That(firstRepo.HasPendingChanges, Is.True);
+            Assert.That(firstRepo.NumberOfPendingChanges, Is.EqualTo(1));
+            Assert.That(File.Exists(Path.Combine(first.Path, "ext/lib", "drift.txt")), Is.True);
+            Assert.That(secondRepo.RefreshError, Is.Null);
+            Assert.That(secondRepo.HasPendingChanges, Is.False);
+            Assert.That(templateRepo.RefreshError, Is.Null);
+            Assert.That(templateRepo.HasPendingChanges, Is.False);
+            Assert.That(File.Exists(Path.Combine(second.Path, "ext/lib", "untracked.txt")), Is.False);
+            Assert.That(File.Exists(Path.Combine(second.Path, "ext/lib", "drift.txt")), Is.False);
+            Assert.That(File.Exists(Path.Combine(template.Path, "ext/lib", "untracked.txt")), Is.False);
+            Assert.That(File.Exists(Path.Combine(template.Path, "ext/lib", "drift.txt")), Is.False);
+        }
     }
 }

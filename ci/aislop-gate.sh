@@ -36,6 +36,12 @@ if [[ "${1:-}" == prepare ]]; then
     printf '%s\n' "$commit" > "$receipt"
     exit 0
 fi
+tier=${AISLOP_TIER:-full}
+case "$tier" in
+    full) scan_args=() ;;
+    pull-request) scan_args=(--skip-engine lint.csharp.jb) ;;
+    *) echo "AISLOP_TIER must be full or pull-request, not $tier" >&2; exit 2 ;;
+esac
 if [[ ! -f "$directory/dist/cli.js" || ! -f "$receipt" ]] ||
     [[ "$(cat "$receipt")" != "$commit" ]] ||
     [[ "$(git -C "$directory" rev-parse HEAD)" != "$commit" ]]; then
@@ -50,7 +56,10 @@ export MSBUILDDISABLENODEREUSE=1
 export DOTNET_CLI_USE_MSBUILD_SERVER=0
 export MSBUILDUSESERVER=0
 export UseSharedCompilation=false
-node "$directory/dist/cli.js" ci . --json > "$REPORT" &
+if [[ "$tier" == pull-request ]]; then
+    echo 'skipped by tier: lint.csharp.jb'
+fi
+node "$directory/dist/cli.js" ci . --json ${scan_args[@]+"${scan_args[@]}"} > "$REPORT" &
 aislop_pid=$!
 (
     sleeper_pid=
@@ -78,11 +87,12 @@ trap stop_heartbeat EXIT
 failure=0
 wait "$aislop_pid" || failure=1
 node ci/aislop-report-summary.js
-node -e "const r=JSON.parse(require('fs').readFileSync(process.env.REPORT,'utf8')); const f=r.summary?.files??0; console.log('aislop score',r.score,'over',f,'files'); if(f<10){console.error('C# engine did not run');process.exit(1);}"
+node -e "const r=JSON.parse(require('fs').readFileSync(process.env.REPORT,'utf8')); const f=r.summary?.files??0; console.log('aislop score',r.score,'over',f,'files'); if(f<10){console.error('C# engine did not run');process.exit(1);}" || failure=1
 if [[ "$failure" != 0 ]]; then
     node -e "const r=JSON.parse(require('fs').readFileSync(process.env.REPORT,'utf8')); for(const f of(r.diagnostics??[])) console.log([f.severity,f.rule,f.filePath+':'+(f.line??0),f.message].join(' | '));"
     # A perfect score can still exit 1 for a missing tool or engine failure; say which.
     fail_below=$(sed -n 's/^[[:space:]]*failBelow:[[:space:]]*\([0-9][0-9]*\).*/\1/p' .aislop/config.yml | head -n 1)
     node ci/aislop-report-summary.js --exit-reason "${fail_below:-100}"
 fi
+node ci/aislop-report-summary.js --verify-tier "$tier" || failure=1
 exit "$failure"

@@ -268,8 +268,8 @@ try {
     }
     Assert-True ($null -eq (Get-Process -Id $stragglerId -ErrorAction SilentlyContinue)) 'a started process survived the cleanup'
 
-    # Usage parsing reads options with aliases, subcommand scopes and the command list; consumer
-    # spellings the help does not list map to their long options.
+    # Usage parsing reads options with aliases, subcommand scopes and the command list; a spelling
+    # the help does not list maps to nothing.
     $rootHelp = @'
 0.0.0
 
@@ -311,16 +311,16 @@ Options:
     }
     Assert-Equal '--verbose' $usage.Aliases['-v'] 'root alias'
     Assert-Equal 'tags --match' $usage.Aliases['tags -m'] 'subcommand alias'
-    Assert-Equal '--paths' $usage.Aliases['-paths'] 'consumer alias for --paths'
-    Assert-Equal '--silent' $usage.Aliases['-silent'] 'consumer alias for --silent'
-    Assert-True (-not $usage.Aliases.ContainsKey('-save-path') -or $usage.Aliases['-save-path'] -eq '--save-path') 'consumer alias for --save-path'
+    foreach ($unlisted in @('-paths', '-save-path', '-silent')) {
+        Assert-True (-not $usage.Aliases.ContainsKey($unlisted)) "unlisted spelling must not alias: $unlisted"
+    }
 
     # Row tokens: the subcommand, then each option in its scope, normalized through the alias map.
     $rowTokens = Get-MatrixRowTokens @{ Name = 'x'; Arguments = @('tags', '--no-mft', '-m', 'a/*', '-v', '-?') } $usage.Aliases
     foreach ($expected in @('tags', 'tags --no-mft', 'tags --match', 'tags --verbose', 'tags --help')) {
         Assert-True ($rowTokens -contains $expected) "subcommand row token missing: $expected"
     }
-    $rowTokens = Get-MatrixRowTokens @{ Name = 'x'; Arguments = @('--no-mft', '-paths', 'one', '--save-path=file', '-silent') } $usage.Aliases
+    $rowTokens = Get-MatrixRowTokens @{ Name = 'x'; Arguments = @('--no-mft', '-p', 'one', '--save-path=file', '-s') } $usage.Aliases
     foreach ($expected in @('--no-mft', '--paths', '--save-path', '--silent')) {
         Assert-True ($rowTokens -contains $expected) "root row token missing: $expected"
     }

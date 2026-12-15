@@ -37,13 +37,24 @@ public class MftRootStatusTests
             Assert.That(statuses[1].IndexStatus!.Failure?.Kind, Is.EqualTo(RootFailureKind.ProducerFailed));
             Assert.That(statuses[1].IndexStatus!.Block, Is.Null);
         }
-        await using var result = new MftDiscoveryResult(false, session);
-        var captured = result.RootStatuses;
+        var inventory = new DiscoveryInventory
+        {
+            Outcome = DiscoveryOutcome.Unusable,
+            Route = DiscoveryRoute.Indexed,
+            Paths = [],
+            RequestedNtfsDrives = [],
+            Observations = [],
+            RootStatuses = statuses,
+            Errors = new Dictionary<string, string>(),
+            WatchExcludedRoots = []
+        };
+        await using var result = new RepositoryDiscoveryResult(inventory, session);
+        var captured = result.Inventory.RootStatuses;
         Assert.That(result.DetachIndexSession(), Is.SameAs(session));
         await session.DisposeAsync();
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.RootStatuses, Is.EqualTo(captured));
+            Assert.That(result.Inventory.RootStatuses, Is.EqualTo(captured));
             Assert.That(captured[1].IndexStatus!.Failure?.Message, Does.Contain("scan refused"));
         }
     }

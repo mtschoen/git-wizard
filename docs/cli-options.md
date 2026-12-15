@@ -16,7 +16,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | `--no-refresh` | Print cached report without refreshing repositories. |
 | `--rebuild-repo-list` | Discover current membership instead of reading the cached list. |
 | `--rebuild-all` | Rebuild both list and report. |
-| `--setup-defender` | Configure Windows process-name exclusions, with UAC. |
+| `--setup-defender` | Configure Windows process-name exclusions, with UAC; refuses with exit 1 without elevating when Windows Defender is not the active antivirus (such as on managed machines). |
 | `--scan-only` | Print discovered paths and exit; implies membership rebuild. |
 | `--no-mft` | Select uncached WalkOnly indexes, without MFT scanning, elevation or NTFS journal watch. |
 | `--no-local-commit-count` | Skip per-branch local commit counting. |

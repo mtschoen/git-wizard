@@ -71,6 +71,10 @@ or watch behavior. The desktop mutex does not prove ownership of an MFT cache
 slot; normal library opens may still use a private block when another process
 owns that slot.
 
+Windows Defender exclusion setup (`--setup-defender` and **Configure Windows Defender**)
+is unavailable on managed machines where Windows Defender is not the active antivirus
+(for example, when another endpoint protection product is active). The CLI refuses with
+an explanation on stderr and exit `1` without elevating; the desktop hides the button.
 
 ### Windows discovery scope and caching
 

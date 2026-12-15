@@ -35,7 +35,7 @@
 
     <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="5" Margin="5">
       <Button x:Name="SettingsButton" Content="Settings" Click="SettingsMenuItem_Click" FontSize="12" Padding="10,5" />
-      <Button x:Name="DefenderButton" Content="Configure Windows Defender" Click="CheckWindowsDefenderMenuItem_Click" FontSize="12" Padding="10,5" />
+      <Button x:Name="DefenderButton" Content="Configure Windows Defender" IsVisible="False" Click="CheckWindowsDefenderMenuItem_Click" FontSize="12" Padding="10,5" />
       <Button x:Name="ClearCacheButton" Content="Clear Cache" Click="ClearCacheMenuItem_Click" FontSize="12" Padding="10,5" />
       <Button x:Name="DeleteAllFilesButton" Content="Delete All Local Files" Click="DeleteAllLocalFilesMenuItem_Click" FontSize="12" Padding="10,5" />
       <Button x:Name="ErrorsButton" Content="{Binding ErrorsButtonLabel}" Click="ErrorsMenuItem_Click" FontSize="12" Padding="10,5"

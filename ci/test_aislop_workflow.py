@@ -50,6 +50,32 @@ class AislopWorkflowTests(unittest.TestCase):
         self.assertEqual(1, config.count("    jbExcludeTypes: []"))
         self.assertEqual(1, config.count("    subcommands: [whitespace, style, analyzers]"))
 
+    def test_config_enables_architecture_and_dependency_audit_with_all_rules(self):
+        config = read_lines(".aislop/config.yml")
+        engines_start = config.index("engines:")
+        engines_end = next(
+            (i for i in range(engines_start + 1, len(config)) if config[i] and not config[i].startswith((" ", "#"))),
+            len(config),
+        )
+        security_start = config.index("security:")
+        security_end = next(
+            (i for i in range(security_start + 1, len(config)) if config[i] and not config[i].startswith((" ", "#"))),
+            len(config),
+        )
+        self.assertEqual(1, config[engines_start:engines_end].count("  architecture: true"))
+        self.assertEqual(1, config[security_start:security_end].count("  audit: true"))
+
+        rules = read_lines(".aislop/rules.yml")
+        expected_rules = [
+            "ui-declares-no-pinvoke",
+            "ui-never-references-linux-interop",
+            "core-and-cli-never-reference-the-ui",
+            "core-project-is-a-leaf",
+            "core-and-cli-projects-do-not-reference-the-ui",
+        ]
+        for rule_name in expected_rules:
+            self.assertEqual(1, rules.count(f"  - name: {rule_name}"), rule_name)
+
     def test_ci_workflow_no_longer_runs_the_retired_steps(self):
         text = chr(10).join(read_lines(".gitea/workflows/ci.yml"))
         for retired in (

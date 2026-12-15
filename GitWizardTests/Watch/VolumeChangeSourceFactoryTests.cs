@@ -1,4 +1,6 @@
+using System.Runtime.Versioning;
 using GitWizard.Watch;
+using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 using MFTLib;
 
@@ -88,6 +90,27 @@ public class VolumeChangeSourceFactoryTests
         await using var source = RepositoryDiscoveryDependencies.CreateDefault().CreateLinuxSource();
 
         Assert.That(source.GetType().Name, Is.EqualTo("FanotifyVolumeChangeSource"));
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void ProbeLinuxCapability_MatchesFanotifyInteropProbe_AndValidatesPath()
+    {
+        var missingPath = Path.Combine(TempDirectory.SystemTempPath, $"missing-{Guid.NewGuid():N}");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(
+                VolumeChangeSourceFactory.ProbeLinuxCapability(TempDirectory.SystemTempPath),
+                Is.EqualTo(FanotifyInterop.Probe(TempDirectory.SystemTempPath)));
+            Assert.That(
+                () => VolumeChangeSourceFactory.ProbeLinuxCapability(" "),
+                Throws.ArgumentException);
+            Assert.That(
+                () => VolumeChangeSourceFactory.ProbeLinuxCapability(missingPath),
+                Throws.ArgumentException);
+        }
     }
 
     [Test]

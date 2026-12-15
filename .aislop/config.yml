@@ -23,7 +23,7 @@ engines:
   lint: true
   code-quality: true
   ai-slop: true
-  architecture: false
+  architecture: true
   security: true
 
 # projectEvaluation is ON (issue 381): with it false, the pinned fork gates both
@@ -56,7 +56,7 @@ quality:
   maxParams: 6
 
 security:
-  audit: false
+  audit: true
   auditTimeout: 30000
 
 scoring:

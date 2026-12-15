@@ -377,7 +377,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     {
         try
         {
-            return FanotifyInterop.Probe();
+            return VolumeChangeSourceFactory.ProbeLinuxCapability();
         }
         catch (Exception exception)
         {

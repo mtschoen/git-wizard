@@ -138,7 +138,14 @@ public static partial class Program
                     }).ConfigureAwait(false);
                 case CommandKind.Merge:
                 case CommandKind.ScanOnly:
-                    configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+                    var (interactiveConfiguration, prepareExitCode) =
+                        await PrepareInteractiveRunAsync(runConfiguration, configuration, stderr).ConfigureAwait(false);
+                    if (prepareExitCode is { } refusalExitCode)
+                    {
+                        return refusalExitCode;
+                    }
+
+                    configuration = interactiveConfiguration;
                     if (configuration is null)
                     {
                         return 1;
@@ -185,7 +192,14 @@ public static partial class Program
         GitWizardApi.LocalEntryCreated = ownership is null ? null : ownership.Reassign;
         try
         {
-            configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            var (interactiveConfiguration, prepareExitCode) =
+                await PrepareInteractiveRunAsync(runConfiguration, configuration, output.Stderr).ConfigureAwait(false);
+            if (prepareExitCode is { } refusalExitCode)
+            {
+                return refusalExitCode;
+            }
+
+            configuration = interactiveConfiguration;
             if (configuration is null)
             {
                 return 1;
@@ -205,21 +219,28 @@ public static partial class Program
     }
 
     // The session banner, configuration load and Defender setup shared by the report-style commands.
-    static async Task<GitWizardConfiguration?> PrepareInteractiveRunAsync(
-        RunConfiguration runConfiguration, GitWizardConfiguration? configuration)
+    static async Task<(GitWizardConfiguration? Configuration, int? ExitCode)> PrepareInteractiveRunAsync(
+        RunConfiguration runConfiguration, GitWizardConfiguration? configuration, TextWriter stderr)
     {
+        if (runConfiguration.SetupDefender && !WindowsDefender.IsActive())
+        {
+            // A refusal is a command failure, so it is printed even under --silent.
+            await stderr.WriteLineAsync(WindowsDefender.UnavailableMessage).ConfigureAwait(false);
+            return (null, 1);
+        }
+
         GitWizardLog.Log(SessionStartMessage);
         configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
 
         if (configuration is null || !runConfiguration.SetupDefender)
         {
-            return configuration;
+            return (configuration, null);
         }
 
         GitWizardLog.Log("Setting up Windows Defender exclusions...");
-        WindowsDefender.AddExclusions();
+        WindowsDefender.AddExclusionsAfterActiveCheck();
 
-        return configuration;
+        return (configuration, null);
     }
 
     static async Task<int> RunIndexCacheClearAsync(TextWriter stdout, TextWriter stderr)

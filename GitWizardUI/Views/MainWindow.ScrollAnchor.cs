@@ -1,10 +1,25 @@
 using Avalonia;
 using GitWizard;
+using GitWizardUI.ViewModels;
 
 namespace GitWizardUI.Views;
 
 public partial class MainWindow
 {
+    int IndexOfPath(string path)
+    {
+        var count = RepositoryList.ItemCount;
+        for (var i = 0; i < count; i++)
+        {
+            if (RepositoryList.Items[i] is RepositoryNodeViewModel node && node.WorkingDirectory == path)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     sealed class ScrollAnchorState(int index, object anchorItem, double above)
     {
         public int Index { get; } = index;

@@ -7,24 +7,38 @@ using Avalonia.VisualTree;
 using GitWizard;
 using GitWizardUI.Services;
 using GitWizardUI.ViewModels;
+using GitWizardUI.ViewModels.Services;
 
 namespace GitWizardUI.Views;
 
 public partial class MainWindow : Window, IAsyncDisposable
 {
     readonly MainViewModel _viewModel;
+    readonly Func<bool> _isDefenderActive;
+    readonly Func<bool> _addDefenderExclusions;
+    readonly IUserDialogs _dialogs;
+    volatile bool _isDisposed;
 
     public MainWindow()
+        : this(WindowsDefender.IsActive, WindowsDefender.AddExclusions, new AvaloniaUserDialogs())
     {
+    }
+
+    internal MainWindow(Func<bool> isDefenderActive, Func<bool> addDefenderExclusions, IUserDialogs dialogs)
+    {
+        ArgumentNullException.ThrowIfNull(isDefenderActive);
+        ArgumentNullException.ThrowIfNull(addDefenderExclusions);
+        ArgumentNullException.ThrowIfNull(dialogs);
+
+        _isDefenderActive = isDefenderActive;
+        _addDefenderExclusions = addDefenderExclusions;
+        _dialogs = dialogs;
+
         InitializeComponent();
         Icon = IconLoader.Load();
         var clipboard = new AvaloniaClipboardService(this);
-        _viewModel = new MainViewModel(new AvaloniaUiDispatcher(), new AvaloniaUserDialogs(), clipboard);
+        _viewModel = new MainViewModel(new AvaloniaUiDispatcher(), dialogs, clipboard);
         DataContext = _viewModel;
-        if (!OperatingSystem.IsWindows())
-        {
-            DefenderButton.IsVisible = false;
-        }
 
         // Scroll a specific repo into view when the view model asks (e.g. after grouping).
         _viewModel.RepositoryList.ScrollToRequest = node => RepositoryList.ScrollIntoView(node);
@@ -55,12 +69,16 @@ public partial class MainWindow : Window, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         await _viewModel.DisposeAsync();
         GC.SuppressFinalize(this);
     }
 
     void Window_Loaded(object? sender, RoutedEventArgs e)
-        => _ = _viewModel.Refresh.RefreshAsync().RunAndLogFaults("Refreshing repositories");
+    {
+        StartDefenderAvailabilityCheck();
+        _ = _viewModel.Refresh.RefreshAsync().RunAndLogFaults("Refreshing repositories");
+    }
 
     Task ShowSettingsDialogAsync()
         => new SettingsWindow(_viewModel.LiveWatch).ShowDialog(this);
@@ -70,23 +88,6 @@ public partial class MainWindow : Window, IAsyncDisposable
 
     void CheckWindowsDefenderMenuItem_Click(object? sender, RoutedEventArgs e)
         => _ = ConfigureWindowsDefenderAsync().RunAndLogFaults("Configuring Windows Defender");
-
-    async Task ConfigureWindowsDefenderAsync()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var success = await Task.Run(WindowsDefender.AddExclusions);
-        var message = success
-            ? WindowsDefender.ExclusionsAddedMessage
-            : "Failed to add Windows Defender exclusions. You may need to run as administrator.";
-        GitWizardLog.Log(message, success ? GitWizardLog.LogType.Info : GitWizardLog.LogType.Error);
-        _viewModel.LogError(message);
-        await new AvaloniaUserDialogs().ShowAlertAsync(
-            success ? "Defender Exclusions Added" : "Defender Setup Failed", message);
-    }
 
     void ClearCacheMenuItem_Click(object? sender, RoutedEventArgs e)
         => _ = _viewModel.IndexCache.ClearCacheAsync().RunAndLogFaults("Clearing the repository cache");
@@ -301,20 +302,6 @@ public partial class MainWindow : Window, IAsyncDisposable
                     convergeTick());
             _scrollRestoreTimer.Start();
         }), DispatcherPriority.Background);
-    }
-
-    int IndexOfPath(string path)
-    {
-        var count = RepositoryList.ItemCount;
-        for (var i = 0; i < count; i++)
-        {
-            if (RepositoryList.Items[i] is RepositoryNodeViewModel node && node.WorkingDirectory == path)
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 
     void FetchAndRefreshButton_Click(object? sender, RoutedEventArgs e)

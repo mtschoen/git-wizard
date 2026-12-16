@@ -295,6 +295,11 @@ Use the Release GitWizardUI executable for the remaining checks.
    and Configure Windows Defender checks. The broker and Defender child must
    perform their existing task without an already-running notice or extra main
    window. Never run Defender configuration solely as an unattended unit test.
+   On a managed Windows machine where Windows Defender is not the active
+   antivirus (such as a work laptop with another endpoint protection product),
+   confirm that **Configure Windows Defender** stays hidden in the desktop UI
+   and `git-wizard --setup-defender` refuses with an explanation on stderr and
+   exit 1 without requesting elevation or triggering endpoint-protection alerts.
 5. On a Linux desktop, launch the Release executable from two terminals. Expect
    one main window, the second terminal's already-running message and exit 1.
    Close the first and verify a subsequent launch succeeds. Repeat the launch

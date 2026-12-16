@@ -22,7 +22,14 @@ public static partial class Program
         try
         {
             GitWizardLog.LogMethod = stderr.WriteLine;
-            configuration = await PrepareInteractiveRunAsync(runConfiguration, configuration).ConfigureAwait(false);
+            var (interactiveConfiguration, prepareExitCode) =
+                await PrepareInteractiveRunAsync(runConfiguration, configuration, stderr).ConfigureAwait(false);
+            if (prepareExitCode is { } refusalExitCode)
+            {
+                return refusalExitCode;
+            }
+
+            configuration = interactiveConfiguration;
             if (configuration is null)
             {
                 if (!string.IsNullOrEmpty(runConfiguration.CustomConfigurationPath) && !runConfiguration.Silent && !GitWizardLog.SilentMode)
@@ -37,21 +44,10 @@ public static partial class Program
 
             if (isFullInventory)
             {
-                if (!runConfiguration.RebuildReport)
+                if (await TryOutputCachedReportAsync(runConfiguration, updateHandler, stdout, cancellationToken)
+                        .ConfigureAwait(false) is { } cachedExitCode)
                 {
-                    var cachedReport = await GitWizardReport.GetCachedReportAsync(cancellationToken).ConfigureAwait(false);
-                    if (!runConfiguration.RefreshReport && cachedReport != null)
-                    {
-                        await using (cachedReport)
-                        {
-                            var cachedRun = cachedReport.Run ?? new ReportRunSummary();
-                            cachedReport.Run = cachedRun with
-                            {
-                                Warnings = [.. cachedRun.Warnings, .. updateHandler.CaptureRun().Warnings]
-                            };
-                            return OutputReport(cachedReport, runConfiguration, stdout, fromCache: true);
-                        }
-                    }
+                    return cachedExitCode;
                 }
 
                 if (!EnsureUsableSearchPaths(configuration))
@@ -89,6 +85,34 @@ public static partial class Program
         finally
         {
             GitWizardLog.LogMethod = originalLogMethod;
+        }
+    }
+
+    static async Task<int?> TryOutputCachedReportAsync(
+        RunConfiguration runConfiguration,
+        UpdateHandler updateHandler,
+        TextWriter stdout,
+        CancellationToken cancellationToken)
+    {
+        if (runConfiguration.RebuildReport || runConfiguration.RefreshReport)
+        {
+            return null;
+        }
+
+        var cachedReport = await GitWizardReport.GetCachedReportAsync(cancellationToken).ConfigureAwait(false);
+        if (cachedReport is null)
+        {
+            return null;
+        }
+
+        await using (cachedReport)
+        {
+            var cachedRun = cachedReport.Run ?? new ReportRunSummary();
+            cachedReport.Run = cachedRun with
+            {
+                Warnings = [.. cachedRun.Warnings, .. updateHandler.CaptureRun().Warnings]
+            };
+            return OutputReport(cachedReport, runConfiguration, stdout, fromCache: true);
         }
     }
 

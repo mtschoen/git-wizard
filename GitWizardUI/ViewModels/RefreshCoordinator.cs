@@ -311,6 +311,13 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             {
                 refreshMsg += " - discovery incomplete; previous entries preserved";
                 _errorLog.PostError(_ui, "Discovery was incomplete; the previous repository list and report were preserved.");
+                if (report.DiscoveryInventory is { } inventory)
+                {
+                    foreach (var (root, message) in inventory.Errors)
+                    {
+                        _errorLog.PostError(_ui, $"Discovery error on {root}: {message}");
+                    }
+                }
             }
             _statusHeader.LastRefreshMessage = refreshMsg;
 

@@ -106,14 +106,20 @@ public static partial class VolumeChangeSourceFactory
         }
 
         var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync(cancellationToken).ConfigureAwait(false);
-        return await MftIndexSession.OpenSelectedVolumesAsync(drives,
-            new BrokerSession(brokerLauncher ?? BrokerLauncher.Launch),
+        var gate = new Discovery.BrokerLaunchGate(brokerLauncher ?? BrokerLauncher.Launch);
+        // A failed open leaves no session, so the gate needs no cleanup on that path.
+        gate.BeginPass();
+        var session = await MftIndexSession.OpenSelectedVolumesAsync(drives,
+            new BrokerSession(gate.Launch),
             MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), progress, cancellationToken,
             options =>
             {
                 var configured = Discovery.EnumerationDiscovery.ConfigureWalk(options, configuration);
                 return configureOptions?.Invoke(configured) ?? configured;
             }).ConfigureAwait(false);
+        gate.EndPass();
+        session.LaunchGate = gate;
+        return session;
     }
 
     static bool IsWindows() => _isWindowsOverride?.Invoke() ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);

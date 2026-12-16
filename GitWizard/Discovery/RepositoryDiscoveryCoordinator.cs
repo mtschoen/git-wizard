@@ -173,7 +173,9 @@ public partial class RepositoryDiscoveryCoordinator
             return null;
         }
 
-        if (!prepared.IsDisposed && !prepared.IsFaulted)
+        // A root whose MFT was unavailable for elevation (declined or never connected) is not rescanned by a
+        // later pass, so reusing its session would fail the user's next action without asking; open afresh.
+        if (!prepared.IsDisposed && !prepared.IsFaulted && !HasElevationUnavailableRoot(prepared))
         {
             var available = RootKeyProjection.ParseRootKeys(prepared.Drives).ToHashSet();
             var requested = RootKeyProjection.ParseRootKeys(scope.IndexRoots);
@@ -187,6 +189,10 @@ public partial class RepositoryDiscoveryCoordinator
         await prepared.DisposeAsync().ConfigureAwait(false);
         return null;
     }
+
+    static bool HasElevationUnavailableRoot(MftIndexSession session) =>
+        session.CaptureRootStatuses().Any(root => root.IndexStatus?.MftUnavailable is
+            MftUnavailableReason.ElevationDeclined or MftUnavailableReason.BrokerUnavailable);
 
     static async Task RescanDrivesNeedingScanAsync(
         MftIndexSession session,
@@ -216,7 +222,18 @@ public partial class RepositoryDiscoveryCoordinator
             session.RetainOpeningLossBeforeRescan(index.Status);
         }
 
-        var results = await Task.WhenAll(rescanning.Select(index => index.RescanAsync(cancellationToken))).ConfigureAwait(false);
+        // One pass launches the broker at most once; MFTLib does not cache a failed launch.
+        session.LaunchGate?.BeginPass();
+        RootOperationResult[] results;
+        try
+        {
+            results = await Task.WhenAll(rescanning.Select(index => index.RescanAsync(cancellationToken))).ConfigureAwait(false);
+        }
+        finally
+        {
+            session.LaunchGate?.EndPass();
+        }
+
         foreach (var result in results)
         {
             var drive = result.Root.ToString();

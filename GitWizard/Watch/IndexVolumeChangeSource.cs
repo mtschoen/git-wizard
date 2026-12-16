@@ -100,6 +100,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
     {
         // Yield so the lifecycle task is published before opening can invoke caller code.
         await Task.Yield();
+        Discovery.BrokerLaunchGate? launchGate = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -119,6 +120,9 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
                     cancellationToken).ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
+            // Arming starts every watch on the one broker: a decline here must not prompt per root.
+            launchGate = Session.LaunchGate;
+            launchGate?.BeginPass();
             var errors = CollectArmedDriveErrors(Session);
             var warnings = new List<JournalWarning>();
             var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync(cancellationToken).ConfigureAwait(false);
@@ -159,6 +163,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         }
         finally
         {
+            launchGate?.EndPass();
             armFinished.TrySetResult();
         }
     }

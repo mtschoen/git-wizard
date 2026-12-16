@@ -25,6 +25,9 @@ public sealed partial class MftIndexSession : IAsyncDisposable
     public bool IsFaulted => BrokerSession?.Ended.IsCompleted == true;
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+    /// <summary>Limits the broker launch of one discovery pass; null when the session was not opened by discovery.</summary>
+    internal Discovery.BrokerLaunchGate? LaunchGate { get; set; }
+
     internal MftIndexSession(IReadOnlyList<FileIndex> indices, IAsyncDisposable? connectionOwner,
         IReadOnlyList<string> drives,
         IReadOnlyDictionary<string, string> scanErrors, string? cacheDirectory = null)

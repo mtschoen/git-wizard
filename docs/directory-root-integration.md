@@ -5,9 +5,16 @@ Retained repositories outside the configured roots add exact-root views. A retai
 repository inside a configured search root is covered by that view. Prepared discovery
 owners are reused by root identity; watch arming requires the exact requested root set.
 
-`ProducerSelection.Automatic` lets MFTLib select MFT or enumeration. Eligibility failures
-can select enumeration, including an unavailable broker or declined elevation. A failure
-during an MFT scan remains a failure. `--no-mft` selects uncached `WalkOnly` opens.
+`ProducerSelection.Automatic` lets MFTLib select MFT or enumeration. Discovery opens roots
+cache-only and then rescans a root that has no usable block; that rescan keeps the MFT
+producer, so declined or unavailable elevation fails the root and the discovery is unusable,
+with no walk. One discovery pass, or one watch start from its rescans through arming,
+launches the broker at most once, so one decline or timeout does not prompt again for the
+other roots, and each root reports the first attempt's cause. A later user action may prompt
+once: a prepared session with a root whose MFT was unavailable for declined or missing
+elevation is disposed and reopened, not reused. Other eligibility reasons, such as a
+non-NTFS volume, can select enumeration. A failure during an MFT scan remains a failure.
+`--no-mft` selects uncached `WalkOnly` opens and is the way to walk without elevation.
 `RootStatus.Producer` and `MftUnavailable` describe what happened.
 
 All names are stored. MFT blocks describe whole-volume metadata; queries on a directory

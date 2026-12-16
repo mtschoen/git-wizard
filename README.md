@@ -149,15 +149,19 @@ group arbitrary duplicate names or rank file sizes. Querying `HEAD` does not cha
 Every entry point (CLI report/scan/tags/branches, `--watch`, desktop refresh, and Live) runs
 through one discovery coordinator. Each search root is an index view. MFTLib selects MFT
 or directory walking under `Automatic`, and reports its producer and fallback reason.
-`--no-mft` selects `WalkOnly`, without elevation or journal watch. Eligibility failures,
-including declined or unavailable brokers, permit Automatic to walk; mid-scan errors
-remain failures. Bare repositories are found through `HEAD` markers and validated by
+`--no-mft` selects `WalkOnly`, without elevation or journal watch; it is the way to walk
+without UAC. A declined or unavailable elevation never selects a walk: discovery is
+unusable. MFTLib's own Automatic open can walk for other eligibility reasons, such as a
+non-NTFS volume; mid-scan errors remain failures. Bare repositories are found through `HEAD`
+markers and validated by
 their `objects` and `refs` layout; internal
 `.git` directories and unrelated `HEAD` files are never classified as repositories.
 
 An ordinary (non-watch) refresh reuses `repositories.txt` when the command flags allow it. On
-a list miss, Windows discovery first tries a cache-only snapshot without elevation and labels
-its scan age; a snapshot can be stale, so it is never treated as current. An explicit rebuild
+a list miss, Windows discovery first opens a cache-only snapshot, which needs no elevation,
+and labels its scan age; a snapshot can be stale, so it is never treated as current. A root
+whose cache is missing or rejected (tag or shape mismatch) is then rescanned, and that scan
+launches the elevated broker and prompts for UAC. An explicit rebuild
 (CLI `--rebuild-repo-list`, desktop Shift+Refresh) requires a fresh scan and never silently
 reuses an old snapshot. Live and `--watch` always reconcile repository membership against the
 exact session they watch, replaying journal changes captured during arming, so repositories

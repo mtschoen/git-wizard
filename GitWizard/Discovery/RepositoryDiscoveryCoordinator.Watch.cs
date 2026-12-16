@@ -127,6 +127,9 @@ public partial class RepositoryDiscoveryCoordinator
             return (null, armResult);
         }
 
+        // The watch start is one pass from the rescans through arming, so a decline in either ends all launching.
+        var launchGate = source.Session?.LaunchGate;
+
         void ForwardReadiness(VolumeReadinessSnapshot snapshot) =>
             progress?.Report(new WatchStartupProgress(WatchStartupPhase.CatchingUp, null, snapshot));
         source.ReadinessChanged += ForwardReadiness;
@@ -159,6 +162,7 @@ public partial class RepositoryDiscoveryCoordinator
         {
             source.ReadinessChanged -= ForwardReadiness;
             detachBroker?.Invoke();
+            launchGate?.EndPass();
         }
     }
 
@@ -190,6 +194,7 @@ public partial class RepositoryDiscoveryCoordinator
             }
         }
 
+        session.LaunchGate?.BeginPass();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using MFTLib;
@@ -21,6 +22,12 @@ public sealed class RepositoryDiscoveryDependencies
     public required Func<IReadOnlyList<string>, CancellationToken, Task> WriteListAsync { get; init; }
     public required Func<string, RepositoryCandidateKind, bool> CandidateExists { get; init; }
     public required Func<IVolumeChangeSource> CreateLinuxSource { get; init; }
+    internal Func<string, bool>? BrokerLaunch { get; init; }
+
+    internal TimeSpan? BrokerConnectTimeout { get; init; }
+
+    internal Func<BrokerLaunchGate, TimeSpan?, BrokerSession>? BrokerSessionFactory { get; init; }
+
     internal Func<string, FileAttributes> GetFileAttributes { get; init; } = File.GetAttributes;
 
     internal Func<FileIndexSet, IReadOnlyCollection<string>, CancellationToken, IReadOnlyDictionary<string, long>>
@@ -38,12 +45,12 @@ public sealed class RepositoryDiscoveryDependencies
 
     int _reconcileProgressInterval = 50_000;
 
-    internal Task<MftIndexSession> OpenAsync(DiscoveryScope scope, CacheMode cacheMode,
+    internal async Task<MftIndexSession> OpenAsync(DiscoveryScope scope, CacheMode cacheMode,
         IProgress<IndexScanProgress>? progress, CancellationToken cancellationToken)
     {
         if (OpenIndexAsync is { } open)
         {
-            return open(scope.IndexRoots, cacheMode, progress, cancellationToken);
+            return await open(scope.IndexRoots, cacheMode, progress, cancellationToken).ConfigureAwait(false);
         }
 
         if (!OperatingSystem.IsWindows())
@@ -51,11 +58,22 @@ public sealed class RepositoryDiscoveryDependencies
             throw new PlatformNotSupportedException("MFT discovery requires Windows.");
         }
 
-        return MftIndexSession.OpenSelectedVolumesAsync(scope.IndexRoots, new BrokerSession(BrokerLauncher.Launch),
-            new MftIndexSession.CacheSelection(MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), cacheMode),
-            progress, cancellationToken,
-            options => ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, scope.Request.Configuration)));
+        var gate = new BrokerLaunchGate(BrokerLaunch ?? BrokerLauncher.Launch);
+        var cache = new MftIndexSession.CacheSelection(
+            MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), cacheMode);
+        var session = BrokerSessionFactory is { } factory
+            ? await OpenWithAsync(scope, factory(gate, BrokerConnectTimeout), cache, progress, cancellationToken).ConfigureAwait(false)
+            : await OpenWithAsync(scope, new BrokerSession(gate.Launch, BrokerConnectTimeout), cache, progress, cancellationToken)
+                .ConfigureAwait(false);
+        session.LaunchGate = gate;
+        return session;
     }
+
+    [SupportedOSPlatform("windows")]
+    Task<MftIndexSession> OpenWithAsync(DiscoveryScope scope, BrokerSession broker,
+        MftIndexSession.CacheSelection cache, IProgress<IndexScanProgress>? progress, CancellationToken cancellationToken) =>
+        MftIndexSession.OpenSelectedVolumesAsync(scope.IndexRoots, broker, cache, progress, cancellationToken,
+            options => ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, scope.Request.Configuration)));
 
     public static RepositoryDiscoveryDependencies CreateDefault(Func<FileIndexOptions, FileIndexOptions>? configureOptions = null)
     {

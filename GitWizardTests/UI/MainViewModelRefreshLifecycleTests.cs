@@ -87,6 +87,52 @@ public class MainViewModelRefreshLifecycleTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task HardRefreshAsync_PostsOneDiscoveryErrorPerFailedRootOnlyWhenIncomplete(bool failRoots)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        var firstRoot = Directory.CreateDirectory(Path.Combine(sandbox.Path, "first")).FullName;
+        var secondRoot = Directory.CreateDirectory(Path.Combine(sandbox.Path, "second")).FullName;
+        var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync();
+        configuration.SearchPaths.Clear();
+        configuration.SearchPaths.Add(firstRoot);
+        configuration.SearchPaths.Add(secondRoot);
+        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = false,
+            IsLinux = true,
+            CrawlRootAsync = (_, root, _) => Task.FromResult(failRoots
+                ? new RecursiveDiscovery([], [root], new Dictionary<string, string> { [root] = "cause for " + Path.GetFileName(root) })
+                : new RecursiveDiscovery([], [], new Dictionary<string, string>())),
+            OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Recursive roots must not open an index."),
+            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
+            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            CandidateExists = RepositoryCandidateProbe.Exists,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        });
+        var vm = CreateViewModel();
+        vm.Refresh.DiscoveryCoordinator = coordinator;
+
+        await vm.Refresh.HardRefreshAsync();
+
+        var causes = vm.ErrorLog.Entries.Select(entry => entry.Message)
+            .Where(message => message.StartsWith("Discovery error on ", StringComparison.Ordinal)).ToArray();
+        if (failRoots)
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(causes, Has.Length.EqualTo(2));
+                Assert.That(causes, Has.One.Contain("cause for first").And.Contain(firstRoot));
+                Assert.That(causes, Has.One.Contain("cause for second").And.Contain(secondRoot));
+            }
+        }
+        else
+        {
+            Assert.That(causes, Is.Empty);
+        }
+    }
+
     [TestCase(true, false)]
     [TestCase(false, false)]
     [TestCase(false, true)]

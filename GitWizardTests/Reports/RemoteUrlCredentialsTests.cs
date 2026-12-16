@@ -46,6 +46,46 @@ public class RemoteUrlCredentialsTests
         }
     }
 
+    [TestCase("git+ssh://user:secret@host/path", "git+ssh://host/path")]
+    [TestCase("a-b.c://user:secret@host/path", "a-b.c://host/path")]
+    [TestCase("1a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("-a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("+a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase(".a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("_a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase(" https://user:secret@host/path", "https://host/path")]
+    [TestCase("ext::-a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("-a://user:sec/ret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    public void WithoutUserInfo_NeverShowsPasswordForSchemeShapes(string configuredUrl, string displayUrl)
+    {
+        var actual = RemoteUrlDisplay.WithoutUserInfo(configuredUrl);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(actual, Is.EqualTo(displayUrl));
+            Assert.That(actual, Does.Not.Contain("secret").And.Not.Contain("ret@"));
+        }
+    }
+
+    [TestCase("git@host:x")]
+    [TestCase("git@host:x://y")]
+    [TestCase("C:/repos/x")]
+    [TestCase("../a://b")]
+    [TestCase("https://host/x@mirror")]
+    public void WithoutUserInfo_LeavesCredentialFreeRemotesUnchanged(string configuredUrl) =>
+        Assert.That(RemoteUrlDisplay.WithoutUserInfo(configuredUrl), Is.EqualTo(configuredUrl));
+
+    [Test]
+    public void InMessage_RemovesRawUrlThatFailsClosed()
+    {
+        const string rawUrl = "-a://user:secret@host/path";
+        var displayUrl = RemoteUrlDisplay.WithoutUserInfo(rawUrl);
+
+        var message = RemoteUrlDisplay.InMessage($"Could not fetch {rawUrl}", rawUrl, displayUrl);
+
+        Assert.That(message, Is.EqualTo($"Could not fetch {GitWizardRepository.InvalidRemoteUrl}"));
+    }
+
     [TestCase(RawUrl, DisplayUrl, TestName = "TagInventory_RemoteFailureUsesDisplayUrl_Issue642")]
     [TestCase("https::" + RawUrl, "https::" + DisplayUrl)]
     public void TagInventory_RemoteFailureUsesDisplayUrl(string configuredUrl, string displayUrl)

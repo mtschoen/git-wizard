@@ -34,8 +34,17 @@ internal static class RemoteUrlDisplay
             return (addressOffset == 0 ? sanitizedAddress : string.Concat(url.AsSpan(0, addressOffset), sanitizedAddress), sshTarget);
         }
 
-        // An unparseable scheme URL may still contain credentials. Leave scp syntax and paths alone.
-        return (TryGetSchemePrefixLength(address, "://", out _) ? GitWizardRepository.InvalidRemoteUrl : url, null);
+        // Fail closed: an unparseable address is replaced when it has a Git scheme prefix, or when any '@' follows
+        // a "://" anywhere in it (a raw password may contain '/'). Other scp syntax and paths stay as written.
+        return (TryGetSchemePrefixLength(address, "://", out _) || HasUserInfoAfterSchemeDelimiter(url)
+            ? GitWizardRepository.InvalidRemoteUrl
+            : url, null);
+    }
+
+    static bool HasUserInfoAfterSchemeDelimiter(string value)
+    {
+        var delimiterIndex = value.IndexOf("://", StringComparison.Ordinal);
+        return delimiterIndex >= 0 && value.IndexOf('@', delimiterIndex + 3) >= 0;
     }
 
     static bool TryGetSchemePrefixLength(ReadOnlySpan<char> value, string delimiter, out int prefixLength)

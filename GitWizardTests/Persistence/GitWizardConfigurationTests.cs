@@ -14,7 +14,7 @@ public class GitWizardConfigurationTests
     {
 
         // Redirect the data dir to a temp folder so GetGlobalConfigurationPath() resolves there,
-        // NOT the real ~/.GitWizard. Without this, SaveGlobalConfiguration_SavesConfiguration writes
+        // NOT the real ~/.GitWizard. Without this, saving global configuration writes
         // "/global/test" to the user's real config.json (and the Get*GlobalConfiguration tests read
         // it). Mirrors the sibling classes (SettingsViewModelTests, AsyncFileIOTests,
         // GitWizardReportAdditionalTests). LocalFilesSandbox creates the temp dir, so it also
@@ -71,7 +71,7 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public void Save_WritesValidJson()
+    public async Task Save_WritesValidJson()
     {
         var config = new GitWizardConfiguration
         {
@@ -80,9 +80,9 @@ public class GitWizardConfigurationTests
         };
         var jsonPath = Path.Combine(_tempRoot!, "test_config.json");
 
-        config.Save(jsonPath);
+        await config.SaveAsync(jsonPath);
 
-        var json = File.ReadAllText(jsonPath);
+        var json = await File.ReadAllTextAsync(jsonPath);
         Assert.That(json, Does.Contain("custom/search"));
     }
 
@@ -130,15 +130,15 @@ public class GitWizardConfigurationTests
     }
 
     [TestCaseSource(nameof(RoundTripCases))]
-    public void Save_RoundTripsProperty(RoundTripCase roundTripCase)
+    public async Task Save_RoundTripsProperty(RoundTripCase roundTripCase)
     {
         var config = new GitWizardConfiguration();
         roundTripCase.Configure(config);
         var jsonPath = Path.Combine(_tempRoot!, "round_trip.json");
 
-        config.Save(jsonPath);
-        var json = File.ReadAllText(jsonPath);
-        var loaded = GitWizardConfiguration.GetConfigurationAtPath(jsonPath);
+        await config.SaveAsync(jsonPath);
+        var json = await File.ReadAllTextAsync(jsonPath);
+        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(jsonPath);
 
         Assert.That(loaded, Is.Not.Null, "GetConfigurationAtPath returned null for a saved configuration.");
 
@@ -155,14 +155,14 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public void Save_OmitsNullProperties()
+    public async Task Save_OmitsNullProperties()
     {
         var config = new GitWizardConfiguration();
         var jsonPath = Path.Combine(_tempRoot!, "null_omission.json");
 
-        config.Save(jsonPath);
+        await config.SaveAsync(jsonPath);
 
-        var json = File.ReadAllText(jsonPath);
+        var json = await File.ReadAllTextAsync(jsonPath);
         // DefaultIgnoreCondition = WhenWritingDefault omits null (the default for the
         // nullable properties), and reading the file back pins that Save created it.
         using (Assert.EnterMultipleScope())
@@ -175,14 +175,14 @@ public class GitWizardConfigurationTests
 
     [TestCase(2)]
     [TestCase(4)]
-    public void Save_CreatesMissingDirectories(int depth)
+    public async Task Save_CreatesMissingDirectories(int depth)
     {
         var config = new GitWizardConfiguration();
         var segments = Enumerable.Range(1, depth).Select(level => $"level{level}").ToArray();
         var directory = Path.Combine([_tempRoot!, .. segments]);
         var jsonPath = Path.Combine(directory, "config.json");
 
-        config.Save(jsonPath);
+        await config.SaveAsync(jsonPath);
 
         using (Assert.EnterMultipleScope())
         {
@@ -220,16 +220,16 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public void SaveGlobalConfiguration_SavesConfiguration()
+    public async Task SaveAsync_CanWriteGlobalConfiguration()
     {
         var config = new GitWizardConfiguration
         {
             SearchPaths = { "/global/test" }
         };
 
-        GitWizardConfiguration.SaveGlobalConfiguration(config);
+        await config.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath());
 
-        var loaded = GitWizardConfiguration.GetGlobalConfiguration();
+        var loaded = await GitWizardConfiguration.GetGlobalConfigurationAsync();
         Assert.That(loaded.SearchPaths, Does.Contain("/global/test"));
     }
 
@@ -381,15 +381,15 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
-    public void GetConfigurationAtPath_ReturnsLoadedConfiguration()
+    public async Task GetConfigurationAtPath_ReturnsLoadedConfiguration()
     {
         TestUtilities.ResetStaticCaches();
 
         var configPath = Path.Combine(_tempRoot!, "load_test.json");
         var config = new GitWizardConfiguration { SearchPaths = { "/dup" } };
-        config.Save(configPath);
+        await config.SaveAsync(configPath);
 
-        var loaded = GitWizardConfiguration.GetConfigurationAtPath(configPath);
+        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(configPath);
         Assert.That(loaded, Is.Not.Null);
         Assert.That(loaded!.SearchPaths, Does.Contain("/dup"));
     }

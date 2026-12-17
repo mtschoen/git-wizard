@@ -10,25 +10,26 @@ namespace GitWizard.Discovery;
 /// <see cref="GitWizardRepository.ComputeDirectorySize" /> reports. A repository the index cannot size
 /// completely, or that no MFT scan covers (a non-NTFS volume, a walk), has no entry and the caller walks it instead.
 /// </summary>
-static class RepositorySizeCalculator
+sealed class RepositorySizeCalculator(int unknownSizeFileLimit)
 {
     const int CancellationCheckInterval = 4096;
+    internal static RepositorySizeCalculator Default { get; } = new(10000);
 
     /// <summary>
     /// Most files without an index size a repository may hold before it is walked instead. Fewer are completed by
     /// reading just those files' lengths from the file system, so a few odd files do not cost a full walk.
     /// </summary>
-    internal static int UnknownSizeFileLimit { get; set; } = 10000;
+    internal int UnknownSizeFileLimit { get; } = unknownSizeFileLimit;
 
     /// <summary>Reads one file's length from the file system; null when it cannot be read. Tests replace it.</summary>
     internal static Func<string, long?> ReadFileLength { get; set; } = ReadLengthFromFileSystem;
 
-    public static IReadOnlyDictionary<string, long> Compute(
+    public IReadOnlyDictionary<string, long> Compute(
         FileIndexSet index, IReadOnlyCollection<string> repositoryPaths, CancellationToken cancellationToken)
     {
         var sizes = new Dictionary<string, long>(WatchPath.StringComparer);
         var remaining = repositoryPaths.ToHashSet(WatchPath.StringComparer);
-        var summary = new RepositorySizeSummary(repositoryPaths.Count);
+        var summary = new RepositorySizeSummary(repositoryPaths.Count, UnknownSizeFileLimit);
         foreach (var member in index.Indices)
         {
             try
@@ -117,7 +118,7 @@ static class RepositorySizeCalculator
             Block: { IsCapacityExhausted: false, AccessDeniedSubtreeCount: 0 }
         };
 
-    static List<(string Path, long Size)> SumMember(
+    List<(string Path, long Size)> SumMember(
         FileIndex member, List<(string Path, FileEntry Entry)> located, RepositorySizeSummary summary,
         CancellationToken cancellationToken)
     {
@@ -150,7 +151,7 @@ static class RepositorySizeCalculator
             }
             else
             {
-                (unknown[owner] ??= new UnknownSizeFiles()).Add(file.Path);
+                (unknown[owner] ??= new UnknownSizeFiles(UnknownSizeFileLimit)).Add(file.Path);
             }
         }
 
@@ -163,7 +164,7 @@ static class RepositorySizeCalculator
                 totals[enclosing] += totals[position];
                 if (unknown[position] is { } inherited)
                 {
-                    (unknown[enclosing] ??= new UnknownSizeFiles()).Merge(inherited);
+                    (unknown[enclosing] ??= new UnknownSizeFiles(UnknownSizeFileLimit)).Merge(inherited);
                 }
             }
         }
@@ -176,7 +177,7 @@ static class RepositorySizeCalculator
 
     // A repository whose index lacks a few file sizes is completed from the file system; one with too many, or one
     // whose odd files cannot be read, is left out so the caller walks it.
-    static long? TryCompleteTotal(long indexedTotal, UnknownSizeFiles? unknown, RepositorySizeSummary summary)
+    long? TryCompleteTotal(long indexedTotal, UnknownSizeFiles? unknown, RepositorySizeSummary summary)
     {
         if (unknown is null)
         {
@@ -207,7 +208,7 @@ static class RepositorySizeCalculator
 
     // The files under one repository whose index rows carry no size. Paths stop accumulating past the limit,
     // because such a repository is walked and the count alone says why.
-    sealed class UnknownSizeFiles
+    sealed class UnknownSizeFiles(int limit)
     {
         public List<string> Paths { get; } = [];
         public long Count { get; private set; }
@@ -215,7 +216,7 @@ static class RepositorySizeCalculator
         public void Add(string path)
         {
             Count++;
-            if (Paths.Count < UnknownSizeFileLimit)
+            if (Paths.Count < limit)
             {
                 Paths.Add(path);
             }
@@ -224,7 +225,7 @@ static class RepositorySizeCalculator
         public void Merge(UnknownSizeFiles other)
         {
             Count += other.Count;
-            Paths.AddRange(other.Paths.Take(UnknownSizeFileLimit - Paths.Count));
+            Paths.AddRange(other.Paths.Take(limit - Paths.Count));
         }
     }
 

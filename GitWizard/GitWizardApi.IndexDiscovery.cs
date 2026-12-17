@@ -218,7 +218,7 @@ public static partial class GitWizardApi
             var current = directory;
             for (var level = 0; level < depth; level++)
             {
-                if (CandidateAdmissionPolicy.HasHiddenAttribute(current.Attributes))
+                if (current.Attributes.HasFlag(FileAttributes.Hidden))
                 {
                     return true;
                 }

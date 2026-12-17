@@ -11,6 +11,17 @@ public partial class GitWizardRepository
         exception.Message.StartsWith("repository path '", StringComparison.Ordinal) &&
         exception.Message.EndsWith("' is not owned by current user", StringComparison.Ordinal);
 
+    internal static void LogRepositoryOpenException(string repositoryPath, Exception exception)
+    {
+        if (IsOwnershipBlocked(exception))
+        {
+            GitWizardLog.Log($"{OwnershipBlockedError}: {repositoryPath}", GitWizardLog.LogType.Warning);
+            return;
+        }
+
+        GitWizardLog.LogException(exception, $"Exception opening repository at {repositoryPath}");
+    }
+
     static bool TryFormatUnsupportedFormatError(Exception exception, out string refreshError)
     {
         if (exception is LibGit2SharpException)

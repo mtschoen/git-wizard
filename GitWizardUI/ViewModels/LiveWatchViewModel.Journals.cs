@@ -170,11 +170,11 @@ public sealed partial class LiveWatchViewModel
         var previousRows = JournalWarnings.ToArray();
         var resolvedRows = previousRows.Where(row => row.IsResolved).ToList();
         JournalWarnings.Clear();
-        var ignoredSerials = GitWizardConfiguration.GetGlobalConfiguration().IgnoredJournalWarnings;
+        var configuration = GitWizardConfiguration.GetGlobalConfiguration();
         var grower = controller.Source as IUsnJournalGrower;
         foreach (var warning in controller.ScanWarnings.OrderBy(warning => warning.DriveLetter, StringComparer.OrdinalIgnoreCase))
         {
-            if (ignoredSerials.Contains(warning.VolumeSerial))
+            if (configuration.IsJournalWarningIgnored(warning.VolumeSerial))
             {
                 continue;
             }

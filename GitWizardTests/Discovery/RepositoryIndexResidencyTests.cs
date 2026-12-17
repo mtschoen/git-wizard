@@ -34,7 +34,7 @@ public class RepositoryIndexResidencyTests
         // ThrowIfCancellationRequested runs before Compute reads the member, so only the per-member
         // finally calling ReleaseResidentPages on the disposed index surfaces ObjectDisposedException.
         Assert.That(
-            () => RepositorySizeCalculator.Compute(
+            () => RepositorySizeCalculator.Default.Compute(
                 new FileIndexSet([disposed]), [], new CancellationToken(canceled: true)),
             Throws.TypeOf<ObjectDisposedException>());
     }
@@ -43,7 +43,7 @@ public class RepositoryIndexResidencyTests
     {
         var compute = typeof(RepositorySizeCalculator).GetMethod(
             nameof(RepositorySizeCalculator.Compute),
-            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
         var body = compute.GetMethodBody()!;
         var instructions = DecodeInstructions(compute);
 

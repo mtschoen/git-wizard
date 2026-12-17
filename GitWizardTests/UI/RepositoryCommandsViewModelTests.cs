@@ -22,11 +22,11 @@ public class RepositoryCommandsViewModelTests
             => throw new InvalidOperationException("dialog host is gone");
     }
 
-    static void ConfigureForkPath(string forkPath)
+    static Task ConfigureForkPathAsync(string forkPath)
     {
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         configuration.ForkPath = forkPath;
-        GitWizardConfiguration.SaveGlobalConfiguration(configuration);
+        return configuration.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath());
     }
 
     [Test]
@@ -47,7 +47,7 @@ public class RepositoryCommandsViewModelTests
         using var sandbox = new LocalFilesSandbox();
         using var repositoryDirectory = new TempDirectory();
         var forkPath = Path.Combine(sandbox.Path, "missing", "Fork.exe");
-        ConfigureForkPath(forkPath);
+        await ConfigureForkPathAsync(forkPath);
         var dialogs = new StubUserDialogs();
         await using var viewModel = TestViewModels.Create(dialogs: dialogs);
 
@@ -68,7 +68,7 @@ public class RepositoryCommandsViewModelTests
         using var repositoryDirectory = new TempDirectory();
         var notAProgram = Path.Combine(sandbox.Path, "Fork.exe");
         await File.WriteAllTextAsync(notAProgram, "this is not an executable");
-        ConfigureForkPath(notAProgram);
+        await ConfigureForkPathAsync(notAProgram);
         var dialogs = new StubUserDialogs();
         await using var viewModel = TestViewModels.Create(dialogs: dialogs);
 

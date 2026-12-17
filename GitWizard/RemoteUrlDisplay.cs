@@ -2,6 +2,11 @@ namespace GitWizard;
 
 internal static class RemoteUrlDisplay
 {
+    /// <summary>
+    /// Placeholder stored in <see cref="GitWizardRepository.RemoteUrls"/> when a scheme URL cannot be parsed safely.
+    /// </summary>
+    internal const string InvalidRemoteUrl = "[invalid remote URL]";
+
     internal static string WithoutUserInfo(string url) => Parse(url).DisplayUrl;
 
     internal static (string DisplayUrl, (string Account, string Path)? SshTarget) Parse(string url)
@@ -37,7 +42,7 @@ internal static class RemoteUrlDisplay
         // Fail closed: an unparseable address is replaced when it has a Git scheme prefix, or when any '@' follows
         // a "://" anywhere in it (a raw password may contain '/'). Other scp syntax and paths stay as written.
         return (TryGetSchemePrefixLength(address, "://", out _) || HasUserInfoAfterSchemeDelimiter(url)
-            ? GitWizardRepository.InvalidRemoteUrl
+            ? InvalidRemoteUrl
             : url, null);
     }
 

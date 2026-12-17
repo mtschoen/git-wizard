@@ -24,7 +24,7 @@ static class DiskHiddenAncestors
             {
                 try
                 {
-                    if (CandidateAdmissionPolicy.HasHiddenAttribute(File.GetAttributes(directory)))
+                    if (File.GetAttributes(directory).HasFlag(FileAttributes.Hidden))
                     {
                         return true;
                     }

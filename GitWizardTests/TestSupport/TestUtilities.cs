@@ -43,14 +43,6 @@ public static class TestUtilities
             return;
         }
 
-        // A fire-and-forget config write can still be in flight when the test ends: e.g.
-        // SettingsViewModel mutations (and its constructor) call SaveImmediate(), which runs
-        // GitWizardConfiguration.SaveGlobalConfigurationAsync -> File.WriteAllTextAsync(config.json)
-        // without being awaited. Deleting the temp home while that write holds config.json throws
-        // IOException "the process cannot access the file ... because it is being used by another
-        // process" - flaky under CI timing, never reproduced locally. The cleanup is best effort and
-        // reports what it could not delete (a throwaway temp dir must not red CI); the run-root
-        // teardown tries again and reports any remaining failure when the assembly finishes.
         TempDirectoryCleanup.DeleteOrReport(temp);
     }
 

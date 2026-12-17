@@ -112,20 +112,20 @@ public partial class SettingsWindow : Window
         => _ = _viewModel.AddSearchPathAsync().RunAndLogFaults("Adding a search path");
 
     void RemoveSearchPath_Click(object? sender, RoutedEventArgs e)
-        => _viewModel.RemoveSelectedSearchPath();
+        => _ = _viewModel.RemoveSelectedSearchPathAsync().RunAndLogFaults("Removing a search path");
 
     void AddIgnoredPath_Click(object? sender, RoutedEventArgs e)
         => _ = _viewModel.AddIgnoredPathAsync().RunAndLogFaults("Adding an ignored path");
 
     void RemoveIgnoredPath_Click(object? sender, RoutedEventArgs e)
-        => _viewModel.RemoveSelectedIgnoredPath();
+        => _ = _viewModel.RemoveSelectedIgnoredPathAsync().RunAndLogFaults("Removing an ignored path");
 
     // The bound TextBox has already written NewSearch/IgnoredPath by the time the click fires.
     void AddTypedSearchPath_Click(object? sender, RoutedEventArgs e)
-        => _viewModel.AddSearchPath();
+        => _ = _viewModel.AddTypedSearchPathAsync().RunAndLogFaults("Adding a search path");
 
     void AddTypedIgnoredPath_Click(object? sender, RoutedEventArgs e)
-        => _viewModel.AddIgnoredPath();
+        => _ = _viewModel.AddTypedIgnoredPathAsync().RunAndLogFaults("Adding an ignored path");
 
     // Enter in the typed-path boxes adds the path, same as the row's Add button.
     // Two-way binding has already written NewSearch/IgnoredPath by the time KeyDown fires.
@@ -136,7 +136,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _viewModel.AddSearchPath();
+        AddTypedSearchPath_Click(sender, e);
         e.Handled = true;
     }
 
@@ -147,10 +147,10 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _viewModel.AddIgnoredPath();
+        AddTypedIgnoredPath_Click(sender, e);
         e.Handled = true;
     }
 
     void ResetToDefaults_Click(object? sender, RoutedEventArgs e)
-        => _viewModel.ResetToDefaults();
+        => _ = _viewModel.ResetToDefaultsAsync().RunAndLogFaults("Resetting settings");
 }

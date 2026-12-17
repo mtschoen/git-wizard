@@ -179,23 +179,14 @@ public class RepositorySizeCalculatorTests
         var sibling = CreateRepositoryDirectory("sibling");
         WriteFile(Path.Combine("outer", "a", UnsizedFileName), 50);
         WriteFile(Path.Combine("outer", "b", UnsizedFileName), 60);
-        var previousLimit = RepositorySizeCalculator.UnknownSizeFileLimit;
-        RepositorySizeCalculator.UnknownSizeFileLimit = 1;
-        try
-        {
-            var (inventory, sizes, log) = await DiscoverWithLogAsync();
+        var (inventory, sizes, log) = await DiscoverWithLogAsync(new RepositorySizeCalculator(1).Compute);
 
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(inventory.Paths, Is.EquivalentTo([outer, sibling]));
-                Assert.That(sizes.Keys, Is.EqualTo([sibling]));
-                Assert.That(log, Does.Contain(
-                    "1 of 2 from the index; 1 walked (1 more unknown-size files than the 1 read limit (2 file(s)))."));
-            }
-        }
-        finally
+        using (Assert.EnterMultipleScope())
         {
-            RepositorySizeCalculator.UnknownSizeFileLimit = previousLimit;
+            Assert.That(inventory.Paths, Is.EquivalentTo([outer, sibling]));
+            Assert.That(sizes.Keys, Is.EqualTo([sibling]));
+            Assert.That(log, Does.Contain(
+                "1 of 2 from the index; 1 walked (1 more unknown-size files than the 1 read limit (2 file(s)))."));
         }
     }
 
@@ -292,7 +283,7 @@ public class RepositorySizeCalculatorTests
         var uncovered = Path.Combine(Path.GetPathRoot(_files.TreePath)!, "outside-every-index", "repo");
 
         var (_, sizes, log) = await DiscoverWithLogAsync((index, paths, token) =>
-            RepositorySizeCalculator.Compute(index, [.. paths, missing, uncovered], token));
+            RepositorySizeCalculator.Default.Compute(index, [.. paths, missing, uncovered], token));
 
         using (Assert.EnterMultipleScope())
         {
@@ -485,7 +476,7 @@ public class RepositorySizeCalculatorTests
             {
                 DiscoveryCoordinator = CreateCoordinator((index, paths, cancellationToken) =>
                 {
-                    batchSizes = RepositorySizeCalculator.Compute(index, paths, cancellationToken);
+                    batchSizes = RepositorySizeCalculator.Default.Compute(index, paths, cancellationToken);
                     sizeStarted.TrySetResult();
                     releaseSize.Task.GetAwaiter().GetResult();
                     return batchSizes;

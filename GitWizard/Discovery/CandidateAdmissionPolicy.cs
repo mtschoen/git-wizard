@@ -29,8 +29,6 @@ readonly partial record struct CandidateAdmissionPolicy(
 
     static bool IsDotPrefixed(string directoryName) => directoryName.StartsWith('.');
 
-    public static bool HasHiddenAttribute(FileAttributes attributes) => attributes.HasFlag(FileAttributes.Hidden);
-
     bool IsIgnored(WatchPath path) => IgnoredRoots.Any(path.IsUnderOrEqual);
 
     /// <summary>

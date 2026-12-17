@@ -8,6 +8,8 @@ public class GitWizardConfiguration : IJsonOnDeserialized
 {
     static GitWizardConfiguration? _globalConfiguration;
     static readonly Lock ConfigurationLock = new();
+    readonly Lock _saveLock = new();
+    Task _lastSave = Task.CompletedTask;
     SortedSet<ulong>? _legacyIgnoredJournalWarningsV2;
 
     internal static void ResetGlobalConfiguration()
@@ -84,40 +86,19 @@ public class GitWizardConfiguration : IJsonOnDeserialized
     {
         lock (ConfigurationLock)
         {
-            _globalConfiguration ??= GetConfigurationAtPath(GetGlobalConfigurationPath())
-                                     ?? CreateDefaultConfiguration();
+            return _globalConfiguration ??= GetConfigurationAtPath(GetGlobalConfigurationPath())
+                                             ?? CreateDefaultConfiguration();
         }
-
-        return _globalConfiguration;
     }
 
-    public static void SaveGlobalConfiguration(GitWizardConfiguration configuration)
-    {
-        configuration.Save(GetGlobalConfigurationPath());
-    }
+    public Task IgnoreJournalWarningAsync(ulong volumeSerial) =>
+        QueueSave(GetGlobalConfigurationPath(), volumeSerial, CancellationToken.None);
 
-    public static Task SaveGlobalConfigurationAsync(GitWizardConfiguration configuration)
+    public bool IsJournalWarningIgnored(ulong volumeSerial)
     {
-        return configuration.SaveAsync(GetGlobalConfigurationPath());
-    }
-
-    public async Task IgnoreJournalWarningAsync(ulong volumeSerial)
-    {
-        var added = IgnoredJournalWarnings.Add(volumeSerial);
-        try
+        lock (_saveLock)
         {
-            var path = GetGlobalConfigurationPath();
-            Directory.CreateDirectory(GitWizardApi.GetLocalFilesPath());
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(this, SerializerOptions)).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (added)
-            {
-                IgnoredJournalWarnings.Remove(volumeSerial);
-            }
-
-            throw;
+            return IgnoredJournalWarnings.Contains(volumeSerial);
         }
     }
 
@@ -183,61 +164,73 @@ public class GitWizardConfiguration : IJsonOnDeserialized
         return configuration;
     }
 
-    public void Save(string path)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
+    public Task SaveAsync(string path, CancellationToken cancellationToken = default) =>
+        QueueSave(path, null, cancellationToken);
 
-        try
+    Task QueueSave(string path, ulong? ignoredVolumeSerial, CancellationToken cancellationToken)
+    {
+        lock (_saveLock)
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(this, SerializerOptions));
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Error: Failed to save configuration to path: {path}.");
+            var snapshot = new GitWizardConfiguration
+            {
+                SearchPaths = new SortedSet<string>(SearchPaths, SearchPaths.Comparer),
+                IgnoredPaths = new SortedSet<string>(IgnoredPaths, IgnoredPaths.Comparer),
+                ForkPath = ForkPath,
+                SkipHiddenDirectories = SkipHiddenDirectories,
+                IncludeTempDirectories = IncludeTempDirectories
+            };
+            var previous = _lastSave;
+            _lastSave = Task.Run(
+                () => WriteAfterAsync(previous, snapshot, path, ignoredVolumeSerial, cancellationToken),
+                CancellationToken.None);
+            return _lastSave;
         }
     }
 
-    public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
+    async Task WriteAfterAsync(Task previous, GitWizardConfiguration snapshot, string path, ulong? ignoredVolumeSerial,
+        CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+        // A save runs after its predecessor even when the predecessor failed or was cancelled.
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await WriteSnapshotAsync(snapshot, path, ignoredVolumeSerial, cancellationToken).ConfigureAwait(false);
+    }
+
+    async Task WriteSnapshotAsync(GitWizardConfiguration snapshot, string path, ulong? ignoredVolumeSerial,
+        CancellationToken cancellationToken)
+    {
+        lock (_saveLock)
         {
-            Directory.CreateDirectory(directory);
+            snapshot.IgnoredJournalWarnings.UnionWith(IgnoredJournalWarnings);
         }
 
-        try
+        if (ignoredVolumeSerial is { } serial)
         {
-            var jsonText = JsonSerializer.Serialize(this, SerializerOptions);
-            await File.WriteAllTextAsync(path, jsonText, cancellationToken).ConfigureAwait(false);
+            snapshot.IgnoredJournalWarnings.Add(serial);
         }
-        catch (Exception exception)
+
+        await GitWizardReport.WriteAtomicAsync(path, (stream, token) =>
+            JsonSerializer.SerializeAsync(stream, snapshot, SerializerOptions, token), cancellationToken).ConfigureAwait(false);
+        if (ignoredVolumeSerial is { } savedSerial)
         {
-            GitWizardLog.LogException(exception, $"Error: Failed to save configuration to path: {path}.");
+            lock (_saveLock)
+            {
+                IgnoredJournalWarnings.Add(savedSerial);
+            }
         }
     }
 
     public static async Task<GitWizardConfiguration> GetGlobalConfigurationAsync(CancellationToken cancellationToken = default)
     {
-        if (_globalConfiguration != null)
+        if (Volatile.Read(ref _globalConfiguration) is { } current)
         {
-            return _globalConfiguration;
-        }
-
-        lock (ConfigurationLock)
-        {
-            if (_globalConfiguration != null)
-            {
-                return _globalConfiguration;
-            }
+            return current;
         }
 
         var config = await LoadConfigurationAsync(cancellationToken).ConfigureAwait(false);
-        _globalConfiguration = config ?? CreateDefaultConfiguration();
-        return _globalConfiguration;
+        lock (ConfigurationLock)
+        {
+            return _globalConfiguration ??= config ?? CreateDefaultConfiguration();
+        }
     }
 
     static Task<GitWizardConfiguration?> LoadConfigurationAsync(CancellationToken cancellationToken)

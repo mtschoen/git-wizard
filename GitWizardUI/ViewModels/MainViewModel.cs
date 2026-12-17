@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Watch;
@@ -11,8 +10,6 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
     readonly IUiDispatcher _ui;
     readonly IUserDialogs _dialogs;
-
-    public static string? GlobalUserEmail { get; private set; }
 
     public StatusHeaderViewModel StatusHeader { get; } = new();
 
@@ -70,37 +67,6 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
                 PreparedDiscoveryIndex.CaptureActiveCacheSessions(LiveWatch.Controller?.Source as IndexVolumeChangeSource)),
             () => MftIndexCacheMaintenance.Clear(GitWizardApi.GetLocalFilesPath()),
             LiveWatch);
-    }
-
-    // Read the global git user.email once per session for the "My Repositories" filter.
-    internal static async Task EnsureGlobalUserEmailAsync()
-    {
-        if (GlobalUserEmail != null)
-        {
-            return;
-        }
-
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "git",
-                Arguments = "config --global user.email",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var process = Process.Start(startInfo);
-            if (process != null)
-            {
-                GlobalUserEmail = (await process.StandardOutput.ReadToEndAsync()).Trim();
-            }
-        }
-        catch (Exception exception)
-        {
-            // Could not read global git user.email; the email filter just will not match.
-            GitWizardLog.Log($"Could not read global git user.email: {exception.Message}", GitWizardLog.LogType.Verbose);
-        }
     }
 
     /// <summary>

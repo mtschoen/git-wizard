@@ -118,7 +118,7 @@ public static partial class GitWizardApi
         }
         catch (Exception exception)
         {
-            LogRepositoryOpenException(repositoryPath, exception);
+            GitWizardRepository.LogRepositoryOpenException(repositoryPath, exception);
         }
     }
 
@@ -181,16 +181,5 @@ public static partial class GitWizardApi
         {
             GitWizardLog.LogException(exception, $"Exception enumerating submodules for {repositoryPath}");
         }
-    }
-
-    internal static void LogRepositoryOpenException(string repositoryPath, Exception exception)
-    {
-        if (GitWizardRepository.IsOwnershipBlocked(exception))
-        {
-            GitWizardLog.Log($"{GitWizardRepository.OwnershipBlockedError}: {repositoryPath}", GitWizardLog.LogType.Warning);
-            return;
-        }
-
-        GitWizardLog.LogException(exception, $"Exception opening repository at {repositoryPath}");
     }
 }

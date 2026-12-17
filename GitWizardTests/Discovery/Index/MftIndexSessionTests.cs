@@ -16,10 +16,15 @@ public class MftIndexSessionTests
         await using var broker = new BlockBrokerFixture();
         files.AddMarker("repo");
         await File.WriteAllTextAsync(Path.Combine(files.TreePath, "repo", ".git", "private-object"), "content");
+        var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         await using var session = await MftIndexSession.OpenAsync(
             [RootKey.FromDirectory(files.TreePath)], broker.CreateSession(),
             new MftIndexSession.CacheSelection(files.BlockDirectory, CacheMode.Disabled), null, CancellationToken.None,
-            options => files.ConfigureOptions(options) with { MftSource = null, Producer = producer });
+            options => files.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration)) with
+            {
+                MftSource = null,
+                Producer = producer
+            });
 
         using (Assert.EnterMultipleScope())
         {

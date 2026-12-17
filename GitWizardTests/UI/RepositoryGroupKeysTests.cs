@@ -56,7 +56,7 @@ public class RepositoryGroupKeysTests
     public void FindRenamedRepo_ReturnsTheOtherCloneSharingARemote()
     {
         var errored = new GitWizardRepository("C:/old/name");
-        errored.RefreshRemoteUrls([GitWizardRepository.InvalidRemoteUrl, "https://github.com/user/repo.git"]);
+        errored.RefreshRemoteUrls([RemoteUrlDisplay.InvalidRemoteUrl, "https://github.com/user/repo.git"]);
         var healthy = new Dictionary<string, GitWizardRepository>
         {
             ["C:/old/name"] = errored,

@@ -77,7 +77,7 @@ public class SettingsViewModelTests
     }
 
     [TestCaseSource(nameof(PropertyNotificationCases))]
-    public void PropertySetter_SetsValueAndTriggersNotification(
+    public async Task PropertySetter_SetsValueAndTriggersNotification(
         string propertyName,
         Action<SettingsViewModel, object> setProperty,
         Func<SettingsViewModel, object> getProperty,
@@ -90,6 +90,7 @@ public class SettingsViewModelTests
         vm.PropertyChanged += (_, e) => changedNames.Add(e.PropertyName);
 
         setProperty(vm, value);
+        await vm.SaveAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -100,14 +101,14 @@ public class SettingsViewModelTests
     }
 
     [Test]
-    public void AddSearchPath_AddsNonEmptyPath()
+    public async Task AddSearchPath_AddsNonEmptyPath()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
 
         var initialCount = vm.SearchPaths.Count;
         vm.NewSearchPath = "/added/path";
-        vm.AddSearchPath();
+        await vm.AddTypedSearchPathAsync();
 
         Assert.That(vm.SearchPaths, Has.Count.EqualTo(initialCount + 1));
         using (Assert.EnterMultipleScope())
@@ -122,7 +123,7 @@ public class SettingsViewModelTests
     [TestCase("search", "   ")]
     [TestCase("search", null)]
     [TestCase("ignored", "")]
-    public void AddPath_IgnoresRejectedCandidate(string targetCollection, string? candidatePath)
+    public async Task AddPath_IgnoresRejectedCandidate(string targetCollection, string? candidatePath)
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -133,26 +134,26 @@ public class SettingsViewModelTests
         if (isSearchCollection)
         {
             vm.NewSearchPath = candidatePath ?? vm.SearchPaths[0];
-            vm.AddSearchPath();
+            await vm.AddTypedSearchPathAsync();
         }
         else
         {
             vm.NewIgnoredPath = candidatePath ?? vm.IgnoredPaths[0];
-            vm.AddIgnoredPath();
+            await vm.AddTypedIgnoredPathAsync();
         }
 
         Assert.That(paths, Has.Count.EqualTo(initialCount));
     }
 
     [Test]
-    public void AddIgnoredPath_AddsNonEmptyPath()
+    public async Task AddIgnoredPath_AddsNonEmptyPath()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
 
         var initialCount = vm.IgnoredPaths.Count;
         vm.NewIgnoredPath = "/ignored/added";
-        vm.AddIgnoredPath();
+        await vm.AddTypedIgnoredPathAsync();
 
         Assert.That(vm.IgnoredPaths, Has.Count.EqualTo(initialCount + 1));
         using (Assert.EnterMultipleScope())
@@ -213,7 +214,7 @@ public class SettingsViewModelTests
     }
 
     [Test]
-    public void RemoveSelectedSearchPath_RemovesSelectedPath()
+    public async Task RemoveSelectedSearchPath_RemovesSelectedPath()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -221,13 +222,13 @@ public class SettingsViewModelTests
         vm.SelectedSearchPath = vm.SearchPaths[0];
         var initialCount = vm.SearchPaths.Count;
 
-        vm.RemoveSelectedSearchPath();
+        await vm.RemoveSelectedSearchPathAsync();
 
         Assert.That(vm.SearchPaths, Has.Count.EqualTo(initialCount - 1));
     }
 
     [Test]
-    public void RemoveSelectedSearchPath_IgnoresNullSelection()
+    public async Task RemoveSelectedSearchPath_IgnoresNullSelection()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -235,13 +236,13 @@ public class SettingsViewModelTests
         vm.SelectedSearchPath = null;
         var initialCount = vm.SearchPaths.Count;
 
-        vm.RemoveSelectedSearchPath();
+        await vm.RemoveSelectedSearchPathAsync();
 
         Assert.That(vm.SearchPaths, Has.Count.EqualTo(initialCount));
     }
 
     [Test]
-    public void RemoveSelectedIgnoredPath_RemovesSelectedPath()
+    public async Task RemoveSelectedIgnoredPath_RemovesSelectedPath()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -252,13 +253,13 @@ public class SettingsViewModelTests
         vm.SelectedIgnoredPath = vm.IgnoredPaths[0];
         var initialCount = vm.IgnoredPaths.Count;
 
-        vm.RemoveSelectedIgnoredPath();
+        await vm.RemoveSelectedIgnoredPathAsync();
 
         Assert.That(vm.IgnoredPaths, Has.Count.EqualTo(initialCount - 1));
     }
 
     [Test]
-    public void RemoveSelectedIgnoredPath_IgnoresNullSelection()
+    public async Task RemoveSelectedIgnoredPath_IgnoresNullSelection()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -266,49 +267,55 @@ public class SettingsViewModelTests
         vm.SelectedIgnoredPath = null;
         var initialCount = vm.IgnoredPaths.Count;
 
-        vm.RemoveSelectedIgnoredPath();
+        await vm.RemoveSelectedIgnoredPathAsync();
 
         Assert.That(vm.IgnoredPaths, Has.Count.EqualTo(initialCount));
     }
 
     [Test]
-    public void Save_ExecutesSave()
+    public async Task SaveAsync_ReportsFailureWhenConfigPathIsADirectory()
     {
-        var picker = new StubFolderPicker();
-        var vm = TestViewModels.CreateSettings(folderPicker: picker);
+        var viewModel = TestViewModels.CreateSettings();
+        Directory.CreateDirectory(GitWizardConfiguration.GetGlobalConfigurationPath());
 
-        vm.SearchPaths.Add("/new/search");
-        vm.ForkPath = "/usr/local/bin/fork";
+        var changedProperties = new List<string?>();
+        viewModel.PropertyChanged += (_, arguments) => changedProperties.Add(arguments.PropertyName);
 
-        vm.Save();
+        await viewModel.SaveAsync();
 
-        Assert.That(vm.ForkPath, Is.EqualTo("/usr/local/bin/fork"));
-        var loaded = GitWizardConfiguration.GetGlobalConfiguration();
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(loaded.SearchPaths, Does.Contain("/new/search"));
-            Assert.That(loaded.ForkPath, Is.EqualTo("/usr/local/bin/fork"));
+            Assert.That(changedProperties, Does.Contain(nameof(SettingsViewModel.SaveError)));
+            Assert.That(viewModel.SaveError, Does.Contain("Could not save settings"));
         }
     }
 
     [Test]
-    public async Task SaveAsync_SavesConfiguration()
+    public async Task SaveAsync_PersistsNewestSettings()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
 
-        vm.SearchPaths.Add("/saved/search");
+        vm.SearchPaths.Add("/old/search");
         vm.ForkPath = "/usr/bin/fork";
+        var firstSave = vm.SaveAsync();
 
-        await vm.SaveAsync();
+        vm.SearchPaths.Remove("/old/search");
+        vm.SearchPaths.Add("/saved/search");
+        var latestSave = vm.SaveAsync();
+        await Task.WhenAll(firstSave, latestSave);
 
-        // Configuration should have been saved; reload and verify
-        var loaded = await GitWizardConfiguration.GetGlobalConfigurationAsync();
-        Assert.That(loaded.SearchPaths, Does.Contain("/saved/search"));
+        var loaded = await GitWizardConfiguration.GetConfigurationAtPathAsync(
+            GitWizardConfiguration.GetGlobalConfigurationPath());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded?.SearchPaths, Does.Contain("/saved/search").And.Not.Contain("/old/search"));
+            Assert.That(loaded?.ForkPath, Is.EqualTo("/usr/bin/fork"));
+        }
     }
 
     [Test]
-    public void ResetToDefaults_RestoresDefaultSearchAndIgnoredPaths()
+    public async Task ResetToDefaults_RestoresDefaultSearchAndIgnoredPaths()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
@@ -318,7 +325,7 @@ public class SettingsViewModelTests
         vm.IgnoredPaths.Clear();
         vm.IgnoredPaths.Add("/custom/ignored");
 
-        vm.ResetToDefaults();
+        await vm.ResetToDefaultsAsync();
 
         var defaults = GitWizardConfiguration.CreateDefaultConfiguration();
         using (Assert.EnterMultipleScope())
@@ -345,7 +352,7 @@ public class SettingsViewModelTests
     }
 
     [TestCaseSource(nameof(ResetToDefaultsCases))]
-    public void ResetToDefaults_RestoresPropertyDefaults(
+    public async Task ResetToDefaults_RestoresPropertyDefaults(
         string propertyName,
         Action<SettingsViewModel> deviateFromDefault,
         Func<SettingsViewModel, object> readProperty,
@@ -356,22 +363,23 @@ public class SettingsViewModelTests
         deviateFromDefault(vm);
         Assert.That(readProperty(vm), Is.Not.EqualTo(expectedDefault), "precondition: the property must deviate from its default");
 
-        vm.ResetToDefaults();
+        await vm.ResetToDefaultsAsync();
 
         Assert.That(readProperty(vm), Is.EqualTo(expectedDefault), propertyName);
     }
 
     [Test]
-    public void ResetToDefaults_PersistsAcrossReload()
+    public async Task ResetToDefaults_PersistsAcrossReload()
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
         vm.ForkPath = "/custom/fork";
         vm.SearchPaths.Add("/custom/search");
 
-        vm.ResetToDefaults();
+        await vm.ResetToDefaultsAsync();
 
-        var reloaded = GitWizardConfiguration.GetGlobalConfiguration();
+        var reloaded = (await GitWizardConfiguration.GetConfigurationAtPathAsync(
+            GitWizardConfiguration.GetGlobalConfigurationPath()))!;
         var defaults = GitWizardConfiguration.CreateDefaultConfiguration();
         using (Assert.EnterMultipleScope())
         {

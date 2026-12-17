@@ -15,7 +15,7 @@ public class RepositorySizeCalculatorLimitTests
     public void UnknownSizeFileLimit_Issue485_DefaultAllowsMeasuredStores()
     {
         // Issue 485: six pnpm and uv stores with 1018 to 5249 unknown-size files walked at 1000.
-        Assert.That(RepositorySizeCalculator.UnknownSizeFileLimit, Is.EqualTo(10000));
+        Assert.That(RepositorySizeCalculator.Default.UnknownSizeFileLimit, Is.EqualTo(10000));
     }
 
     [TestCase(2, 1, 70, "1 completed by reading 2 unknown-size file(s) from disk); 0 walked.",
@@ -49,15 +49,13 @@ public class RepositorySizeCalculatorLimitTests
         var previousLogMethod = GitWizardLog.LogMethod;
         var previousSilentMode = GitWizardLog.SilentMode;
         var previousReader = RepositorySizeCalculator.ReadFileLength;
-        var previousLimit = RepositorySizeCalculator.UnknownSizeFileLimit;
         try
         {
             GitWizardLog.LogMethod = message => messages.Enqueue(message ?? string.Empty);
             GitWizardLog.SilentMode = false;
             RepositorySizeCalculator.ReadFileLength = _ => 10;
-            RepositorySizeCalculator.UnknownSizeFileLimit = 2;
 
-            var sizes = RepositorySizeCalculator.Compute(new FileIndexSet([index]), [repository],
+            var sizes = new RepositorySizeCalculator(2).Compute(new FileIndexSet([index]), [repository],
                 CancellationToken.None);
 
             var log = string.Join(Environment.NewLine, messages);
@@ -70,7 +68,6 @@ public class RepositorySizeCalculatorLimitTests
         }
         finally
         {
-            RepositorySizeCalculator.UnknownSizeFileLimit = previousLimit;
             RepositorySizeCalculator.ReadFileLength = previousReader;
             GitWizardLog.LogMethod = previousLogMethod;
             GitWizardLog.SilentMode = previousSilentMode;

@@ -48,14 +48,14 @@ public class RemoteUrlCredentialsTests
 
     [TestCase("git+ssh://user:secret@host/path", "git+ssh://host/path")]
     [TestCase("a-b.c://user:secret@host/path", "a-b.c://host/path")]
-    [TestCase("1a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
-    [TestCase("-a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
-    [TestCase("+a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
-    [TestCase(".a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
-    [TestCase("_a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("1a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
+    [TestCase("-a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
+    [TestCase("+a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
+    [TestCase(".a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
+    [TestCase("_a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
     [TestCase(" https://user:secret@host/path", "https://host/path")]
-    [TestCase("ext::-a://user:secret@host/path", GitWizardRepository.InvalidRemoteUrl)]
-    [TestCase("-a://user:sec/ret@host/path", GitWizardRepository.InvalidRemoteUrl)]
+    [TestCase("ext::-a://user:secret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
+    [TestCase("-a://user:sec/ret@host/path", RemoteUrlDisplay.InvalidRemoteUrl)]
     public void WithoutUserInfo_NeverShowsPasswordForSchemeShapes(string configuredUrl, string displayUrl)
     {
         var actual = RemoteUrlDisplay.WithoutUserInfo(configuredUrl);
@@ -83,7 +83,7 @@ public class RemoteUrlCredentialsTests
 
         var message = RemoteUrlDisplay.InMessage($"Could not fetch {rawUrl}", rawUrl, displayUrl);
 
-        Assert.That(message, Is.EqualTo($"Could not fetch {GitWizardRepository.InvalidRemoteUrl}"));
+        Assert.That(message, Is.EqualTo($"Could not fetch {RemoteUrlDisplay.InvalidRemoteUrl}"));
     }
 
     [TestCase(RawUrl, DisplayUrl, TestName = "TagInventory_RemoteFailureUsesDisplayUrl_Issue642")]

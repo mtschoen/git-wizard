@@ -130,7 +130,7 @@ public sealed partial class IndexVolumeChangeSource
             if (!_publishedWarnings.TryGetValue(letter, out var published) ||
                 !ReferenceEquals(published.Warning.Loss, watch.CheckpointLoss) ||
                 watch.StateVersion < published.StateVersion ||
-                configuration.IgnoredJournalWarnings.Contains(published.Warning.VolumeSerial))
+                configuration.IsJournalWarningIgnored(published.Warning.VolumeSerial))
             {
                 return;
             }
@@ -212,7 +212,7 @@ public sealed partial class IndexVolumeChangeSource
         }
 
         var serial = drive.VolumeSerial;
-        if (serial is null || configuration.IgnoredJournalWarnings.Contains(serial.Value))
+        if (serial is null || configuration.IsJournalWarningIgnored(serial.Value))
         {
             return null;
         }

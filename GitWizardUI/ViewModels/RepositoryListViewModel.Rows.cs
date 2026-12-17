@@ -140,7 +140,7 @@ public sealed partial class RepositoryListViewModel
     // active status filter and the search text. UpdateCompletedRepository reconciles top-level
     // membership in both ungrouped and grouped modes when a status filter is active.
     bool IsVisibleUnderFilters(RepositoryNodeViewModel node) =>
-        node.MatchesFilter(ActiveFilter, MainViewModel.GlobalUserEmail) &&
+        node.MatchesFilter(ActiveFilter, CurrentUserEmail) &&
         (string.IsNullOrWhiteSpace(SearchText) ||
          node.WorkingDirectory.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
 

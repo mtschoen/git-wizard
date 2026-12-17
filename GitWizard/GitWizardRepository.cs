@@ -13,11 +13,6 @@ public partial class GitWizardRepository
     /// </summary>
     internal const string NotAGitRepositoryError = "Not a git repository";
 
-    /// <summary>
-    /// Placeholder stored in <see cref="RemoteUrls"/> when a scheme URL cannot be parsed safely.
-    /// </summary>
-    public const string InvalidRemoteUrl = "[invalid remote URL]";
-
     const int AuthorEmailCommitLimit = 200;
     const int RecentCommitLimit = 10;
 
@@ -378,7 +373,7 @@ public partial class GitWizardRepository
         var remotes = urls.Where(url => !string.IsNullOrEmpty(url)).Select(RemoteUrlDisplay.Parse).ToList();
         RemoteUrls.Clear();
         RemoteUrls.AddRange(remotes.Select(remote => remote.DisplayUrl));
-        RenameRemotes = [.. remotes.Where(remote => remote.DisplayUrl != InvalidRemoteUrl)];
+        RenameRemotes = [.. remotes.Where(remote => remote.DisplayUrl != RemoteUrlDisplay.InvalidRemoteUrl)];
     }
 
     // One revwalk feeds both the "My Repositories" author-email cache and the recent-commit

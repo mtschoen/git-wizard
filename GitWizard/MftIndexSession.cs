@@ -152,7 +152,7 @@ public sealed partial class MftIndexSession : IAsyncDisposable
     {
         // The session stays lazy in both cache modes: a warm or snapshot open never launches the broker,
         // while a later watch or explicit rescan connects through the same owned session.
-        return Discovery.EnumerationDiscovery.ConfigureWalk(new FileIndexOptions
+        return new FileIndexOptions
         {
             Root = root,
             CacheDirectory = cache.Directory,
@@ -161,7 +161,7 @@ public sealed partial class MftIndexSession : IAsyncDisposable
             MftSource = indexSource,
             ScanProgress = progress,
             Diagnostics = diagnostics.Report
-        }, new GitWizardConfiguration());
+        };
     }
 
     static Dictionary<string, string> CollectScanErrors(IEnumerable<FileIndex> indices)

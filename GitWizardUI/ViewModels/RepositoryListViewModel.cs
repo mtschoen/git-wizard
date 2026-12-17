@@ -14,6 +14,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
 
     internal List<RepositoryNodeViewModel> AllRepositories { get; } = [];
     internal ConcurrentDictionary<string, RepositoryNodeViewModel> RepositoryMap { get; } = new();
+    internal string? CurrentUserEmail { get; set; }
     Dictionary<string, RepositoryNodeViewModel> PendingGroups { get; } = new();
 
     FilterType _activeFilter = FilterType.None;

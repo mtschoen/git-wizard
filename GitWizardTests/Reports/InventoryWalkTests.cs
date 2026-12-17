@@ -270,7 +270,7 @@ public class InventoryWalkTests
         GitWizardLog.TypedLogMethod = null;
         GitWizardLog.LogMethod = outputs.Add;
 
-        GitWizardApi.LogRepositoryOpenException(repositoryPath, thrown);
+        GitWizardRepository.LogRepositoryOpenException(repositoryPath, thrown);
 
         using (Assert.EnterMultipleScope())
         {

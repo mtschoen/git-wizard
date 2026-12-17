@@ -148,7 +148,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         IsScanning = true;
         _statusHeader.ShowRefreshMessage(fetchRemotes ? "Fetching remotes and refreshing..." : "Refreshing...");
 
-        await MainViewModel.EnsureGlobalUserEmailAsync();
+        _repositoryList.CurrentUserEmail ??= await GitWizardApi.ReadGlobalUserEmailAsync();
 
         // Read cached repo paths and config first (lightweight file I/O).
         // Pre-populate UI from cached report so repos appear immediately while the

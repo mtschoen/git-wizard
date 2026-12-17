@@ -3,6 +3,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using GitWizard;
 using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -16,6 +17,33 @@ namespace GitWizardTests.UI;
 [NonParallelizable]
 public class JournalSettingsWindowTests
 {
+    [AvaloniaTest]
+    public async Task SettingsWindowShowsSaveError()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        await using var main = TestViewModels.Create(dispatcher: new AvaloniaUiDispatcher());
+        var window = new SettingsWindow(main.LiveWatch);
+        try
+        {
+            Directory.CreateDirectory(GitWizardConfiguration.GetGlobalConfigurationPath());
+            var settings = (SettingsViewModel)window.DataContext!;
+            var message = window.FindControl<TextBlock>("SettingsSaveError")!;
+            Assert.That(message.IsVisible, Is.False);
+
+            await settings.SaveAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(message.Text, Does.Contain("Could not save settings"));
+                Assert.That(message.IsVisible, Is.True);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaTest]
     public async Task MainWindowKeepsWarningsSeparateFromRefreshStatus()
     {

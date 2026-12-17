@@ -44,6 +44,8 @@ public static partial class GitWizardApi
         return Path.Combine(GetLocalFilesPath(), LogFolder);
     }
 
+    public static Task<string> ReadGlobalUserEmailAsync() => GitCli.ReadGlobalUserEmailAsync();
+
     public static void EnsureLocalFolderExists()
     {
         var path = GetLocalFilesPath();

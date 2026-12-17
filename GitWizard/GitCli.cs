@@ -71,7 +71,21 @@ internal static class GitCli
     internal static GitCliResult RunIndexRefresh(Repository repository) =>
         RunCore(repository, logNonZeroExit: true, ["update-index", "--refresh"], indexRefresh: true);
 
+    internal static async Task<string> ReadGlobalUserEmailAsync()
+    {
+        var result = await RunCoreAsync(null, logNonZeroExit: false, ["config", "--global", "user.email"])
+            .ConfigureAwait(false);
+        return result.Succeeded ? result.Output.Trim() : string.Empty;
+    }
+
     static GitCliResult RunCore(Repository repository, bool logNonZeroExit, string[] arguments,
+        bool statusOutput = false, bool indexRefresh = false)
+    {
+        // Synchronous refresh owns the process until exit. The async runner does not capture the caller's context.
+        return RunCoreAsync(repository, logNonZeroExit, arguments, statusOutput, indexRefresh).GetAwaiter().GetResult();
+    }
+
+    static async Task<GitCliResult> RunCoreAsync(Repository? repository, bool logNonZeroExit, string[] arguments,
         bool statusOutput = false, bool indexRefresh = false)
     {
         var startInfo = new ProcessStartInfo
@@ -85,13 +99,13 @@ internal static class GitCli
         };
         ClearRepositoryEnvironment(startInfo);
 
-        var workingDirectory = repository.Info.WorkingDirectory;
+        var workingDirectory = repository?.Info.WorkingDirectory;
         if (!string.IsNullOrEmpty(workingDirectory))
         {
             startInfo.ArgumentList.Add("-C");
             startInfo.ArgumentList.Add(workingDirectory);
         }
-        else
+        else if (repository is not null)
         {
             startInfo.ArgumentList.Add("--git-dir");
             startInfo.ArgumentList.Add(Path.GetFullPath(repository.Info.Path));
@@ -102,12 +116,15 @@ internal static class GitCli
             startInfo.ArgumentList.Add(argument);
         }
 
-        var commandLine = $"git {string.Join(' ', arguments)} ({workingDirectory ?? repository.Info.Path})";
+        var commandLine = $"git {string.Join(' ', arguments)}";
+        if (repository is not null)
+        {
+            commandLine += $" ({workingDirectory ?? repository.Info.Path})";
+        }
+
         try
         {
-            // Synchronous refresh owns this process until exit; all internal awaits use
-            // ConfigureAwait(false), so no caller synchronization context is required.
-            return RunProcess(startInfo, commandLine, logNonZeroExit, statusOutput, indexRefresh).GetAwaiter().GetResult();
+            return await RunProcess(startInfo, commandLine, logNonZeroExit, statusOutput, indexRefresh).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

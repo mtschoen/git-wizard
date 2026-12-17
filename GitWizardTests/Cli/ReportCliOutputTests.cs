@@ -363,7 +363,8 @@ public class ReportCliOutputTests
                 RestoreDirectoryMode(localFilesPath, originalDirectoryMode.Value);
             }
 
-            await Program.RunCommandCoreAsync(runConfiguration, configuration, stdout: stdout, stderr: stderr);
+            await Program.RunCommandCoreAsync(runConfiguration with { ClearCache = false },
+                configuration, stdout: stdout, stderr: stderr);
 
             using var document = JsonDocument.Parse(stdout.ToString());
             using (Assert.EnterMultipleScope())

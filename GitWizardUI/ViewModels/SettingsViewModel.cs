@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using GitWizard;
+using GitWizardUI.Services;
 using GitWizardUI.ViewModels.Services;
 
 namespace GitWizardUI.ViewModels;
@@ -10,9 +11,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 {
     readonly IFolderPicker _folderPicker;
     readonly GitWizardConfiguration _configuration;
+    string? _saveError;
+    int _saveVersion;
 
     public ObservableCollection<string> SearchPaths { get; } = [];
     public ObservableCollection<string> IgnoredPaths { get; } = [];
+    public string? SaveError => _saveError;
 
     public string NewSearchPath
     {
@@ -102,9 +106,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             IgnoredPaths.Add(path);
         }
 
-        // Load into the backing field, not the property: the setter calls SaveInternal(), so
-        // assigning ForkPath here would write config.json (a fire-and-forget async save) on every
-        // construction - a redundant no-op write of just-loaded data that also races test teardown.
         _forkPath = _configuration.ForkPath ?? string.Empty;
         // null in config means "include" (the default), so show unchecked in UI.
         _skipHiddenDirectories = _configuration.SkipHiddenDirectories == true;
@@ -112,28 +113,28 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _includeTempDirectories = _configuration.IncludeTempDirectories == true;
     }
 
-    public void AddSearchPath()
+    public Task AddTypedSearchPathAsync()
     {
         if (string.IsNullOrWhiteSpace(NewSearchPath) || SearchPaths.Contains(NewSearchPath))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         SearchPaths.Add(NewSearchPath);
         NewSearchPath = string.Empty;
-        Save();
+        return SaveAsync();
     }
 
-    public void AddIgnoredPath()
+    public Task AddTypedIgnoredPathAsync()
     {
         if (string.IsNullOrWhiteSpace(NewIgnoredPath) || IgnoredPaths.Contains(NewIgnoredPath))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         IgnoredPaths.Add(NewIgnoredPath);
         NewIgnoredPath = string.Empty;
-        Save();
+        return SaveAsync();
     }
 
     public async Task AddSearchPathAsync()
@@ -151,15 +152,15 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    public void RemoveSelectedSearchPath()
+    public Task RemoveSelectedSearchPathAsync()
     {
         if (SelectedSearchPath is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         SearchPaths.Remove(SelectedSearchPath);
-        Save();
+        return SaveAsync();
     }
 
     public async Task AddIgnoredPathAsync()
@@ -177,57 +178,51 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    public void RemoveSelectedIgnoredPath()
+    public Task RemoveSelectedIgnoredPathAsync()
     {
         if (SelectedIgnoredPath is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         IgnoredPaths.Remove(SelectedIgnoredPath);
-        Save();
+        return SaveAsync();
     }
 
-    public Task SaveAsync()
+    void Save() => _ = SaveAsync().RunAndLogFaults("Saving settings");
+
+    public async Task SaveAsync()
     {
         _configuration.SearchPaths.Clear();
-        foreach (var path in SearchPaths)
-        {
-            _configuration.SearchPaths.Add(path);
-        }
+        _configuration.SearchPaths.UnionWith(SearchPaths);
 
         _configuration.IgnoredPaths.Clear();
-        foreach (var path in IgnoredPaths)
-        {
-            _configuration.IgnoredPaths.Add(path);
-        }
+        _configuration.IgnoredPaths.UnionWith(IgnoredPaths);
 
         _configuration.ForkPath = string.IsNullOrWhiteSpace(ForkPath) ? null : ForkPath;
         _configuration.SkipHiddenDirectories = SkipHiddenDirectories;
         _configuration.IncludeTempDirectories = IncludeTempDirectories;
 
-        return GitWizardConfiguration.SaveGlobalConfigurationAsync(_configuration);
-    }
-
-    public void Save()
-    {
-        _configuration.SearchPaths.Clear();
-        foreach (var path in SearchPaths)
+        var version = ++_saveVersion;
+        string? failure = null;
+        try
         {
-            _configuration.SearchPaths.Add(path);
+            await _configuration.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath()).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            GitWizardLog.LogException(exception, "Saving settings failed.");
+            failure = "Failed: Could not save settings. Check the log for details.";
         }
 
-        _configuration.IgnoredPaths.Clear();
-        foreach (var path in IgnoredPaths)
+        await _journalDispatcher.InvokeAsync(() =>
         {
-            _configuration.IgnoredPaths.Add(path);
-        }
-
-        _configuration.ForkPath = string.IsNullOrWhiteSpace(ForkPath) ? null : ForkPath;
-        _configuration.SkipHiddenDirectories = SkipHiddenDirectories;
-        _configuration.IncludeTempDirectories = IncludeTempDirectories;
-
-        GitWizardConfiguration.SaveGlobalConfiguration(_configuration);
+            if (version == _saveVersion && _saveError != failure)
+            {
+                _saveError = failure;
+                OnPropertyChanged(nameof(SaveError));
+            }
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -235,7 +230,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// their first-run clean defaults (<see cref="GitWizardConfiguration.CreateDefaultConfiguration"/>)
     /// and saves immediately.
     /// </summary>
-    public void ResetToDefaults()
+    public Task ResetToDefaultsAsync()
     {
         var defaults = GitWizardConfiguration.CreateDefaultConfiguration();
 
@@ -260,7 +255,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _includeTempDirectories = defaults.IncludeTempDirectories == true;
         OnPropertyChanged(nameof(IncludeTempDirectories));
 
-        Save();
+        return SaveAsync();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

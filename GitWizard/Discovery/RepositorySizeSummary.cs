@@ -8,7 +8,7 @@ namespace GitWizard.Discovery;
 /// Tallies why each discovered repository did or did not take its size from the index, so one log line per
 /// discovery answers "why did this run walk?" without a line per repository.
 /// </summary>
-sealed class RepositorySizeSummary(int requested)
+sealed class RepositorySizeSummary(int requested, int unknownSizeFileLimit)
 {
     readonly List<string> _completeRoots = [];
     readonly List<IncompleteSizeRoot> _incompleteRoots = [];
@@ -77,7 +77,7 @@ sealed class RepositorySizeSummary(int requested)
         AddReason(reasons, _notFound, "not found in a complete index");
         AddReason(reasons, _notCovered, "no index covers their root");
         AddReason(reasons, _unknownSizeTooMany,
-            $"more unknown-size files than the {RepositorySizeCalculator.UnknownSizeFileLimit} read limit ({_unknownFilesSkipped} file(s))");
+            $"more unknown-size files than the {unknownSizeFileLimit} read limit ({_unknownFilesSkipped} file(s))");
         AddReason(reasons, _unknownSizeUnreadable, "an unknown-size file could not be read");
         if (reasons.Count > 0)
         {

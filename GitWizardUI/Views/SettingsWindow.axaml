@@ -11,6 +11,9 @@
   <Window.Resources>
     <converters:PathPrettyPrintConverter x:Key="PathPrettyPrintConverter" />
   </Window.Resources>
+  <DockPanel>
+  <TextBlock x:Name="SettingsSaveError" DockPanel.Dock="Top" Margin="10" Text="{Binding SaveError}"
+             IsVisible="{Binding SaveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
   <ScrollViewer VerticalScrollBarVisibility="Auto">
   <Grid MinHeight="670" RowDefinitions="Auto,*,Auto,Auto,*,Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" Margin="10">
     <StackPanel Grid.Row="0" Margin="0,0,0,5">
@@ -112,4 +115,5 @@
     </StackPanel>
   </Grid>
   </ScrollViewer>
+  </DockPanel>
 </Window>

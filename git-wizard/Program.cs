@@ -55,7 +55,7 @@ public static partial class Program
                 return 2;
             }
 
-            return await DispatchAsync(runConfiguration, stdout, stderr).ConfigureAwait(false);
+            return await RunCommandCoreAsync(runConfiguration, stdout: stdout, stderr: stderr).ConfigureAwait(false);
         }
         finally
         {
@@ -64,42 +64,6 @@ public static partial class Program
             GitWizardLog.SilentMode = silentMode;
             GitWizardLog.VerboseMode = verboseMode;
         }
-    }
-
-    static async Task<int> DispatchAsync(RunConfiguration runConfiguration, TextWriter stdout, TextWriter stderr)
-    {
-        switch (runConfiguration.Command)
-        {
-            case CommandKind.IndexCacheStatus:
-                return await RunIndexCacheStatusAsync(stdout, stderr).ConfigureAwait(false);
-            case CommandKind.ClearIndexCache:
-                return await RunIndexCacheClearAsync(stdout, stderr).ConfigureAwait(false);
-            case CommandKind.DbSize:
-                await stdout.WriteLineAsync(ByteSizeFormatter.Format(GitWizardApi.GetLocalFilesSize())).ConfigureAwait(false);
-                return 0;
-            // McMaster already printed the text; don't fall through to a full report.
-            case CommandKind.HelpPrinted:
-                return 0;
-            case CommandKind.Report:
-            case CommandKind.Sweep:
-            case CommandKind.Tags:
-            case CommandKind.Branches:
-            case CommandKind.Prune:
-            case CommandKind.ScanOnly:
-            case CommandKind.Merge:
-            case CommandKind.Watch:
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(
-                    nameof(runConfiguration), runConfiguration.Command, "Unknown command.");
-        }
-
-        if (GetImmediateExitCode(runConfiguration, stderr) is { } exitCode)
-        {
-            return exitCode;
-        }
-
-        return await RunCommandCoreAsync(runConfiguration, stdout: stdout, stderr: stderr).ConfigureAwait(false);
     }
 
     internal static async Task<int> RunCommandCoreAsync(
@@ -116,59 +80,36 @@ public static partial class Program
         var originalLogMethod = GitWizardLog.LogMethod;
         try
         {
-            GitWizardLog.LogMethod = stderr.WriteLine;
             switch (runConfiguration.Command)
             {
+                case CommandKind.IndexCacheStatus:
+                    return await RunIndexCacheStatusAsync(stdout, stderr).ConfigureAwait(false);
+                case CommandKind.ClearIndexCache:
+                    return await RunIndexCacheClearAsync(stdout, stderr).ConfigureAwait(false);
+                case CommandKind.DbSize:
+                    await stdout.WriteLineAsync(ByteSizeFormatter.Format(GitWizardApi.GetLocalFilesSize())).ConfigureAwait(false);
+                    return 0;
+                case CommandKind.HelpPrinted:
+                    return 0;
                 case CommandKind.Sweep:
+                    return await RunInventoryAsync(settings => RunSweepAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Tags:
+                    return await RunInventoryAsync(settings => RunTagsAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Branches:
+                    return await RunInventoryAsync(settings => RunBranchesAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Prune:
-                    configuration ??= await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
-                    if (configuration is null)
-                    {
-                        return 1;
-                    }
-
-                    return await (runConfiguration.Command switch
-                    {
-                        CommandKind.Sweep => RunSweepAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
-                        CommandKind.Tags => RunTagsAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
-                        CommandKind.Branches => RunBranchesAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
-                        _ => RunPruneAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken),
-                    }).ConfigureAwait(false);
+                    return await RunInventoryAsync(settings => RunPruneAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Merge:
+                    return await RunInteractiveAsync(settings => TryRunMergeAsync(runConfiguration, settings, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.ScanOnly:
-                    var (interactiveConfiguration, prepareExitCode) =
-                        await PrepareInteractiveRunAsync(runConfiguration, configuration, stderr).ConfigureAwait(false);
-                    if (prepareExitCode is { } refusalExitCode)
-                    {
-                        return refusalExitCode;
-                    }
-
-                    configuration = interactiveConfiguration;
-                    if (configuration is null)
-                    {
-                        return 1;
-                    }
-
-                    if (runConfiguration.Command == CommandKind.Merge)
-                    {
-                        return await TryRunMergeAsync(runConfiguration, configuration, stderr, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    return await RunScanOnlyAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
+                    return await RunInteractiveAsync(settings => RunScanOnlyAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Watch:
-                    return await RunWatchCommandAsync(
-                        runConfiguration, configuration, coordinator, (stdout, stderr), BeginDataFolderOwnership, cancellationToken)
+                    return await RunAfterLocalFilesAsync(() => RunWatchCommandAsync(
+                        runConfiguration, configuration, coordinator, (stdout, stderr), BeginDataFolderOwnership, cancellationToken))
                         .ConfigureAwait(false);
                 case CommandKind.Report:
-                    return await RunDefaultReportCoreAsync(runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken).ConfigureAwait(false);
-                case CommandKind.HelpPrinted:
-                case CommandKind.IndexCacheStatus:
-                case CommandKind.ClearIndexCache:
-                case CommandKind.DbSize:
-                    throw new ArgumentOutOfRangeException(
-                        nameof(runConfiguration), runConfiguration.Command, "This command exits before RunCommandCoreAsync.");
+                    return await RunAfterLocalFilesAsync(() => RunDefaultReportCoreAsync(
+                        runConfiguration, configuration, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 default:
                     throw new ArgumentOutOfRangeException(
                         nameof(runConfiguration), runConfiguration.Command, "Unknown command.");
@@ -178,6 +119,25 @@ public static partial class Program
         {
             GitWizardLog.LogMethod = originalLogMethod;
         }
+
+        Task<int> RunAfterLocalFilesAsync(Func<Task<int>> run)
+        {
+            GitWizardLog.LogMethod = stderr.WriteLine;
+            return HandleImmediateExitFlags(runConfiguration, stderr) is { } exitCode ? Task.FromResult(exitCode) : run();
+        }
+
+        Task<int> RunInventoryAsync(Func<GitWizardConfiguration, Task<int>> run) => RunAfterLocalFilesAsync(async () =>
+        {
+            var settings = configuration ?? await GetConfigurationAsync(runConfiguration).ConfigureAwait(false);
+            return settings is null ? 1 : await run(settings).ConfigureAwait(false);
+        });
+
+        Task<int> RunInteractiveAsync(Func<GitWizardConfiguration, Task<int>> run) => RunAfterLocalFilesAsync(async () =>
+        {
+            var (settings, exitCode) =
+                await PrepareInteractiveRunAsync(runConfiguration, configuration, stderr).ConfigureAwait(false);
+            return exitCode ?? (settings is null ? 1 : await run(settings).ConfigureAwait(false));
+        });
     }
 
     internal static async Task<int> RunWatchCommandAsync(

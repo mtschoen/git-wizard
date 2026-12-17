@@ -465,18 +465,6 @@ sealed class RunConfigurationTests
         }
     }
 
-    [TestCase(CommandKind.HelpPrinted)]
-    [TestCase(CommandKind.IndexCacheStatus)]
-    [TestCase(CommandKind.ClearIndexCache)]
-    [TestCase(CommandKind.DbSize)]
-    public void RunCommandCoreAsync_ImmediateExitCommand_IsRejected(CommandKind command)
-    {
-        var configuration = new RunConfiguration { Command = command };
-
-        Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => Program.RunCommandCoreAsync(configuration, new GitWizardConfiguration()));
-    }
-
     [Test]
     public void RunCommandCoreAsync_UnknownCommand_IsRejected()
     {

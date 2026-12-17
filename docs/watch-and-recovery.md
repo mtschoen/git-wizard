@@ -1,10 +1,10 @@
 # Watch and recovery
 
 The pipeline lives in `GitWizard/Watch/` behind `IVolumeChangeSource`. Library
-behavior belongs to MFTLib's [watch lifetime](../external/MFTLib/docs/watch-lifetime.md),
-[checkpoint loss](../external/MFTLib/docs/checkpoint-loss.md),
-[broker lifetime](../external/MFTLib/docs/broker-lifetime.md) and
-[block ownership](../external/MFTLib/docs/block-ownership.md) contracts. This page
+behavior belongs to MFTLib's [watch lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/watch-lifetime.md),
+[checkpoint loss](https://github.com/mtschoen/MFTLib/blob/main/docs/checkpoint-loss.md),
+[broker lifetime](https://github.com/mtschoen/MFTLib/blob/main/docs/broker-lifetime.md) and
+[block ownership](https://github.com/mtschoen/MFTLib/blob/main/docs/block-ownership.md) contracts. This page
 describes git-wizard's adapters and consumers, not a second library specification.
 
 ## Windows adapter

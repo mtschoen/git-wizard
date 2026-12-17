@@ -12,7 +12,6 @@ from pathlib import Path
 from bash_resolution import resolve_bash
 
 GATES = (
-    "native",
     "restore",
     "format",
     "build",

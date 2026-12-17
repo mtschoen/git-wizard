@@ -20,12 +20,6 @@ LOG="$ROOT/app.log"
 ZIP="$ROOT/GitWizardUI-linux-x64.zip"
 URL="https://gitea.fleet.sticktoitive.net/api/packages/schoen/generic/$PREVIEW_ID/$PREVIEW_REF/GitWizardUI-linux-x64.zip"
 
-# The orchestrator's detached PR-head worktree does NOT initialize submodules
-# (plain `git worktree add`), so MFTLib's source is absent until we fetch it.
-# The relative submodule URL (../MFTLib.git) resolves against the clone's
-# origin, which is the canonical gitea on this host.
-git submodule update --init 1>&2
-
 # Registry auth: gitea packages are owner-scoped, and pr-crew's
 # PREVIEW_GITEA_TOKEN is an LLM-bot identity token that cannot write the
 # schoen package namespace (observed live: 401 on PUT / reqPackageAccess on
@@ -34,12 +28,9 @@ git submodule update --init 1>&2
 # on this host; fall back to the provider env token.
 PKG_TOKEN="$(cat "$HOME/.pr-crew/preview-registry-token" 2>/dev/null || printf %s "$PREVIEW_GITEA_TOKEN")"
 
-# Build native (CMake/Ninja), then the managed MFTLib.dll (HintPath reference -
-# dotnet publish does NOT build it transitively), then publish the
-# self-contained linux GUI. Same three-step as ci.yml; Directory.Build.targets
-# adds libMFTLibNative.so to the publish output once the native build exists.
-# Progress to stderr so stdout stays clean for the JSON contract line.
-bash ci/gates.sh native 1>&2
+# Publish the self-contained linux GUI; MFTLib's native library arrives from the
+# NuGet package's runtimes folder. Progress to stderr so stdout stays clean for the
+# JSON contract line.
 dotnet publish GitWizardUI/GitWizardUI.csproj -c Release -r linux-x64 --self-contained -o publish/gui/linux-x64 1>&2
 
 # Zip the publish folder's CONTENTS (exe at archive root, matching run-preview).

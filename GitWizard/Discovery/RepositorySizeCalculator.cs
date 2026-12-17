@@ -131,7 +131,7 @@ static class RepositorySizeCalculator
         var totals = new long[located.Count];
         var unknown = new UnknownSizeFiles?[located.Count];
         var visited = 0;
-        foreach (var file in member.Enumerate(new SearchQuery(null, IsDirectory: false), cancellationToken))
+        foreach (var file in member.Enumerate(new SearchQuery(null) { IsDirectory = false }, cancellationToken))
         {
             if (++visited % CancellationCheckInterval == 0)
             {
@@ -230,7 +230,7 @@ static class RepositorySizeCalculator
 
     // Maps a directory to the innermost repository at or above it (or -1), caching every directory climbed so
     // each directory's ancestry is read once however many files it holds.
-    sealed class OwnerResolver(Dictionary<IndexRecordKey, int> repositoryByRecord)
+    internal sealed class OwnerResolver(Dictionary<IndexRecordKey, int> repositoryByRecord)
     {
         readonly Dictionary<IndexRecordKey, int> _ownerByDirectory = [];
 

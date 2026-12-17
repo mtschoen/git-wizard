@@ -246,6 +246,44 @@ public class RepositorySizeCalculatorTests
         }
     }
 
+    [Test]
+    public async Task ReusedDirectoryRecord_DoesNotAttributeReplacementFilesToRepository()
+    {
+        var repositoryPath = Path.Combine(_files.TreePath, "repository");
+        var producer = new SyntheticMftProducer(_ =>
+        [
+            new SyntheticRow(RootRow, "root", RootRow) { IsDirectory = true, SequenceNumber = 1 },
+            new SyntheticRow(42, "repository", RootRow) { IsDirectory = true, SequenceNumber = 1 },
+            new SyntheticRow(43, "elsewhere.bin", RootRow) { Size = 10, SequenceNumber = 1 }
+        ]);
+        await using var index = await FileIndex.OpenAsync(_files.ConfigureOptions(new FileIndexOptions
+        {
+            Root = (RootKey)new VolumeKey('X'),
+            CacheMode = CacheMode.Disabled,
+            MftSource = SyntheticIndexSource.Create(producer)
+        }), TestContext.CurrentContext.CancellationToken);
+        var repository = index.Find(repositoryPath, TestContext.CurrentContext.CancellationToken)!.Value;
+        await FileIndexTestAccess.ApplyJournalEntriesAsync(index, 'X',
+        [
+            PackedIndexFixture.Entry(42, RootRow, "repository", SyntheticJournalReason.FileDelete, directory: true),
+            PackedIndexFixture.Entry(42, RootRow, "replacement", SyntheticJournalReason.FileCreate, directory: true)
+                with { SequenceNumber = 2 },
+            PackedIndexFixture.Entry(44, 42, "child.bin", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+        var resolver = new RepositorySizeCalculator.OwnerResolver(new() { [repository.RecordKey] = 0 });
+        var replacementParent = index.Search(new SearchQuery("child.bin", NameMatchMode.Exact),
+            TestContext.CurrentContext.CancellationToken).Single().Parent;
+
+        var owner = resolver.Resolve(replacementParent);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(replacementParent, Is.Not.Null);
+            Assert.That(owner, Is.EqualTo(-1),
+                $"The replacement directory's child must not belong to the deleted repository. Old={repository.RecordKey}; new={replacementParent!.Value.RecordKey}");
+        }
+    }
+
     [Test, NonParallelizable]
     public async Task SizeSummary_CountsPathsTheCompleteIndexCannotLocate()
     {

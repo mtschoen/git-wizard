@@ -12,10 +12,13 @@ static class IndexChangeMapping
     // path later, and both map to a deletion because the second is the expected completion.
     internal static IReadOnlyList<VolumeChangeEntry> Map(FileChange change) => change.Kind switch
     {
-        FileChangeKind.Created => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
-        FileChangeKind.DeletePending => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
-        FileChangeKind.Deleted => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
-        FileChangeKind.Modified => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Modified)],
+        FileChangeKind.Created => change.Path is null ? [] : [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
+        FileChangeKind.DeletePending => change.Path is null ? [] : [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
+        FileChangeKind.Deleted => change.Path is null ? [] : [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
+        FileChangeKind.Modified => change.Path is null ? [] : [new VolumeChangeEntry(change.Path, VolumeEntryKind.Modified)],
+        FileChangeKind.Renamed when change.Path is null => change.PreviousPath is not null
+            ? [new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted)]
+            : [],
         FileChangeKind.Renamed when NeedsMovedInProbe(change.Entry) && change.PreviousPath is not null =>
         [
             new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted),

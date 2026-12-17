@@ -77,12 +77,12 @@ public class DirectoryRootWatchTests
         var secondApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         first.Changed += change =>
         {
-            firstPaths.Add(change.Path);
+            firstPaths.Add(change.Path!);
             firstApplied.TrySetResult();
         };
         second.Changed += change =>
         {
-            secondPaths.Add(change.Path);
+            secondPaths.Add(change.Path!);
             secondApplied.TrySetResult();
         };
         await scripted.WatchFor('X').PublishBatchAsync([
@@ -292,5 +292,35 @@ public class DirectoryRootWatchTests
         Assert.That(events, Is.EqualTo([
             new RepositoryChangeEvent(Path.Combine(files.TreePath, "outer", "nested", "newrepo"), RepositoryChangeKind.Created)
         ]));
+    }
+
+    [Test]
+    public async Task NestedRootMovedToUnresolvedParent_DeliversDeletionAndContinuesOuterWatch()
+    {
+        using var files = new PackedIndexFixture();
+        var (source, _, scripted, _, _) = await ArmNestedViewsAsync(files);
+        await using var ownedSource = source;
+        _ = ownedSource.CompleteStartupBuffer();
+        await using var reader = ownedSource.WatchAsync(TestContext.CurrentContext.CancellationToken).GetAsyncEnumerator();
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(NestedDirectoryRow, 6, "nested", SyntheticJournalReason.RenameOldName, directory: true),
+            PackedIndexFixture.Entry(NestedDirectoryRow, 9999, "moved-nested", SyntheticJournalReason.RenameNewName, directory: true)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(50, 6, "later.txt", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([
+                new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "nested"), VolumeEntryKind.Deleted)
+            ]));
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([
+                new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "later.txt"), VolumeEntryKind.Created)
+            ]));
+        }
     }
 }

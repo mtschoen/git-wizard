@@ -24,6 +24,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
     bool _watchClaimed;
     bool _watchStarted;
     FileIndex[] _watchedIndices = [];
+    (RootKey Root, WatchPath Path)[] _watchedRootPaths = [];
     readonly Dictionary<FileIndex, Action<WatchStateChange>> _watchStateHandlers = [];
     int _deathReported;
 
@@ -287,11 +288,9 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         }
     }
 
-    bool IsOutermostChange(FileChange change)
+    bool IsOutermostChange(FileChange change, WatchPath path)
     {
-        var path = WatchPath.Parse(change.Path);
-        var participating = _watchedIndices
-            .Select(index => (index.Status.Root, Path: WatchPath.Parse(index.RootEntry().Path)))
+        var participating = _watchedRootPaths
             .Where(candidate => path.IsUnderOrEqual(candidate.Path) ||
                 change.PreviousPath is not null && WatchPath.Parse(change.PreviousPath).IsUnderOrEqual(candidate.Path))
             .ToArray();
@@ -306,7 +305,17 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
 
     void DeliverChange(FileChange change)
     {
-        if (!IsOutermostChange(change))
+        var location = change.Path ?? change.PreviousPath;
+        if (location is null)
+        {
+            var drive = (Session ?? throw new InvalidOperationException("No index session available."))
+                .VolumeFor(change.Entry.Root).Letter;
+            GitWizardLog.Log($"Live watch on {drive}: change to '{change.Name}' has no resolvable path; ignoring it.",
+                GitWizardLog.LogType.Verbose);
+            return;
+        }
+
+        if (!IsOutermostChange(change, WatchPath.Parse(location)))
         {
             return;
         }
@@ -319,13 +328,19 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         var rewritten = _driveRealRoots.TryGetValue(letter, out var realRoot)
             ? change with
             {
-                Path = RewriteToDriveLetterRoot(change.Path, realRoot, letter),
+                Path = change.Path is null ? null : RewriteToDriveLetterRoot(change.Path, realRoot, letter),
                 PreviousPath = change.PreviousPath is null
                     ? null
                     : RewriteToDriveLetterRoot(change.PreviousPath, realRoot, letter)
             }
             : change;
-        Deliver(new VolumeChangeBatch(letter.ToString(), IndexChangeMapping.Map(rewritten)));
+        var entries = IndexChangeMapping.Map(rewritten);
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        Deliver(new VolumeChangeBatch(letter.ToString(), entries));
     }
 
     // Startup buffers every batch until discovery has reconciled membership; afterwards batches

@@ -2,13 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace GitWizard;
 
-public static partial class GitWizardApi
+public static partial class SearchPaths
 {
     /// <summary>
     /// Returns the absolute form of <paramref name="path"/> without trailing separators and with the
     /// casing the filesystem stores. Windows matches names case-insensitively, so a typed path may differ
     /// in case from the directory; published paths carry the stored casing and comparisons go through
-    /// <see cref="NormalizePath"/> or <see cref="Watch.WatchPath.StringComparer"/>. Segments that do not
+    /// <see cref="NormalizePath"/> or <see cref="WatchPath.StringComparer"/>. Segments that do not
     /// exist or cannot be listed keep the casing they were given. Outside Windows every symbolic link
     /// in the path is resolved, because change events name the real directory and a lexical match
     /// against a link alias would never see them.

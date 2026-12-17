@@ -123,7 +123,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         Assert.That(async () => await arm, Throws.InstanceOf<OperationCanceledException>());
         var disposal = source.DisposeAsync().AsTask();
         Assert.That(await pipes.ReadRequestAsync(), Is.Null, "Disposal closes the root helper's stdin.");
-        await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeEndOfInput);
+        await pipes.ExitAsync(LinuxWatchHelperExitCodes.EndOfInput);
         await disposal;
 
         Assert.That(pipes.TerminateCount, Is.Zero);
@@ -166,7 +166,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         await cancellation.CancelAsync();
         Assert.That(async () => await arm, Throws.InstanceOf<OperationCanceledException>());
         var disposal = source.DisposeAsync().AsTask();
-        await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeEndOfInput);
+        await pipes.ExitAsync(LinuxWatchHelperExitCodes.EndOfInput);
         while (!disposal.IsCompleted)
         {
             var nextTimer = clock.NextTimerAsync(TestContext.CurrentContext.CancellationToken).AsTask();

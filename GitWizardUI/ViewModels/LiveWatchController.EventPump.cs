@@ -1,7 +1,7 @@
 using GitWizard.Discovery;
 using GitWizard.Watch;
 
-namespace GitWizardUI.Services;
+namespace GitWizardUI.ViewModels;
 
 public sealed partial class LiveWatchController
 {

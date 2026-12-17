@@ -41,10 +41,10 @@ public class InventoryWalkTests
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         var submoduleDir = repo.AddInitializedSubmodule("external/sub");
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path]);
 
-        var normalizedRepo = GitWizardApi.ResolveOnDiskPath(repo.Path);
-        var normalizedSub = GitWizardApi.ResolveOnDiskPath(submoduleDir);
+        var normalizedRepo = SearchPaths.ResolveOnDiskPath(repo.Path);
+        var normalizedSub = SearchPaths.ResolveOnDiskPath(submoduleDir);
 
         Assert.That(expanded, Does.Contain(normalizedRepo));
         Assert.That(expanded, Does.Contain(normalizedSub));
@@ -56,10 +56,10 @@ public class InventoryWalkTests
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         var worktreeDir = repo.AddWorktree("feature-worktree");
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path]);
 
-        var normalizedRepo = GitWizardApi.ResolveOnDiskPath(repo.Path);
-        var normalizedWt = GitWizardApi.ResolveOnDiskPath(worktreeDir);
+        var normalizedRepo = SearchPaths.ResolveOnDiskPath(repo.Path);
+        var normalizedWt = SearchPaths.ResolveOnDiskPath(worktreeDir);
 
         Assert.That(expanded, Does.Contain(normalizedRepo));
         Assert.That(expanded, Does.Contain(normalizedWt));
@@ -73,10 +73,10 @@ public class InventoryWalkTests
         var submoduleDir = repo.AddInitializedSubmodule("external/sub");
 
         // Pass both the parent repo and the submodule directly
-        var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path, submoduleDir, repo.Path]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path, submoduleDir, repo.Path]);
 
-        var normalizedRepo = GitWizardApi.ResolveOnDiskPath(repo.Path);
-        var normalizedSub = GitWizardApi.ResolveOnDiskPath(submoduleDir);
+        var normalizedRepo = SearchPaths.ResolveOnDiskPath(repo.Path);
+        var normalizedSub = SearchPaths.ResolveOnDiskPath(submoduleDir);
 
         using (Assert.EnterMultipleScope())
         {
@@ -89,7 +89,7 @@ public class InventoryWalkTests
     public void ExpandAllClonePaths_IgnoresInvalidPaths()
     {
         var nonexistent = Path.Combine(_tempRoot!, "nonexistent");
-        var expanded = GitWizardApi.ExpandAllClonePaths([nonexistent]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([nonexistent]);
 
         Assert.That(expanded, Is.Empty);
     }
@@ -101,7 +101,7 @@ public class InventoryWalkTests
         Directory.CreateDirectory(plainDir);
         File.WriteAllText(Path.Combine(plainDir, "test.txt"), "hello");
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([plainDir]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([plainDir]);
 
         Assert.That(expanded, Is.Empty);
     }
@@ -125,9 +125,9 @@ public class InventoryWalkTests
         GitWizardLog.TypedLogMethod = null;
         GitWizardLog.LogMethod = outputs.Add;
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([plainDir, unsupportedRepoPath, repo.Path, nonexistent]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([plainDir, unsupportedRepoPath, repo.Path, nonexistent]);
 
-        var normalizedRepo = GitWizardApi.ResolveOnDiskPath(repo.Path);
+        var normalizedRepo = SearchPaths.ResolveOnDiskPath(repo.Path);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(expanded, Is.EqualTo([normalizedRepo]));
@@ -160,11 +160,11 @@ public class InventoryWalkTests
 
         var config = new GitWizardConfiguration { SearchPaths = { cloneRoot } };
         var coordinator = new RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies.CreateDefault());
-        await using var inventory = await GitWizardApi.DiscoverAllCloneInventoryAsync(config, null, true, coordinator);
+        await using var inventory = await RepositoryInventory.DiscoverAllCloneInventoryAsync(config, null, true, coordinator);
         var allClones = inventory.Inventory.Paths;
 
-        var normalizedFirstClone = GitWizardApi.ResolveOnDiskPath(firstClonePath);
-        var normalizedBareRepo = GitWizardApi.ResolveOnDiskPath(bareRepoPath);
+        var normalizedFirstClone = SearchPaths.ResolveOnDiskPath(firstClonePath);
+        var normalizedBareRepo = SearchPaths.ResolveOnDiskPath(bareRepoPath);
 
         Assert.That(allClones, Does.Contain(normalizedFirstClone));
         Assert.That(allClones, Does.Contain(normalizedBareRepo));
@@ -190,9 +190,9 @@ public class InventoryWalkTests
         };
 
         var coordinator = new RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies.CreateDefault());
-        await using var inventory = await GitWizardApi.DiscoverAllCloneInventoryAsync(config, null, true, coordinator);
+        await using var inventory = await RepositoryInventory.DiscoverAllCloneInventoryAsync(config, null, true, coordinator);
         var allClones = inventory.Inventory.Paths;
-        var normalizedBareRepo = GitWizardApi.ResolveOnDiskPath(bareRepoPath);
+        var normalizedBareRepo = SearchPaths.ResolveOnDiskPath(bareRepoPath);
 
         Assert.That(allClones, Does.Not.Contain(normalizedBareRepo));
     }
@@ -205,12 +205,12 @@ public class InventoryWalkTests
         var worktreeDir = repo.AddWorktree("feature-worktree");
         Directory.Delete(worktreeDir, recursive: true);
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path]);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(expanded, Does.Contain(GitWizardApi.ResolveOnDiskPath(repo.Path)));
-            Assert.That(expanded, Does.Not.Contain(GitWizardApi.ResolveOnDiskPath(worktreeDir)));
+            Assert.That(expanded, Does.Contain(SearchPaths.ResolveOnDiskPath(repo.Path)));
+            Assert.That(expanded, Does.Not.Contain(SearchPaths.ResolveOnDiskPath(worktreeDir)));
         }
     }
 
@@ -221,9 +221,9 @@ public class InventoryWalkTests
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         repo.AddUninitializedSubmodule("external/pending");
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([repo.Path]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path]);
 
-        Assert.That(expanded, Is.EqualTo([GitWizardApi.ResolveOnDiskPath(repo.Path)]));
+        Assert.That(expanded, Is.EqualTo([SearchPaths.ResolveOnDiskPath(repo.Path)]));
     }
 
     [Test]
@@ -241,12 +241,12 @@ public class InventoryWalkTests
         GitWizardLog.TypedLogMethod = null;
         GitWizardLog.LogMethod = outputs.Add;
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([bareRepoPath]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([bareRepoPath]);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(expanded, Does.Contain(GitWizardApi.ResolveOnDiskPath(bareRepoPath)));
-            Assert.That(expanded, Does.Contain(GitWizardApi.ResolveOnDiskPath(worktreePath)));
+            Assert.That(expanded, Does.Contain(SearchPaths.ResolveOnDiskPath(bareRepoPath)));
+            Assert.That(expanded, Does.Contain(SearchPaths.ResolveOnDiskPath(worktreePath)));
             Assert.That(outputs, Is.Empty);
         }
     }

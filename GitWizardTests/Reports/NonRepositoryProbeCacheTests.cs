@@ -12,7 +12,7 @@ public class NonRepositoryProbeCacheTests
     {
         var candidatePath = Path.GetFullPath("junk-candidate");
         var directoryFacts = new DirectoryFacts { LastWriteTimeUtc = InitialTimeUtc };
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer);
         var cache = new NonRepositoryProbeCache(entries, new FakeTimeProvider(InitialTimeUtc),
             _ => true, _ => directoryFacts.LastWriteTimeUtc);
         var probeCount = 0;
@@ -49,8 +49,8 @@ public class NonRepositoryProbeCacheTests
     public void ShouldSkip_LegacyPolicyEntryWithMatchingWriteTime_InvalidatesAndReprobes()
     {
         var candidatePath = Path.GetFullPath("legacy-candidate");
-        var key = GitWizardApi.NormalizePath(candidatePath);
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer)
+        var key = SearchPaths.NormalizePath(candidatePath);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer)
         {
             [key] = new()
             {
@@ -80,7 +80,7 @@ public class NonRepositoryProbeCacheTests
     {
         var candidatePath = Path.GetFullPath("missing-candidate");
         var directoryFacts = new DirectoryFacts();
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer);
         var cache = new NonRepositoryProbeCache(entries, new FakeTimeProvider(InitialTimeUtc),
             _ => directoryFacts.Exists, _ => InitialTimeUtc);
         cache.Record(candidatePath, InitialTimeUtc);
@@ -99,7 +99,7 @@ public class NonRepositoryProbeCacheTests
         var secondPath = Path.GetFullPath("junk-second");
         var thirdPath = Path.GetFullPath("junk-third");
         var clock = new FakeTimeProvider(InitialTimeUtc);
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer);
         var cache = new NonRepositoryProbeCache(entries, clock, _ => true, _ => InitialTimeUtc, capacity: 2);
         cache.Record(firstPath, InitialTimeUtc);
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -122,7 +122,7 @@ public class NonRepositoryProbeCacheTests
     public void Remove_ValidCandidate_DeletesFailure()
     {
         var candidatePath = Path.GetFullPath("recovered-candidate");
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer);
         var cache = new NonRepositoryProbeCache(entries, new FakeTimeProvider(InitialTimeUtc),
             _ => true, _ => InitialTimeUtc);
         cache.Record(candidatePath, InitialTimeUtc);

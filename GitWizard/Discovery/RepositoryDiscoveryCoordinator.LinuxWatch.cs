@@ -107,7 +107,7 @@ public partial class RepositoryDiscoveryCoordinator
 
         foreach (var (configuredRoot, expansionError) in scope.ExpansionErrors)
         {
-            if (GitWizardApi.ExpandIgnoredPath(configuredRoot) is { } expanded &&
+            if (SearchPaths.ExpandIgnoredPath(configuredRoot) is { } expanded &&
                 candidate.IsUnderOrEqual(WatchPath.Parse(expanded)))
             {
                 return expansionError;

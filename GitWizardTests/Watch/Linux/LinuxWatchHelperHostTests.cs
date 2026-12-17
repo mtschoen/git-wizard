@@ -86,7 +86,7 @@ public class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperHost.ExitCodeNotRoot));
+            Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperExitCodes.NotRoot));
             Assert.That(created, Is.Zero);
             Assert.That(diagnostics.ToString(), Does.Contain("must run as root"));
         }
@@ -135,7 +135,7 @@ public class LinuxWatchHelperHostTests
         Assert.That(LinuxWatchHelperHost.TryRun(["--broker", "-v"]), Is.Null);
         if (!OperatingSystem.IsLinux())
         {
-            Assert.That(LinuxWatchHelperHost.TryRun([LinuxWatchHelperHost.Flag]), Is.EqualTo(LinuxWatchHelperHost.ExitCodeNotRoot));
+            Assert.That(LinuxWatchHelperHost.TryRun([LinuxWatchHelperHost.Flag]), Is.EqualTo(LinuxWatchHelperExitCodes.NotRoot));
         }
     }
 
@@ -164,7 +164,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
     }
 
     [Test]
@@ -291,7 +291,7 @@ public class LinuxWatchHelperHostTests
             Assert.That(readiness.Volumes.Select(volume => (volume.Volume, volume.State, volume.ExclusionReason)), Is.EquivalentTo(
                 roots.Select(root => (root, VolumeWatchState.Excluded, (string?)"fanotify poll failed."))));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify poll failed.")));
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.SourceEnded));
         }
     }
 
@@ -325,7 +325,7 @@ public class LinuxWatchHelperHostTests
             Assert.That(((BatchFrame)secondFrame!).Batch.Entries, Is.EqualTo(second.Entries));
             Assert.That(failure, Is.EqualTo(new DriveFailedFrame("/repos", "watch failed")));
             Assert.That(died, Is.EqualTo(new DiedFrame("fanotify event queue overflowed.")));
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.SourceEnded));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -383,7 +383,7 @@ public class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -447,7 +447,7 @@ public class LinuxWatchHelperHostTests
             expire.SetResult();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.ShutdownTimedOut));
                 Assert.That(closed.Task.IsCompleted, Is.False, "The native call still owns its descriptor.");
             }
         }
@@ -477,7 +477,7 @@ public class LinuxWatchHelperHostTests
             await pipes.CloseClientInputAsync();
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
                 Assert.That(source.DisposeCount, Is.EqualTo(1));
             }
         }
@@ -519,13 +519,13 @@ public class LinuxWatchHelperHostTests
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DriveFailedFrame("/repos", "drive failed"))));
                 Assert.That(await lines.ReadLineAsync(),
                     Is.EqualTo(LinuxWatchHelperProtocol.Serialize(new DiedFrame("source ended"))));
-                Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+                Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.SourceEnded));
             }
         }
         else
         {
             expire.SetResult();
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.ShutdownTimedOut));
         }
     }
 
@@ -540,7 +540,7 @@ public class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperHost.ExitCodeOutputFailed));
+            Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperExitCodes.OutputFailed));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
         }
     }
@@ -592,7 +592,7 @@ public class LinuxWatchHelperHostTests
             await deadlineStarted.Task;
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.ShutdownTimedOut));
         }
         finally
         {
@@ -638,7 +638,7 @@ public class LinuxWatchHelperHostTests
             await deadlineStarted.Task;
             Assert.That(host.IsCompleted, Is.False);
             expire.SetResult();
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeShutdownTimedOut));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.ShutdownTimedOut));
         }
         finally
         {
@@ -663,7 +663,7 @@ public class LinuxWatchHelperHostTests
 
         source.KillSource("source ended");
 
-        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeSourceEnded));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.SourceEnded));
     }
 
     [Test]
@@ -679,7 +679,7 @@ public class LinuxWatchHelperHostTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
             Assert.That(source.DisposeCount, Is.EqualTo(1));
             Assert.That(diagnostics.ToString(), Does.Contain("Synthetic reader failure"));
         }
@@ -712,7 +712,7 @@ public class LinuxWatchHelperHostTests
         }
 
         await pipes.CloseClientInputAsync();
-        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
     }
 
     // A watch that never suspends must not keep the stdin reader from seeing end of input.
@@ -775,7 +775,7 @@ public class LinuxWatchHelperHostTests
             source.Release();
         }
 
-        Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
     }
 
     [Test]

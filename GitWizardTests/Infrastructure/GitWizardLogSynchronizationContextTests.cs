@@ -75,7 +75,7 @@ public class GitWizardLogSynchronizationContextTests
             Assert.That(context.PostedCount, Is.Zero, "The writer must not post to the caller's context.");
         }
 
-        var files = Directory.GetFiles(GitWizardApi.GetLogFolderPath(), "GitWizardLog_*.log");
+        var files = Directory.GetFiles(LocalFiles.GetLogFolderPath(), "GitWizardLog_*.log");
         var contents = string.Join(Environment.NewLine,
             await Task.WhenAll(files.Select(path => File.ReadAllTextAsync(path))));
         Assert.That(contents, Does.Contain(marker));

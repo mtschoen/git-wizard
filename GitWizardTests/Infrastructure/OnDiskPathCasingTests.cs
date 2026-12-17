@@ -45,7 +45,7 @@ public class OnDiskPathCasingTests
     {
         RequireCaseInsensitiveFilesystem();
 
-        var expanded = GitWizardApi.ExpandSearchPath(Typed(_storedRoot) + Path.DirectorySeparatorChar);
+        var expanded = SearchPaths.ExpandSearchPath(Typed(_storedRoot) + Path.DirectorySeparatorChar);
 
         Assert.That(expanded, Is.EqualTo(_storedRoot));
     }
@@ -55,7 +55,7 @@ public class OnDiskPathCasingTests
     {
         RequireCaseInsensitiveFilesystem();
 
-        var expanded = GitWizardApi.ExpandIgnoredPath(Typed(_storedRoot));
+        var expanded = SearchPaths.ExpandIgnoredPath(Typed(_storedRoot));
 
         Assert.That(expanded, Is.EqualTo(_storedRoot));
     }
@@ -65,7 +65,7 @@ public class OnDiskPathCasingTests
     {
         var typed = Path.Combine(_storedRoot, "Absent", "Child");
 
-        var expanded = GitWizardApi.ExpandIgnoredPath(typed);
+        var expanded = SearchPaths.ExpandIgnoredPath(typed);
 
         Assert.That(expanded, Is.EqualTo(typed));
     }
@@ -91,7 +91,7 @@ public class OnDiskPathCasingTests
         var repository = Path.Combine(_storedRoot, "MixedRepo");
         Repository.Init(repository);
 
-        var expanded = GitWizardApi.ExpandAllClonePaths([Typed(repository), repository + Path.DirectorySeparatorChar]);
+        var expanded = RepositoryInventory.ExpandAllClonePaths([Typed(repository), repository + Path.DirectorySeparatorChar]);
 
         Assert.That(expanded, Is.EqualTo([repository]));
     }
@@ -103,8 +103,8 @@ public class OnDiskPathCasingTests
         Directory.CreateDirectory(locked);
         using var restore = DeniedDirectory.Deny(locked);
 
-        var resolved = GitWizardApi.ResolveOnDiskPath(Path.Combine(locked, "ChIlD"));
+        var resolved = SearchPaths.ResolveOnDiskPath(Path.Combine(locked, "ChIlD"));
 
-        Assert.That(resolved, Is.EqualTo(Path.Combine(GitWizardApi.ResolveOnDiskPath(locked), "ChIlD")));
+        Assert.That(resolved, Is.EqualTo(Path.Combine(SearchPaths.ResolveOnDiskPath(locked), "ChIlD")));
     }
 }

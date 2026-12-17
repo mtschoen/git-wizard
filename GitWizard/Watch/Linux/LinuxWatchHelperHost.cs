@@ -15,19 +15,14 @@ namespace GitWizard.Watch.Linux;
 /// it, so its lifetime is tied to its pipes: it exits as soon as stdin reaches end-of-input or a
 /// stdout write fails, and after reporting a terminal <c>died</c> frame. Whatever stops the
 /// session starts one shutdown deadline; if cleanup is still pending when it expires the helper
-/// exits with <see cref="ExitCodeShutdownTimedOut"/>.
+/// exits with <see cref="LinuxWatchHelperExitCodes.ShutdownTimedOut"/>.
 /// The first stop reason selects the exit code, including when the terminal <c>died</c> frame
-/// cannot be delivered: source death exits <see cref="ExitCodeSourceEnded"/> even if that write fails.
+/// cannot be delivered: source death exits <see cref="LinuxWatchHelperExitCodes.SourceEnded"/> even if that write fails.
 /// </remarks>
 public static class LinuxWatchHelperHost
 {
     public const string Flag = "--linux-watch-helper";
 
-    internal const int ExitCodeEndOfInput = 0;
-    internal const int ExitCodeNotRoot = 1;
-    internal const int ExitCodeOutputFailed = 2;
-    internal const int ExitCodeSourceEnded = 3;
-    internal const int ExitCodeShutdownTimedOut = 4;
 
     const int StandardInputDescriptor = 0;
     const int StandardOutputDescriptor = 1;
@@ -47,7 +42,7 @@ public static class LinuxWatchHelperHost
         if (!OperatingSystem.IsLinux())
         {
             Console.Error.WriteLine($"{Flag} is only available on Linux.");
-            return ExitCodeNotRoot;
+            return LinuxWatchHelperExitCodes.NotRoot;
         }
 
         // Blocking is safe: the helper owns this process from a synchronous Main, with no
@@ -65,10 +60,10 @@ public static class LinuxWatchHelperHost
         await using var input = new FileStream(inputHandle, FileAccess.Read, 1);
         await using var output = new FileStream(outputHandle, FileAccess.Write, 1);
         var exitCode = await RunAsync(input, output, Console.Error,
-                () => VolumeChangeSourceFactory.LinuxNative.GetEffectiveUserId() == 0,
+                () => LinuxNative.GetEffectiveUserId() == 0,
                 () => new FanotifyVolumeChangeSource())
             .ConfigureAwait(false);
-        if (exitCode == ExitCodeShutdownTimedOut)
+        if (exitCode == LinuxWatchHelperExitCodes.ShutdownTimedOut)
         {
             // The kernel releases descriptors on exit. Do not unwind streams or native handles
             // on this thread while a blocked write, mark or pump can still be using them.
@@ -104,7 +99,7 @@ public static class LinuxWatchHelperHost
         if (!isRoot())
         {
             await diagnostics.WriteLineAsync($"{Flag} must run as root (effective user id 0).").ConfigureAwait(false);
-            return ExitCodeNotRoot;
+            return LinuxWatchHelperExitCodes.NotRoot;
         }
 
         var deadline = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -119,6 +114,6 @@ public static class LinuxWatchHelperHost
         });
         return await Task.WhenAny(stopped, expired).ConfigureAwait(false) == stopped
             ? await stopped.ConfigureAwait(false)
-            : ExitCodeShutdownTimedOut;
+            : LinuxWatchHelperExitCodes.ShutdownTimedOut;
     }
 }

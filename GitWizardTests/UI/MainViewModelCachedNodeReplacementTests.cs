@@ -18,7 +18,7 @@ public class MainViewModelCachedNodeReplacementTests
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(LocalFiles.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -50,7 +50,7 @@ public class MainViewModelCachedNodeReplacementTests
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
-        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(LocalFiles.GetLocalFilesPath(), "report.json"));
 
         var vm = CreateViewModel();
         vm.RepositoryList.PrePopulateFromReport(["/repos/alpha"], report);
@@ -95,7 +95,7 @@ public class MainViewModelCachedNodeReplacementTests
         using var sandbox = new LocalFilesSandbox();
         var report = new GitWizardReport();
         report.Repositories["C:/repos/alpha"] = new GitWizardRepository("C:/repos/alpha");
-        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
+        await report.SaveAsync(Path.Combine(LocalFiles.GetLocalFilesPath(), "report.json"));
 
         var viewModel = CreateViewModel();
         viewModel.RepositoryList.ToggleGroupMode(GroupMode.Drive);
@@ -121,8 +121,8 @@ public class MainViewModelCachedNodeReplacementTests
         var report = new GitWizardReport();
         report.Repositories["/repos/alpha"] = new GitWizardRepository("/repos/alpha");
         report.Repositories["/repos/beta"] = new GitWizardRepository("/repos/beta");
-        await report.SaveAsync(Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json"));
-        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
+        await report.SaveAsync(Path.Combine(LocalFiles.GetLocalFilesPath(), "report.json"));
+        await LocalFiles.SaveCachedRepositoryPathsAsync(["/repos/alpha", "/repos/beta"]);
 
         var vm = CreateViewModel();
 

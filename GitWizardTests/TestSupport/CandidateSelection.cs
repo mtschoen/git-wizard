@@ -18,7 +18,7 @@ static class CandidateSelection
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, false, []);
         var scope = DiscoveryScope.CreateExpanded(
             request, [root], [], ignoredPaths);
-        return [.. GitWizardApi.SelectRepositoryCandidates(new FileIndexSet([index]), scope).Select(candidate => candidate.Path)];
+        return [.. IndexCandidateSelector.SelectRepositoryCandidates(new FileIndexSet([index]), scope).Select(candidate => candidate.Path)];
     }
 
     public static async Task<IReadOnlyList<string>> InventoryAsync(

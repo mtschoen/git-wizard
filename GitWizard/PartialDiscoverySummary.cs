@@ -1,5 +1,4 @@
 using GitWizard.Discovery;
-using GitWizard.Watch;
 
 namespace GitWizard;
 

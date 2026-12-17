@@ -178,7 +178,7 @@ public class IndexVolumeChangeSourceWindowsTests
         GitWizard.MftIndexSession.OpenSelectedVolumesAsync(
             drives,
             new BrokerSession(brokerLauncher),
-            GitWizard.MftIndexCachePolicy.GetCacheDirectory(GitWizard.GitWizardApi.GetLocalFilesPath()),
+            GitWizard.MftIndexCachePolicy.GetCacheDirectory(GitWizard.LocalFiles.GetLocalFilesPath()),
             progress,
             cancellationToken);
 

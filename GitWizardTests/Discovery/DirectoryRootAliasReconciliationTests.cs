@@ -90,8 +90,8 @@ public class DirectoryRootAliasReconciliationTests
                 failedRootExcluded.TrySetResult();
             }
         });
-        var expandedAlias = GitWizardApi.ExpandSearchPath(alias)!;
-        var expandedFailedRoot = GitWizardApi.ExpandSearchPath(failedRoot)!;
+        var expandedAlias = SearchPaths.ExpandSearchPath(alias)!;
+        var expandedFailedRoot = SearchPaths.ExpandSearchPath(failedRoot)!;
         // Production keys each index by the expanded configured root: Windows keeps the alias (the index
         // reports the resolved directory itself), while a non-Windows host resolves the link first.
         var indices = await Task.WhenAll(

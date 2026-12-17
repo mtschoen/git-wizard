@@ -453,7 +453,7 @@ public class RepositoryDiscoveryCoordinatorTests
         {
             Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
             Assert.That(result.Inventory.RootStatuses.Single().IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.NoMftSource));
-            Assert.That(result.Inventory.Errors.Keys, Does.Contain(GitWizardApi.NormalizePath(broker.TreePath)).IgnoreCase);
+            Assert.That(result.Inventory.Errors.Keys, Does.Contain(SearchPaths.NormalizePath(broker.TreePath)).IgnoreCase);
         }
     }
 
@@ -586,7 +586,7 @@ public class RepositoryDiscoveryCoordinatorTests
         {
             Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
             Assert.That(result.Inventory.CanPublishFullInventory, Is.False);
-            Assert.That(result.Inventory.Errors, Does.ContainKey(GitWizardApi.ResolveOnDiskPath(files.TreePath)).WithValue("MFT producer failed during rescan"));
+            Assert.That(result.Inventory.Errors, Does.ContainKey(SearchPaths.ResolveOnDiskPath(files.TreePath)).WithValue("MFT producer failed during rescan"));
         }
     }
 }

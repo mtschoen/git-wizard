@@ -26,7 +26,7 @@ public sealed partial class MftIndexSession
         IReadOnlyList<string> roots, GitWizardConfiguration configuration, SessionOpenOptions openOptions,
         IProgress<IndexScanProgress>? progress, CancellationToken cancellationToken)
     {
-        var cache = new CacheSelection(MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), openOptions.CacheMode);
+        var cache = new CacheSelection(MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()), openOptions.CacheMode);
         var gate = new BrokerLaunchGate(openOptions.Launch ?? BrokerLauncher.Launch);
         // Persistent opens can scan immediately. Cache-only and walk-only opens never launch a broker;
         // discovery brackets the later rescan, and watch startup keeps that pass open through arming.

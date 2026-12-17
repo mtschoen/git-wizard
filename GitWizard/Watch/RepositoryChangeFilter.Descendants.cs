@@ -1,6 +1,4 @@
-using GitWizard.Watch;
-
-namespace GitWizard;
+namespace GitWizard.Watch;
 
 public sealed partial class RepositoryChangeFilter
 {

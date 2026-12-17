@@ -148,7 +148,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         IsScanning = true;
         _statusHeader.ShowRefreshMessage(fetchRemotes ? "Fetching remotes and refreshing..." : "Refreshing...");
 
-        _repositoryList.CurrentUserEmail ??= await GitWizardApi.ReadGlobalUserEmailAsync();
+        _repositoryList.CurrentUserEmail ??= await GitWizardConfiguration.ReadGlobalUserEmailAsync();
 
         // Read cached repo paths and config first (lightweight file I/O).
         // Pre-populate UI from cached report so repos appear immediately while the
@@ -160,7 +160,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         try
         {
             var shutdown = _uiDrainShutdown.Token;
-            cachedPaths = await GitWizardApi.GetCachedRepositoryPathsAsync(shutdown).ConfigureAwait(false);
+            cachedPaths = await LocalFiles.GetCachedRepositoryPathsAsync(shutdown).ConfigureAwait(false);
             configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync(shutdown).ConfigureAwait(false);
             cachedReport = await GitWizardReport.GetCachedReportAsync(shutdown).ConfigureAwait(false);
         }
@@ -234,7 +234,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
     internal static async Task UpdateCachedPathsAfterScanAsync(HashSet<string> deletedPaths, HashSet<string> renamedOldPaths,
         HashSet<string> nonRepositoryPaths)
     {
-        var cachedPaths = await GitWizardApi.GetCachedRepositoryPathsAsync().ConfigureAwait(false);
+        var cachedPaths = await LocalFiles.GetCachedRepositoryPathsAsync().ConfigureAwait(false);
         if (cachedPaths == null)
         {
             return;
@@ -244,7 +244,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         if (pathsToRemove.Count > 0)
         {
             var updatedPaths = cachedPaths.Where(p => !pathsToRemove.Contains(p)).ToList();
-            await GitWizardApi.SaveCachedRepositoryPathsAsync(updatedPaths).ConfigureAwait(false);
+            await LocalFiles.SaveCachedRepositoryPathsAsync(updatedPaths).ConfigureAwait(false);
         }
     }
 
@@ -326,7 +326,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             if (repositoryPaths == null && publishable)
             {
                 // Never cancelled: a write abandoned halfway would truncate the cached repository list.
-                await GitWizardApi.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None).ConfigureAwait(false);
+                await LocalFiles.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None).ConfigureAwait(false);
             }
 
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);

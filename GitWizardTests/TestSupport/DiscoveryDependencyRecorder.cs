@@ -30,8 +30,8 @@ sealed class DiscoveryDependencyRecorder : IDisposable
                 return Task.FromResult(new RecursiveDiscovery([], [], new Dictionary<string, string>()));
             },
             OpenIndexAsync = CustomOpenIndexAsync ?? DefaultOpenIndexAsync,
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = DefaultCreateLinuxSource
         };

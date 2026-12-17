@@ -62,7 +62,7 @@ public class MainViewModelLiveElevationTests
         using var home = new LocalFilesSandbox();
         var missing = Path.Combine(home.Path, "missing");
         var cached = Path.Combine(home.Path, "previous-repository");
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([cached]);
+        await LocalFiles.SaveCachedRepositoryPathsAsync([cached]);
 
         var live = TestViewModels.Create().LiveWatch;
         await using var startup = await live.PrepareWatchAsync(WatchRequest(missing), null, null, CancellationToken.None);
@@ -72,7 +72,7 @@ public class MainViewModelLiveElevationTests
             Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
             Assert.That(startup.Inventory.Errors, Does.ContainKey(missing));
             Assert.That(startup.Source, Is.Null);
-            Assert.That(await GitWizardApi.GetCachedRepositoryPathsAsync(), Is.EqualTo([cached]));
+            Assert.That(await LocalFiles.GetCachedRepositoryPathsAsync(), Is.EqualTo([cached]));
         }
     }
 

@@ -47,7 +47,7 @@ public class GitWizardLogFlushTests
 
         GitWizardLog.FlushForProcessExit();
 
-        var files = Directory.GetFiles(GitWizardApi.GetLogFolderPath(), "GitWizardLog_*.log");
+        var files = Directory.GetFiles(LocalFiles.GetLogFolderPath(), "GitWizardLog_*.log");
         var contents = string.Join(Environment.NewLine,
             await Task.WhenAll(files.Select(path => File.ReadAllTextAsync(path))));
         var written = Regex.Matches(contents, $@"flush-{token}-(\d+)")
@@ -65,7 +65,7 @@ public class GitWizardLogFlushTests
         GitWizardLog.Log(marker);
         GitWizardLog.CloseCurrentLogFile();
 
-        var files = Directory.GetFiles(GitWizardApi.GetLogFolderPath(), "GitWizardLog_*.log");
+        var files = Directory.GetFiles(LocalFiles.GetLogFolderPath(), "GitWizardLog_*.log");
         var contents = string.Join(Environment.NewLine,
             await Task.WhenAll(files.Select(path => File.ReadAllTextAsync(path))));
         Assert.That(contents, Does.Contain(marker));

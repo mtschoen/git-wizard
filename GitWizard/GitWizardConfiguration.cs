@@ -12,6 +12,8 @@ public class GitWizardConfiguration : IJsonOnDeserialized
     Task _lastSave = Task.CompletedTask;
     SortedSet<ulong>? _legacyIgnoredJournalWarningsV2;
 
+    public static Task<string> ReadGlobalUserEmailAsync() => GitCli.ReadGlobalUserEmailAsync();
+
     internal static void ResetGlobalConfiguration()
     {
         lock (ConfigurationLock)
@@ -79,7 +81,7 @@ public class GitWizardConfiguration : IJsonOnDeserialized
 
     public static string GetGlobalConfigurationPath()
     {
-        return Path.Combine(GitWizardApi.GetLocalFilesPath(), "config.json");
+        return Path.Combine(LocalFiles.GetLocalFilesPath(), "config.json");
     }
 
     public static GitWizardConfiguration GetGlobalConfiguration()

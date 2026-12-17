@@ -56,8 +56,8 @@ public class ProgramWatchStartupTests
             IsLinux = false,
             OpenIndexAsync = openIndexAsync,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("NTFS roots must not be crawled"),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = candidateExists ?? RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
@@ -69,7 +69,7 @@ public class ProgramWatchStartupTests
     static async Task<List<string>> LoadTrackedRepositoryPathsAsync(
         GitWizardConfiguration configuration, RepositoryDiscoveryCoordinator coordinator)
     {
-        var retainedRoots = await GitWizardApi.GetCachedRepositoryPathsAsync() ?? [];
+        var retainedRoots = await LocalFiles.GetCachedRepositoryPathsAsync() ?? [];
         await using var startup = await coordinator.PrepareWatchAsync(
             new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, retainedRoots), null, CancellationToken.None);
         return [.. startup.Inventory.Paths];
@@ -85,8 +85,8 @@ public class ProgramWatchStartupTests
             CrawlRootAsync = crawlRootAsync,
             CreateLinuxSource = createSource,
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists
         });
 
@@ -129,7 +129,7 @@ public class ProgramWatchStartupTests
     public async Task RunWatchCommandAsync_FreshDataFolder_RepairsEachEntryAtCreation_Issue624()
     {
         var freshHome = Path.Combine(_sandbox!.Path, "fresh-home");
-        var repositoryPath = GitWizardApi.NormalizePath(Directory.CreateDirectory(Path.Combine(_root, "watched-repository")).FullName);
+        var repositoryPath = SearchPaths.NormalizePath(Directory.CreateDirectory(Path.Combine(_root, "watched-repository")).FullName);
         Directory.CreateDirectory(Path.Combine(repositoryPath, ".git"));
         var recorder = new CreationRepairRecorder();
         var source = new ScriptedVolumeChangeSource { KeepWatching = true };
@@ -156,9 +156,9 @@ public class ProgramWatchStartupTests
                 (stdout, stderr), () => Program.BeginDataFolderOwnership(recorder.Reassign, _ => new MemoryStream()), cancellation.Token);
             await source.WatchStarted;
             var whileWatching = recorder.Snapshot();
-            var logFolderPath = GitWizardApi.GetLogFolderPath();
+            var logFolderPath = LocalFiles.GetLogFolderPath();
             var logFilePath = Directory.GetFiles(logFolderPath, "GitWizardLog_*.log").Single();
-            var listPath = GitWizardApi.GetCachedRepositoryListPath();
+            var listPath = LocalFiles.GetCachedRepositoryListPath();
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(watchTask.IsCompleted, Is.False);
@@ -172,7 +172,7 @@ public class ProgramWatchStartupTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(exitCode, Is.Zero);
-                Assert.That(GitWizardApi.LocalEntryCreated, Is.Null);
+                Assert.That(LocalFiles.LocalEntryCreated, Is.Null);
                 Assert.That(await File.ReadAllTextAsync(listPath, TestContext.CurrentContext.CancellationToken), Is.EqualTo(repositoryPath));
             }
         }
@@ -189,12 +189,12 @@ public class ProgramWatchStartupTests
     {
         using var files = new PackedIndexFixture();
         var freshMarker = files.AddMarker("fresh");
-        var fresh = GitWizardApi.NormalizePath(Path.GetDirectoryName(freshMarker)!);
+        var fresh = SearchPaths.NormalizePath(Path.GetDirectoryName(freshMarker)!);
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
         var coordinator = CreateCoordinator(files);
 
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -209,11 +209,11 @@ public class ProgramWatchStartupTests
         using var files = new PackedIndexFixture();
         var existingDir = Path.Combine(files.TreePath, "existing");
         Directory.CreateDirectory(Path.Combine(existingDir, ".git"));
-        var existing = GitWizardApi.NormalizePath(existingDir);
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([existing]);
+        var existing = SearchPaths.NormalizePath(existingDir);
+        await LocalFiles.SaveCachedRepositoryPathsAsync([existing]);
 
         var freshMarker = files.AddMarker("fresh");
-        var fresh = GitWizardApi.NormalizePath(Path.GetDirectoryName(freshMarker)!);
+        var fresh = SearchPaths.NormalizePath(Path.GetDirectoryName(freshMarker)!);
 
         var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
         var session = await files.OpenDirectorySessionAsync([files.TreePath], scripted);
@@ -222,7 +222,7 @@ public class ProgramWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath }, IncludeTempDirectories = true };
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -236,7 +236,7 @@ public class ProgramWatchStartupTests
     {
         var repoPath = Path.Combine(_root, "linux-repo");
         Repository.Init(repoPath);
-        var normalized = GitWizardApi.NormalizePath(repoPath);
+        var normalized = SearchPaths.NormalizePath(repoPath);
 
         var source = new DiagnosticVolumeChangeSource();
         var marksInstalled = false;
@@ -255,7 +255,7 @@ public class ProgramWatchStartupTests
 
         var config = new GitWizardConfiguration { SearchPaths = { _root } };
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -268,14 +268,14 @@ public class ProgramWatchStartupTests
     [Test]
     public async Task LoadTrackedRepositoryPathsAsync_LinuxDeletedRetainedRepository_IsDroppedWithoutError()
     {
-        var survivor = GitWizardApi.NormalizePath(Path.Combine(_root, "survivor"));
+        var survivor = SearchPaths.NormalizePath(Path.Combine(_root, "survivor"));
         Repository.Init(survivor);
-        var deleted = GitWizardApi.NormalizePath(Path.Combine(_root, "deleted"));
+        var deleted = SearchPaths.NormalizePath(Path.Combine(_root, "deleted"));
         Repository.Init(deleted);
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([survivor, deleted]);
+        await LocalFiles.SaveCachedRepositoryPathsAsync([survivor, deleted]);
         Directory.Delete(deleted, true);
 
-        var retainedRoots = await GitWizardApi.GetCachedRepositoryPathsAsync() ?? [];
+        var retainedRoots = await LocalFiles.GetCachedRepositoryPathsAsync() ?? [];
         var request = new DiscoveryRequest(
             new GitWizardConfiguration { SearchPaths = { _root } }, DiscoveryPurpose.Watch, false, false, retainedRoots);
 
@@ -286,14 +286,14 @@ public class ProgramWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = (_, _, _) => Task.FromResult(new RecursiveDiscovery([], [], new Dictionary<string, string>())),
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => source
         });
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -309,15 +309,15 @@ public class ProgramWatchStartupTests
     [Test]
     public async Task LoadTrackedRepositoryPathsAsync_LinuxMissingRepositoryUnderFailedSearchRoot_StaysCached()
     {
-        var survivor = GitWizardApi.NormalizePath(Path.Combine(_root, "survivor"));
+        var survivor = SearchPaths.NormalizePath(Path.Combine(_root, "survivor"));
         Repository.Init(survivor);
-        var deletedUnderHealthy = GitWizardApi.NormalizePath(Path.Combine(_root, "deleted"));
+        var deletedUnderHealthy = SearchPaths.NormalizePath(Path.Combine(_root, "deleted"));
         var failedMarkRoot = Directory.CreateDirectory(Path.Combine(_sandbox!.Path, "failed-mark")).FullName;
-        var missingUnderFailedMark = GitWizardApi.NormalizePath(Path.Combine(failedMarkRoot, "missing-mark"));
+        var missingUnderFailedMark = SearchPaths.NormalizePath(Path.Combine(failedMarkRoot, "missing-mark"));
         var offlineRoot = Path.Combine(_sandbox.Path, "offline");
-        var missingUnderOffline = GitWizardApi.NormalizePath(Path.Combine(offlineRoot, "missing-offline"));
+        var missingUnderOffline = SearchPaths.NormalizePath(Path.Combine(offlineRoot, "missing-offline"));
         string[] initialCached = [survivor, deletedUnderHealthy, missingUnderFailedMark, missingUnderOffline];
-        await GitWizardApi.SaveCachedRepositoryPathsAsync(initialCached);
+        await LocalFiles.SaveCachedRepositoryPathsAsync(initialCached);
 
         var configuration = new GitWizardConfiguration
         {
@@ -330,7 +330,7 @@ public class ProgramWatchStartupTests
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, initialCached);
         var source = new DiagnosticVolumeChangeSource { ReportMissingDirectories = true };
-        var expandedFailedMarkRoot = GitWizardApi.ExpandSearchPath(failedMarkRoot)!;
+        var expandedFailedMarkRoot = SearchPaths.ExpandSearchPath(failedMarkRoot)!;
         source.ArmErrors[expandedFailedMarkRoot] = "fanotify_mark failed (errno 1).";
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
@@ -341,14 +341,14 @@ public class ProgramWatchStartupTests
                 ? throw new AssertionException("A root that failed to mark must not be crawled.")
                 : Task.FromResult(new RecursiveDiscovery([survivor], [], new Dictionary<string, string>())),
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => source
         });
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -363,14 +363,14 @@ public class ProgramWatchStartupTests
     public async Task PrepareWatchAsync_LinuxAllMarksFailWithUnrelatedDeletedRetainedRoot_StaysUnusable()
     {
         var existingRetained = Directory.CreateDirectory(Path.Combine(_sandbox!.Path, "retained-existing")).FullName;
-        var staleRetained = GitWizardApi.NormalizePath(Path.Combine(_sandbox.Path, "outside", "deleted-repository"));
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([existingRetained, staleRetained]);
+        var staleRetained = SearchPaths.NormalizePath(Path.Combine(_sandbox.Path, "outside", "deleted-repository"));
+        await LocalFiles.SaveCachedRepositoryPathsAsync([existingRetained, staleRetained]);
 
         var configuration = new GitWizardConfiguration { SearchPaths = { _root } };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [existingRetained, staleRetained]);
         var source = new DiagnosticVolumeChangeSource();
-        var expandedSearchRoot = GitWizardApi.ExpandSearchPath(_root)!;
-        var expandedExistingRetained = GitWizardApi.ExpandIgnoredPath(existingRetained)!;
+        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        var expandedExistingRetained = SearchPaths.ExpandIgnoredPath(existingRetained)!;
         source.ArmErrors[expandedSearchRoot] = "fanotify_mark failed (errno 1).";
         source.ArmErrors[expandedExistingRetained] = "fanotify_mark failed (errno 1).";
 
@@ -380,14 +380,14 @@ public class ProgramWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("A root that failed to mark must not be crawled."),
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => source
         });
 
         await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -411,9 +411,9 @@ public class ProgramWatchStartupTests
         {
             Directory.CreateDirectory(restored);
         }
-        var expandedSearchRoot = GitWizardApi.ExpandSearchPath(_root)!;
-        var expandedRestored = GitWizardApi.ExpandIgnoredPath(restored)!;
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([expandedRestored]);
+        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        var expandedRestored = SearchPaths.ExpandIgnoredPath(restored)!;
+        await LocalFiles.SaveCachedRepositoryPathsAsync([expandedRestored]);
 
         var source = new DiagnosticVolumeChangeSource
         {
@@ -434,8 +434,8 @@ public class ProgramWatchStartupTests
                 return crawl;
             },
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => source
         });
@@ -454,7 +454,7 @@ public class ProgramWatchStartupTests
             }
         });
         await using var startup = await coordinator.PrepareWatchAsync(request, null, progress, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -472,11 +472,11 @@ public class ProgramWatchStartupTests
     [TestCase(typeof(IOException))]
     public async Task PrepareWatchAsync_LinuxRetainedPathWithIndeterminatePresence_IsSubmittedForArming(Type exceptionType)
     {
-        var survivor = GitWizardApi.NormalizePath(Path.Combine(_root, "survivor"));
+        var survivor = SearchPaths.NormalizePath(Path.Combine(_root, "survivor"));
         Repository.Init(survivor);
-        var inaccessibleRetained = GitWizardApi.ExpandIgnoredPath(Path.Combine(_sandbox!.Path, "restricted", "repository"))!;
-        var expandedSearchRoot = GitWizardApi.ExpandSearchPath(_root)!;
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([survivor, inaccessibleRetained]);
+        var inaccessibleRetained = SearchPaths.ExpandIgnoredPath(Path.Combine(_sandbox!.Path, "restricted", "repository"))!;
+        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        await LocalFiles.SaveCachedRepositoryPathsAsync([survivor, inaccessibleRetained]);
 
         var source = new DiagnosticVolumeChangeSource();
         source.ArmErrors[inaccessibleRetained] = "fanotify_mark failed (errno 13).";
@@ -487,8 +487,8 @@ public class ProgramWatchStartupTests
             IsLinux = true,
             CrawlRootAsync = (_, _, _) => Task.FromResult(new RecursiveDiscovery([survivor], [], new Dictionary<string, string>())),
             OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             GetFileAttributes = path => WatchPath.StringComparer.Equals(path, inaccessibleRetained)
                 ? throw (Exception)Activator.CreateInstance(exceptionType, "Stat failed")!
@@ -503,7 +503,7 @@ public class ProgramWatchStartupTests
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [survivor, inaccessibleRetained]);
         await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -609,8 +609,8 @@ public class ProgramWatchStartupTests
         files.AddMarker("search-repo");
         var retainedRoot = Path.Combine(files.DirectoryPath, "elsewhere", "cached-repo");
         Directory.CreateDirectory(Path.Combine(retainedRoot, ".git"));
-        var normalizedRetained = GitWizardApi.NormalizePath(retainedRoot);
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([normalizedRetained]);
+        var normalizedRetained = SearchPaths.NormalizePath(retainedRoot);
+        await LocalFiles.SaveCachedRepositoryPathsAsync([normalizedRetained]);
 
         var treePath = files.TreePath;
         IReadOnlyList<string>? requestedDrives = null;
@@ -626,7 +626,7 @@ public class ProgramWatchStartupTests
         await using var stdout = new StringWriter();
         await using var stderr = new StringWriter();
         var exitCode = await Program.RunWatchAsync(runConfig, config, coordinator, stdout, stderr, CancellationToken.None);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {
@@ -642,13 +642,13 @@ public class ProgramWatchStartupTests
     public async Task LoadTrackedRepositoryPathsAsync_EmptyDiscoveryClearsStaleCache()
     {
         using var files = new PackedIndexFixture();
-        var missing = GitWizardApi.NormalizePath(Path.Combine(files.TreePath, "missing"));
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([missing]);
+        var missing = SearchPaths.NormalizePath(Path.Combine(files.TreePath, "missing"));
+        await LocalFiles.SaveCachedRepositoryPathsAsync([missing]);
 
         var coordinator = CreateCoordinator(files);
         var config = new GitWizardConfiguration { SearchPaths = { files.TreePath } };
         var paths = await LoadTrackedRepositoryPathsAsync(config, coordinator);
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
 
         using (Assert.EnterMultipleScope())
         {

@@ -28,8 +28,8 @@ public class ProgramIndexCacheEntryPointTests
     public async Task ClearIndexCacheReportsLiveOwnerThenSucceedsAfterRelease()
     {
         using var sandbox = new LocalFilesSandbox();
-        using var files = new IndexCacheFixture(GitWizardApi.GetLocalFilesPath());
-        var repositoryList = GitWizardApi.GetCachedRepositoryListPath();
+        using var files = new IndexCacheFixture(LocalFiles.GetLocalFilesPath());
+        var repositoryList = LocalFiles.GetCachedRepositoryListPath();
         await File.WriteAllTextAsync(repositoryList, "repository sentinel");
         await using (var owner = await files.OpenOwnerAsync())
         {
@@ -129,8 +129,8 @@ public class ProgramIndexCacheEntryPointTests
             {
                 Assert.That(result.StandardOutput, Does.Contain(OperatingSystem.IsWindows()
                             ? "No cached blocks" : "not applicable"));
-                Assert.That(Directory.Exists(MftIndexCachePolicy.GetCacheRoot(GitWizardApi.GetLocalFilesPath())), Is.False);
-                Assert.That(File.Exists(GitWizardApi.GetCachedRepositoryListPath()), Is.False);
+                Assert.That(Directory.Exists(MftIndexCachePolicy.GetCacheRoot(LocalFiles.GetLocalFilesPath())), Is.False);
+                Assert.That(File.Exists(LocalFiles.GetCachedRepositoryListPath()), Is.False);
             }
         }
         finally
@@ -146,7 +146,7 @@ public class ProgramIndexCacheEntryPointTests
         using var sandbox = new LocalFilesSandbox();
         try
         {
-            using var files = new IndexCacheFixture(GitWizardApi.GetLocalFilesPath());
+            using var files = new IndexCacheFixture(LocalFiles.GetLocalFilesPath());
             await using (var owner = await files.OpenOwnerAsync())
             {
                 var held = await RunCliInProcessAsync("--index-cache-status");

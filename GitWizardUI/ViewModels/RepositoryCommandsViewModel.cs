@@ -119,7 +119,7 @@ public sealed class RepositoryCommandsViewModel
             // A user-configured path may contain environment-variable references (e.g.
             // %LocalAppData%\Fork\Fork.exe) or a ~ home-directory alias, same as SearchPaths/
             // IgnoredPaths. Expand it the same way before checking for/launching the exe.
-            forkPath = GitWizardApi.PrettyPrintPath(forkPath);
+            forkPath = SearchPaths.PrettyPrintPath(forkPath);
         }
 
         if (!File.Exists(forkPath))

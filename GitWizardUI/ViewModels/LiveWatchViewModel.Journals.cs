@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using GitWizard;
 using GitWizard.Watch;
-using GitWizardUI.Services;
 using MFTLib;
 using MFTLib.Index;
 

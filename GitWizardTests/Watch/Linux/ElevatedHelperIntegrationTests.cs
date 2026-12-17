@@ -64,7 +64,7 @@ public class ElevatedHelperIntegrationTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(started, Is.Not.Null);
-            Assert.That(await started!.Exited, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await started!.Exited, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
             Assert.That(deaths, Is.Empty);
         }
     }

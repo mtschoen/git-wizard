@@ -67,7 +67,7 @@ public static partial class Program
 
         if (includeLinkedClones)
         {
-            return GitWizardApi.DiscoverAllCloneInventoryAsync(
+            return RepositoryInventory.DiscoverAllCloneInventoryAsync(
                 configuration,
                 explicitPaths,
                 runConfiguration.NoMft,

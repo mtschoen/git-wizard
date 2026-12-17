@@ -1,8 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using GitWizard.Discovery;
-using GitWizard.Watch;
 
-namespace GitWizard;
+namespace GitWizard.Watch;
 
 /// <summary>
 /// Result of <see cref="RepositoryChangeFilter.Classify"/>: tracked roots with modified
@@ -109,18 +108,14 @@ public sealed partial class RepositoryChangeFilter
             case VolumeEntryKind.Modified:
                 {
                     var root = FindContainingTrackedRoot(path);
-                    return root is not null && !IsExcludedTempPath(root.Value)
-                        ? (RepositoryChangeKind.Changed, root.Value.Original)
-                        : null;
+                    return root is null ? null : ChangedUnder(root.Value);
                 }
             case VolumeEntryKind.Created:
                 {
                     var trackedRoot = FindContainingTrackedRoot(path);
                     if (trackedRoot is not null)
                     {
-                        return !IsExcludedTempPath(trackedRoot.Value)
-                            ? (RepositoryChangeKind.Changed, trackedRoot.Value.Original)
-                            : null;
+                        return ChangedUnder(trackedRoot.Value);
                     }
 
                     if (path.TryGetGitDirectoryParent(out var parent) && AdmitsNewRoot(parent))
@@ -140,9 +135,7 @@ public sealed partial class RepositoryChangeFilter
                     }
 
                     var rootChanged = FindContainingTrackedRoot(path);
-                    return rootChanged is not null && !IsExcludedTempPath(rootChanged.Value)
-                        ? (RepositoryChangeKind.Changed, rootChanged.Value.Original)
-                        : null;
+                    return rootChanged is null ? null : ChangedUnder(rootChanged.Value);
                 }
             case VolumeEntryKind.MovedIn:
                 {
@@ -161,9 +154,7 @@ public sealed partial class RepositoryChangeFilter
                         return null;
                     }
 
-                    return !IsExcludedTempPath(trackedRoot.Value)
-                        ? (RepositoryChangeKind.Changed, trackedRoot.Value.Original)
-                        : null;
+                    return ChangedUnder(trackedRoot.Value);
                 }
             default:
                 return null;
@@ -298,6 +289,11 @@ public sealed partial class RepositoryChangeFilter
         (AdmitsNewRoot(candidate) ||
          (returnsToSamePath && !IsIgnored(candidate) && !IsExcludedTempPath(candidate) && AdmitsWithinSearchRoot(candidate)));
 
+    (RepositoryChangeKind Kind, string Root)? ChangedUnder(WatchPath root) =>
+        !IsExcludedTempPath(root)
+            ? (RepositoryChangeKind.Changed, root.Original)
+            : null;
+
     bool IsExcludedTempPath(WatchPath path)
     {
         if (_includeTempDirectories)
@@ -390,12 +386,12 @@ public sealed partial class RepositoryChangeFilter
         }
 
         var kind = path.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!comparison.EndsWith(GitWizardApi.GitEntryName, kind))
+        if (!comparison.EndsWith(IndexCandidateSelector.GitEntryName, kind))
         {
             return null;
         }
 
-        var parent = comparison.AsSpan(0, comparison.Length - GitWizardApi.GitEntryName.Length);
+        var parent = comparison.AsSpan(0, comparison.Length - IndexCandidateSelector.GitEntryName.Length);
         if (parent.EndsWith("/") &&
             (lookup.TryGetValue(parent, out root) || lookup.TryGetValue(parent[..^1], out root)))
         {

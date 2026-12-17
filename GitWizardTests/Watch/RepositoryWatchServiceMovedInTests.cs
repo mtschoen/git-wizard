@@ -1,3 +1,4 @@
+using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using static GitWizardTests.TestSupport.WatchEventDrain;

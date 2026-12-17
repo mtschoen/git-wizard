@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using GitWizard;
-using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 

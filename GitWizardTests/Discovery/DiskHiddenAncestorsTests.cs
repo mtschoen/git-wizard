@@ -1,4 +1,4 @@
-using GitWizard.Watch;
+using GitWizard;
 using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Discovery;

@@ -71,8 +71,8 @@ public sealed class RepositoryDiscoveryDependencies
             CrawlRootAsync = (request, root, token) => EnumerationDiscovery.DiscoverAsync(request, root, token,
                 configureOptions: configureOptions),
             ConfigureOptions = configureOptions ?? (options => options),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => OperatingSystem.IsLinux()
                 ? new FanotifyVolumeChangeSource()

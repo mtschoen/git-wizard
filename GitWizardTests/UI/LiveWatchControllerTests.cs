@@ -1,7 +1,7 @@
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
-using GitWizardUI.Services;
+using GitWizardUI.ViewModels;
 using MFTLib.Index;
 using MFTLibTestExtensions;
 

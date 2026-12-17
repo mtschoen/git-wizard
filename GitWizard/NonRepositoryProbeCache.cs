@@ -13,7 +13,7 @@ internal sealed class NonRepositoryProbeCache
 
     // Paths this refresh confirmed or skipped as non-repositories. Independent of the bounded
     // retention above, so eviction cannot change what the current refresh prunes.
-    readonly HashSet<string> _currentDecisions = new(GitWizardApi.PathComparer);
+    readonly HashSet<string> _currentDecisions = new(SearchPaths.PathComparer);
 
     internal NonRepositoryProbeCache(
         SortedDictionary<string, NonRepositoryProbeEntry> entries,
@@ -33,7 +33,7 @@ internal sealed class NonRepositoryProbeCache
     internal bool ShouldSkip(string path, out DateTimeOffset lastWriteTimeUtc)
     {
         lastWriteTimeUtc = _lastWriteTimeUtc(path).ToUniversalTime();
-        var key = GitWizardApi.NormalizePath(path);
+        var key = SearchPaths.NormalizePath(path);
         lock (_gate)
         {
             if (!_entries.TryGetValue(key, out var entry))
@@ -63,7 +63,7 @@ internal sealed class NonRepositoryProbeCache
 
     internal void Record(string path, DateTimeOffset lastWriteTimeUtc)
     {
-        var key = GitWizardApi.NormalizePath(path);
+        var key = SearchPaths.NormalizePath(path);
         lock (_gate)
         {
             _currentDecisions.Add(key);
@@ -86,7 +86,7 @@ internal sealed class NonRepositoryProbeCache
     {
         lock (_gate)
         {
-            var key = GitWizardApi.NormalizePath(path);
+            var key = SearchPaths.NormalizePath(path);
             _entries.Remove(key);
             _currentDecisions.Remove(key);
         }
@@ -107,7 +107,7 @@ internal sealed class NonRepositoryProbeCache
     {
         lock (_gate)
         {
-            return _currentDecisions.Contains(GitWizardApi.NormalizePath(path));
+            return _currentDecisions.Contains(SearchPaths.NormalizePath(path));
         }
     }
 
@@ -115,7 +115,7 @@ internal sealed class NonRepositoryProbeCache
     {
         lock (_gate)
         {
-            return _entries.ContainsKey(GitWizardApi.NormalizePath(path));
+            return _entries.ContainsKey(SearchPaths.NormalizePath(path));
         }
     }
 }

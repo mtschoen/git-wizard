@@ -1,4 +1,3 @@
-using GitWizard.Watch;
 
 namespace GitWizard;
 

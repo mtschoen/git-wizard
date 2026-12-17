@@ -87,7 +87,7 @@ public static partial class Program
                 case CommandKind.ClearIndexCache:
                     return await RunIndexCacheClearAsync(stdout, stderr).ConfigureAwait(false);
                 case CommandKind.DbSize:
-                    await stdout.WriteLineAsync(ByteSizeFormatter.Format(GitWizardApi.GetLocalFilesSize())).ConfigureAwait(false);
+                    await stdout.WriteLineAsync(ByteSizeFormatter.Format(LocalFiles.GetLocalFilesSize())).ConfigureAwait(false);
                     return 0;
                 case CommandKind.HelpPrinted:
                     return 0;
@@ -149,7 +149,7 @@ public static partial class Program
         CancellationToken cancellationToken = default)
     {
         using var ownership = beginOwnership();
-        GitWizardApi.LocalEntryCreated = ownership is null ? null : ownership.Reassign;
+        LocalFiles.LocalEntryCreated = ownership is null ? null : ownership.Reassign;
         try
         {
             var (interactiveConfiguration, prepareExitCode) =
@@ -174,7 +174,7 @@ public static partial class Program
                 GitWizardLog.FlushForProcessExit();
             }
 
-            GitWizardApi.LocalEntryCreated = null;
+            LocalFiles.LocalEntryCreated = null;
         }
     }
 
@@ -205,7 +205,7 @@ public static partial class Program
 
     static async Task<int> RunIndexCacheClearAsync(TextWriter stdout, TextWriter stderr)
     {
-        var result = MftIndexCacheMaintenance.Clear(GitWizardApi.GetLocalFilesPath());
+        var result = MftIndexCacheMaintenance.Clear(LocalFiles.GetLocalFilesPath());
         await stdout.WriteLineAsync(result.ToClearText()).ConfigureAwait(false);
         if (!result.Succeeded)
         {
@@ -237,7 +237,7 @@ public static partial class Program
         if (runConfiguration.DeleteAllLocalFiles)
         {
             // A refusal is a command failure, so it is printed even under --silent.
-            if (!GitWizardApi.TryDeleteAllLocalFiles(out var refusal))
+            if (!LocalFiles.TryDeleteAllLocalFiles(out var refusal))
             {
                 stderr.WriteLine(refusal);
                 return 1;
@@ -254,7 +254,7 @@ public static partial class Program
             return null;
         }
 
-        GitWizardApi.ClearCache();
+        LocalFiles.ClearCache();
         return runConfiguration.RefreshReport ? null : 0;
     }
 
@@ -300,7 +300,7 @@ public static partial class Program
 
     internal static bool EnsureUsableSearchPaths(GitWizardConfiguration configuration)
     {
-        var usableCount = configuration.SearchPaths.Count(path => GitWizardApi.ExpandSearchPath(path) != null);
+        var usableCount = configuration.SearchPaths.Count(path => SearchPaths.ExpandSearchPath(path) != null);
         if (usableCount != 0)
         {
             return true;

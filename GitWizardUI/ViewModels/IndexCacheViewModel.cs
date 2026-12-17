@@ -62,14 +62,14 @@ public sealed class IndexCacheViewModel : INotifyPropertyChanged
     public async Task ClearCacheAsync()
     {
         await _preparedDiscoveryIndex.SetAsync(null).ConfigureAwait(false);
-        GitWizardApi.ClearCache();
+        LocalFiles.ClearCache();
         await _dialogs.ShowAlertAsync("Cache Cleared", "Repository cache has been cleared");
     }
 
     public async Task DeleteAllLocalFilesAsync()
     {
         await _preparedDiscoveryIndex.SetAsync(null).ConfigureAwait(false);
-        if (!GitWizardApi.TryDeleteAllLocalFiles(out var refusal))
+        if (!LocalFiles.TryDeleteAllLocalFiles(out var refusal))
         {
             await _dialogs.ShowAlertAsync("Files Not Deleted", refusal);
             return;

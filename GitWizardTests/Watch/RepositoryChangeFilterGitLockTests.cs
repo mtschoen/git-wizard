@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizard.Watch;
 
 namespace GitWizardTests.Watch;

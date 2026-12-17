@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using GitWizard.Watch;
 using MFTLib.Index;
 
 namespace GitWizard.Discovery;
@@ -7,7 +6,7 @@ namespace GitWizard.Discovery;
 /// <summary>
 /// Discovers repositories under one recursive root by walking it into an enumeration-backed
 /// <see cref="FileIndex" /> with git-wizard's vocabulary passed as options, then running the same
-/// <see cref="GitWizardApi.SelectRepositoryCandidates" /> query the MFT route uses. Every call
+/// <see cref="IndexCandidateSelector.SelectRepositoryCandidates" /> query the MFT route uses. Every call
 /// opens an uncached index, so each ordinary discovery rescans; age-based reuse is a separate policy.
 /// </summary>
 static class EnumerationDiscovery
@@ -30,8 +29,8 @@ static class EnumerationDiscovery
             return new RecursiveDiscovery(paths, failedSubtrees, errors);
         }
 
-        var ignoredPaths = GitWizardApi.ExpandIgnoredPaths(request.Configuration.IgnoredPaths);
-        var searchRoot = WatchPath.Parse(GitWizardApi.NormalizePath(expandedRoot));
+        var ignoredPaths = SearchPaths.ExpandIgnoredPaths(request.Configuration.IgnoredPaths);
+        var searchRoot = WatchPath.Parse(SearchPaths.NormalizePath(expandedRoot));
         if (!CandidateAdmissionPolicy.Create(ignoredPaths, request.Configuration).AdmitsWithin(searchRoot, searchRoot))
         {
             return new RecursiveDiscovery(paths, failedSubtrees, errors);
@@ -61,7 +60,7 @@ static class EnumerationDiscovery
             }
 
             diagnostics ??= new CandidateSelectionDiagnostics();
-            paths.AddRange(GitWizardApi.SelectRepositoryCandidates(new FileIndexSet([index]), scope, diagnostics, cancellationToken)
+            paths.AddRange(IndexCandidateSelector.SelectRepositoryCandidates(new FileIndexSet([index]), scope, diagnostics, cancellationToken)
                 .Where(IsConfirmed)
                 .Select(candidate => candidate.Path));
 
@@ -129,13 +128,13 @@ static class EnumerationDiscovery
         {
             DirectoryWalk = CreateDirectoryWalk(configuration,
                 root.TryGetVolume(out var volume) ? $"{volume}:\\" : root.ToString(),
-                GitWizardApi.ExpandIgnoredPaths(configuration.IgnoredPaths))
+                SearchPaths.ExpandIgnoredPaths(configuration.IgnoredPaths))
         };
     }
 
     // The walk matches patterns against directory names, so one case-insensitive pattern prunes every casing of .git.
     static readonly Regex GitDirectoryNamePattern = new(
-        $"^{Regex.Escape(GitWizardApi.GitEntryName)}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        $"^{Regex.Escape(IndexCandidateSelector.GitEntryName)}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static RecursiveDiscovery Failed(
         List<string> paths, List<string> failedSubtrees, Dictionary<string, string> errors, string root, string message,

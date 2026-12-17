@@ -67,7 +67,7 @@ public class EnumerationDiscoverySelectionTests
 
         var result = Discover(new CandidateSelectionDiagnostics());
 
-        Assert.That(result.Paths, Is.EquivalentTo(bareRepositories.Select(GitWizardApi.ResolveOnDiskPath)));
+        Assert.That(result.Paths, Is.EquivalentTo(bareRepositories.Select(SearchPaths.ResolveOnDiskPath)));
     }
 
     [TestCase("ordinary")]
@@ -158,7 +158,7 @@ public class EnumerationDiscoverySelectionTests
             Assert.That(diagnostics.UnresolvedPathCount, Is.Zero);
             Assert.That(result.FailedSubtrees, Is.Empty);
             Assert.That(result.Paths,
-                Is.EqualTo([GitWizardApi.ResolveOnDiskPath(Path.Combine(_tempDir, "repo"))]));
+                Is.EqualTo([SearchPaths.ResolveOnDiskPath(Path.Combine(_tempDir, "repo"))]));
         }
     }
 
@@ -189,7 +189,7 @@ public class EnumerationDiscoverySelectionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(diagnostics.UnresolvedPathCount, Is.Zero);
-            Assert.That(result.Paths, Is.EqualTo([GitWizardApi.ResolveOnDiskPath(repository)]));
+            Assert.That(result.Paths, Is.EqualTo([SearchPaths.ResolveOnDiskPath(repository)]));
             Assert.That(result.FailedSubtrees, Is.Empty);
             Assert.That(result.Errors, Is.Empty);
         }
@@ -224,7 +224,7 @@ public class EnumerationDiscoverySelectionTests
             IncludeTempDirectories = true
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
-        var expanded = GitWizardApi.ExpandSearchPath(root ?? _tempDir)!;
+        var expanded = SearchPaths.ExpandSearchPath(root ?? _tempDir)!;
         return EnumeratedDiscovery.Discover(request, expanded, diagnostics);
     }
 }

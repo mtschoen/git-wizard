@@ -13,7 +13,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker("repo");
         fixture.AddMarker("worktree", false);
         await using var index = await fixture.OpenIndexAsync();
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["repo", "worktree"]));
@@ -28,7 +28,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker("repo");
         fixture.AddMarker("worktree", false);
         await using var index = await fixture.OpenIndexAsync();
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), false);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), false);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Parent!.Value.Name, Is.EqualTo("repo"));
@@ -44,7 +44,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker("upper", markerName: ".GIT");
         await File.WriteAllTextAsync(Path.Combine(fixture.TreePath, "gitconfig"), "content");
         await using var index = await fixture.OpenIndexAsync();
-        Assert.That(GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true).Select(entry => entry.Parent!.Value.Name),
+        Assert.That(IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true).Select(entry => entry.Parent!.Value.Name),
             Is.EquivalentTo(["repo", "upper"]));
     }
 
@@ -55,7 +55,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "worktree");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -72,7 +72,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "other");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -89,7 +89,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("scope", "ignored", "worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "scope");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -111,7 +111,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("scope", ".hidden", "worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "scope");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -128,7 +128,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("scope", ".hidden", "worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "scope");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -145,7 +145,7 @@ public class GitFileIndexMappingTests
         var marker = fixture.AddMarker("worktree", false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.Combine(fixture.TreePath, "worktree");
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -160,7 +160,7 @@ public class GitFileIndexMappingTests
         // The recursive collector receives an independent host path, never an index path.
         var repositories = new List<string>();
         EnumeratedDiscovery.GetRepositoryPaths(fixture.TreePath, repositories, []);
-        Assert.That(repositories, Does.Contain(GitWizardApi.ResolveOnDiskPath(Path.GetDirectoryName(marker)!)));
+        Assert.That(repositories, Does.Contain(SearchPaths.ResolveOnDiskPath(Path.GetDirectoryName(marker)!)));
     }
 
     [Test]
@@ -170,7 +170,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker(Path.Combine("worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
         var root = Path.GetPathRoot(fixture.TreePath)!;
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Single().Name, Is.EqualTo(".git"));
@@ -187,7 +187,7 @@ public class GitFileIndexMappingTests
         fixture.AddMarker("outer");
         fixture.AddMarker(Path.Combine("outer", "vendor", "worktree"), false);
         await using var index = await fixture.OpenIndexAsync();
-        var entries = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), true);
+        var entries = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), true);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(entries.Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["outer", "worktree"]));

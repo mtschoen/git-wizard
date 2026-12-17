@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using GitWizard.Watch;
 
 namespace GitWizard.Discovery;
 
@@ -60,7 +59,7 @@ public sealed class DiscoveryScope
         var errors = new Dictionary<string, string>(WatchPath.StringComparer);
         foreach (var rawPath in request.Configuration.SearchPaths)
         {
-            if (GitWizardApi.ExpandSearchPath(rawPath) is { } expanded)
+            if (SearchPaths.ExpandSearchPath(rawPath) is { } expanded)
             {
                 searchRoots.Add(expanded);
             }
@@ -70,9 +69,9 @@ public sealed class DiscoveryScope
             }
         }
 
-        var retained = request.RetainedRoots.Select(GitWizardApi.ExpandIgnoredPath).OfType<string>().ToArray();
+        var retained = request.RetainedRoots.Select(SearchPaths.ExpandIgnoredPath).OfType<string>().ToArray();
         return CreateExpanded(request, searchRoots, retained,
-            GitWizardApi.ExpandIgnoredPaths(request.Configuration.IgnoredPaths), errors);
+            SearchPaths.ExpandIgnoredPaths(request.Configuration.IgnoredPaths), errors);
     }
 
     public static DiscoveryScope CreateExpanded(DiscoveryRequest request, IReadOnlyList<string> searchRoots,

@@ -60,7 +60,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     }
 
     /// <summary>
-    /// True while a <see cref="GitWizardUI.Services.LiveWatchController"/> session is running (elevated USN-journal
+    /// True while a <see cref="LiveWatchController"/> session is running (elevated USN-journal
     /// watch on Windows), auto-updating the repository list as tracked/search-root repos
     /// change on disk. Toggled via <see cref="ToggleLiveAsync"/>.
     /// </summary>

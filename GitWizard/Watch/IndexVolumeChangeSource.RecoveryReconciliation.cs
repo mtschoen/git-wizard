@@ -1,3 +1,4 @@
+using GitWizard.Discovery;
 using MFTLib.Index;
 
 namespace GitWizard.Watch;
@@ -109,7 +110,7 @@ public sealed partial class IndexVolumeChangeSource
 
         _driveRealRoots.TryGetValue(drive, out var realRoot);
         var markers = new HashSet<string>(WatchPath.StringComparer);
-        foreach (var entry in GitWizardApi.SelectGitEntries(owner.IndexSet, includeGitFiles: true))
+        foreach (var entry in IndexCandidateSelector.SelectGitEntries(owner.IndexSet, includeGitFiles: true))
         {
             if (!owner.TryGetVolume(entry.Root, out var volume) || volume.Letter != drive)
             {

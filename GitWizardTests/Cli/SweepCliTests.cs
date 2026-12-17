@@ -34,7 +34,7 @@ public class SweepCliTests
         var searchPath = Path.Combine(_temporaryHome, "repositories");
         var removedPath = Path.Combine(searchPath, "removed");
         Directory.CreateDirectory(removedPath);
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([removedPath]);
+        await LocalFiles.SaveCachedRepositoryPathsAsync([removedPath]);
         Directory.Delete(removedPath);
 
         var newPath = Path.Combine(searchPath, "new-repository");
@@ -52,7 +52,7 @@ public class SweepCliTests
             stdout: stdout, stderr: stderr);
 
         var report = JsonSerializer.Deserialize<RepositorySweepReport>(stdout.ToString());
-        var cachedPaths = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cachedPaths = await LocalFiles.GetCachedRepositoryPathsAsync();
         var expectedPaths = new[] { newPath };
         using (Assert.EnterMultipleScope())
         {

@@ -113,7 +113,7 @@ public class GitWizardReportMergeTests
 
         var merged = await GitWizardReport.MergeIntoFileAsync(savePath, configuration, [candidate.Path]);
 
-        var key = GitWizardApi.NormalizePath(candidate.Path);
+        var key = SearchPaths.NormalizePath(candidate.Path);
         var onDisk = JsonSerializer.Deserialize<GitWizardReport>(await File.ReadAllTextAsync(savePath));
         using (Assert.EnterMultipleScope())
         {
@@ -148,7 +148,7 @@ public class GitWizardReportMergeTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(onDisk.NonRepositoryProbes, Has.Count.EqualTo(NonRepositoryProbeCache.DefaultCapacity));
-            Assert.That(onDisk.NonRepositoryProbes.ContainsKey(GitWizardApi.NormalizePath(candidate.Path)), Is.True);
+            Assert.That(onDisk.NonRepositoryProbes.ContainsKey(SearchPaths.NormalizePath(candidate.Path)), Is.True);
             Assert.That(onDisk.NonRepositoryProbes.ContainsKey("/persisted/junk-0000"), Is.False);
             Assert.That(onDisk.NonRepositoryProbes.ContainsKey("/persisted/junk-0001"), Is.True);
             Assert.That(onDisk.Repositories.ContainsKey("/unrelated/repository"), Is.True);
@@ -162,7 +162,7 @@ public class GitWizardReportMergeTests
         using var directory = new TempDirectory("gw-merge-");
         var savePath = Path.Combine(directory.Path, "report.json");
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
-        var targetKey = GitWizardApi.NormalizePath(fixture.Path);
+        var targetKey = SearchPaths.NormalizePath(fixture.Path);
         const string unrelatedKey = "/unrelated/junk";
         var existing = new GitWizardReport();
         existing.NonRepositoryProbes[targetKey] = new NonRepositoryProbeEntry

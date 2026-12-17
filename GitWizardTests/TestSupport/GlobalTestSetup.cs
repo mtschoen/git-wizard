@@ -18,7 +18,7 @@ namespace GitWizardTests;
 /// </para>
 /// <para>
 /// The temp home is placed under the user profile so path-shape assertions still hold cross-platform
-/// (e.g. GitWizardApiTests.GetLocalFilesPath_ContainsUserProfile). When the run arrives with an explicit
+/// (e.g. LocalFilesRunHomeTests.GetLocalFilesPath_ContainsUserProfile). When the run arrives with an explicit
 /// GITWIZARD_HOME (an isolated writer profile), the temp home is created beneath that directory instead,
 /// because the real profile folder cannot be redirected on Windows and must not be written. Per-class redirects via
 /// <see cref="GitWizardTests.TestSupport.LocalFilesSandbox"/> still override this for their own isolation;

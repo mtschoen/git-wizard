@@ -11,7 +11,7 @@ namespace GitWizard.Watch;
 /// (<see cref="IndexVolumeChangeSource"/> on Windows, <see cref="FanotifyVolumeChangeSource"/> on Linux)
 /// and checking process elevation status across platforms.
 /// </summary>
-public static partial class VolumeChangeSourceFactory
+public static class VolumeChangeSourceFactory
 {
     internal static Func<bool>? _isWindowsOverride;
     internal static Func<bool>? _isLinuxOverride;
@@ -114,10 +114,4 @@ public static partial class VolumeChangeSourceFactory
     static bool IsWindows() => _isWindowsOverride?.Invoke() ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
     static bool IsLinux() => _isLinuxOverride?.Invoke() ?? RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
 
-    [SupportedOSPlatform("linux")]
-    internal static partial class LinuxNative
-    {
-        [LibraryImport("libc", EntryPoint = "geteuid")]
-        public static partial uint GetEffectiveUserId();
-    }
 }

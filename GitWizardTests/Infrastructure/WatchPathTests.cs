@@ -1,6 +1,6 @@
-using GitWizard.Watch;
+using GitWizard;
 
-namespace GitWizardTests.Watch;
+namespace GitWizardTests.Infrastructure;
 
 /// <summary>
 /// <see cref="WatchPath"/> compares Windows and POSIX path shapes on whichever platform the test

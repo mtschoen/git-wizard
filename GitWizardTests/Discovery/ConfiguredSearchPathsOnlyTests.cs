@@ -36,7 +36,7 @@ public class ConfiguredSearchPathsOnlyTests
         using (UseProfile(profile.Path))
         using (homeIsSet ? new LocalFilesSandbox() : (IDisposable)ClearedHome())
         {
-            await using var result = await GitWizardApi.DiscoverAllCloneInventoryAsync(configuration, null, true, coordinator);
+            await using var result = await RepositoryInventory.DiscoverAllCloneInventoryAsync(configuration, null, true, coordinator);
         }
 
         Assert.That(crawledSearchPaths, Is.EqualTo([searchRoot.Path]));

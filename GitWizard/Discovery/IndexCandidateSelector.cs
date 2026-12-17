@@ -1,10 +1,8 @@
-using GitWizard.Discovery;
-using GitWizard.Watch;
 using MFTLib.Index;
 
-namespace GitWizard;
+namespace GitWizard.Discovery;
 
-public static partial class GitWizardApi
+public static class IndexCandidateSelector
 {
     internal const string GitEntryName = ".git";
 
@@ -95,7 +93,7 @@ public static partial class GitWizardApi
     // A scope root is a logical Windows path even when the index was enumerated on another host, so the
     // host-dependent IsDriveRoot alone would miss "X:/" on Linux.
     static bool IsLogicalDriveRoot(WatchPath root) =>
-        IsDriveRoot(root.Original) ||
+        SearchPaths.IsDriveRoot(root.Original) ||
         (root.IsWindows && root.Comparison is [_, ':', '/']);
 
     static IEnumerable<RepositoryCandidate> SelectGitMarkerCandidates(

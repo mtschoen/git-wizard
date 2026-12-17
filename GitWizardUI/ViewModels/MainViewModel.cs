@@ -63,9 +63,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     {
         var inspection = new MftIndexCacheInspection();
         return new IndexCacheViewModel(_ui, _dialogs, PreparedDiscoveryIndex,
-            () => inspection.Capture(GitWizardApi.GetLocalFilesPath(),
+            () => inspection.Capture(LocalFiles.GetLocalFilesPath(),
                 PreparedDiscoveryIndex.CaptureActiveCacheSessions(LiveWatch.Controller?.Source as IndexVolumeChangeSource)),
-            () => MftIndexCacheMaintenance.Clear(GitWizardApi.GetLocalFilesPath()),
+            () => MftIndexCacheMaintenance.Clear(LocalFiles.GetLocalFilesPath()),
             LiveWatch);
     }
 

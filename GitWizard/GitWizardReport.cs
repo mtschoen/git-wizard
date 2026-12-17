@@ -76,7 +76,7 @@ public partial class GitWizardReport : IAsyncDisposable
     /// <summary>Non-repository probe outcomes retained by normalized full path and directory write time.</summary>
     [JsonInclude]
     public SortedDictionary<string, NonRepositoryProbeEntry> NonRepositoryProbes { get; private set; } =
-        new(GitWizardApi.PathComparer);
+        new(global::GitWizard.SearchPaths.PathComparer);
 
     /// <summary>Immutable inventory from the discovery pass, or null if explicit paths were used or report was deserialized.</summary>
     [JsonIgnore]
@@ -87,7 +87,7 @@ public partial class GitWizardReport : IAsyncDisposable
 
     public static string GetCachedReportPath()
     {
-        return Path.Combine(GitWizardApi.GetLocalFilesPath(), "report.json");
+        return Path.Combine(LocalFiles.GetLocalFilesPath(), "report.json");
     }
 
     public static GitWizardReport? GetCachedReport()

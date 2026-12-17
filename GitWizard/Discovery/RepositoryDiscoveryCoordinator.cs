@@ -263,7 +263,7 @@ public partial class RepositoryDiscoveryCoordinator
         var queryable = new FileIndexSet([.. index.Indices.Where(member =>
             accumulator.QueryableDrives.Contains(member.Status.Root.ToString()))]);
         accumulator.CandidateScope = ResolvedDiscoveryScope.Create(queryable, accumulator.Scope);
-        foreach (var candidate in GitWizardApi.SelectRepositoryCandidates(queryable, accumulator.CandidateScope, cancellationToken))
+        foreach (var candidate in IndexCandidateSelector.SelectRepositoryCandidates(queryable, accumulator.CandidateScope, cancellationToken))
         {
             if (Dependencies.CandidateExists(candidate.Path, candidate.Kind))
             {

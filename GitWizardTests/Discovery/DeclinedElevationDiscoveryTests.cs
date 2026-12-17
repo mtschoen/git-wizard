@@ -163,7 +163,7 @@ public class DeclinedElevationDiscoveryTests
         await using (var seedBroker = broker.CreateSession())
         await using (var seed = await MftIndexSession.OpenSelectedVolumesAsync([.. roots.Take(warmVolumes)], seedBroker,
             new MftIndexSession.CacheSelection(
-                MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), CacheMode.Persistent),
+                MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()), CacheMode.Persistent),
             null, CancellationToken.None,
             options => broker.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration))))
         {

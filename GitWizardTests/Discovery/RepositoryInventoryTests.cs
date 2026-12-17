@@ -3,7 +3,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 [NonParallelizable]
-public class GitWizardApiDiscoveryTests
+public class RepositoryInventoryTests
 {
     TempDirectory? _tempDirectory;
     string? _tempRoot;

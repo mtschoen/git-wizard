@@ -71,7 +71,7 @@ public class ElevationCoverageTests
                 drives,
                 new BrokerSession(UiBrokerLauncher.LaunchUiBroker),
                 new MftIndexSession.CacheSelection(
-                    MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+                    MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()),
                     cacheMode),
                 progress,
                 token,
@@ -123,7 +123,7 @@ public class ElevationCoverageTests
                 receivedBrokerArguments.Add(brokerArguments);
                 return false;
             }),
-            MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+            MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()),
             null,
             CancellationToken.None,
             options => files.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration)));
@@ -160,7 +160,7 @@ public class ElevationCoverageTests
                 receivedBrokerArguments.Add(brokerArguments);
                 return true;
             }, TimeSpan.FromMilliseconds(50)),
-            MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()),
+            MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()),
             null,
             CancellationToken.None,
             options => files.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration)));

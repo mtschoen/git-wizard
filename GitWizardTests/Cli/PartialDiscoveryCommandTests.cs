@@ -108,8 +108,8 @@ public class PartialDiscoveryCommandTests
                     });
                 return new MftIndexSession(indices, null, roots, new Dictionary<string, string>());
             },
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
@@ -124,7 +124,7 @@ public class PartialDiscoveryCommandTests
         {
             var repoPath = Directory.CreateDirectory(Path.Combine(walkRoot, "readable-repo")).FullName;
             Repository.Init(repoPath);
-            readableRepositoryPath = GitWizardApi.ResolveOnDiskPath(repoPath);
+            readableRepositoryPath = SearchPaths.ResolveOnDiskPath(repoPath);
         }
 
         var deniedParent = Directory.CreateDirectory(Path.Combine(walkRoot, "restricted")).FullName;
@@ -144,8 +144,8 @@ public class PartialDiscoveryCommandTests
     sealed class DeleteSubtreeOnReport(string walkRoot, string deniedParent, string directoryToDelete)
         : IProgress<IndexScanProgress>
     {
-        readonly string _resolvedWalkRoot = GitWizardApi.ResolveOnDiskPath(walkRoot);
-        readonly string _resolvedDeniedParent = GitWizardApi.ResolveOnDiskPath(deniedParent);
+        readonly string _resolvedWalkRoot = SearchPaths.ResolveOnDiskPath(walkRoot);
+        readonly string _resolvedDeniedParent = SearchPaths.ResolveOnDiskPath(deniedParent);
 
         public void Report(IndexScanProgress value)
         {
@@ -212,7 +212,7 @@ public class PartialDiscoveryCommandTests
             _sandbox.Path, out var readablePath, includeReadableRepository: true);
         var roots = includeHealthyRoot ? new[] { walkRoot, _discovered.Path } : [walkRoot];
         var expectedPaths = includeHealthyRoot
-            ? new[] { readablePath!, GitWizardApi.ResolveOnDiskPath(_discovered.Path) }
+            ? new[] { readablePath!, SearchPaths.ResolveOnDiskPath(_discovered.Path) }
             : [readablePath!];
 
         var (exitCode, stdout, stderr) = await RunWithCoordinatorAsync(
@@ -354,7 +354,7 @@ public class PartialDiscoveryCommandTests
                 var (exitCode, _, stderr) = await RunWithCoordinatorAsync(configuration, coordinator, "--json");
 
                 Assert.That(exitCode, Is.EqualTo(3), $"Run {attempt}: {stderr}");
-                Assert.That(File.Exists(GitWizardApi.GetCachedRepositoryListPath()), Is.False, $"Run {attempt}");
+                Assert.That(File.Exists(LocalFiles.GetCachedRepositoryListPath()), Is.False, $"Run {attempt}");
                 Assert.That(File.Exists(GitWizardReport.GetCachedReportPath()), Is.False, $"Run {attempt}");
             }
         }

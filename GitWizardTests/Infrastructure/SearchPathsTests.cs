@@ -4,7 +4,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 [NonParallelizable]
-public class GitWizardApiTests
+public class SearchPathsTests
 {
     TempDirectory? _tempDirectory;
     string? _tempRoot;
@@ -12,7 +12,7 @@ public class GitWizardApiTests
     [SetUp]
     public void SetUp()
     {
-        _tempDirectory = new TempDirectory("GitWizardApiTests");
+        _tempDirectory = new TempDirectory("SearchPathsTests");
         _tempRoot = _tempDirectory.Path;
     }
 
@@ -23,34 +23,6 @@ public class GitWizardApiTests
     }
 
     [Test]
-    public void GetLocalFilesPath_ReturnsNonEmpty()
-    {
-        var path = GitWizardApi.GetLocalFilesPath();
-        Assert.That(path, Is.Not.Null.And.Not.Empty);
-    }
-
-    [Test]
-    public void GetLocalFilesPath_ContainsUserProfile()
-    {
-        if (GlobalTestSetup.UsesExplicitIsolation)
-        {
-            Assert.Ignore("An explicitly isolated run keeps its data directory under the supplied GITWIZARD_HOME, not the user profile.");
-        }
-
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var path = GitWizardApi.GetLocalFilesPath();
-        Assert.That(path, Does.Contain(profile));
-    }
-
-    [Test]
-    public void GetLocalFilesPath_NeverResolvesToTheRealGitWizardDirectoryDuringTests()
-    {
-        var real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".GitWizard");
-        Assert.That(GitWizardApi.GetLocalFilesPath(), Is.Not.EqualTo(real),
-            "Tests must resolve local files to an isolated temp home - a real-dir TryDeleteAllLocalFiles wipes the user's config.");
-    }
-
-    [Test]
     public void PrettyPrintPath_ExpandsEnvironmentVariables()
     {
         var originalHome = Environment.GetEnvironmentVariable("HOME");
@@ -58,7 +30,7 @@ public class GitWizardApiTests
         Environment.SetEnvironmentVariable("HOME", home);
         try
         {
-            var result = GitWizardApi.PrettyPrintPath("%HOME%");
+            var result = SearchPaths.PrettyPrintPath("%HOME%");
             Assert.That(result, Is.EqualTo(home));
         }
         finally
@@ -72,7 +44,7 @@ public class GitWizardApiTests
     public void PrettyPrintPath_ExpandsTildePrefix(string input)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var result = GitWizardApi.PrettyPrintPath(input);
+        var result = SearchPaths.PrettyPrintPath(input);
         Assert.That(result, Is.EqualTo(Path.Combine(profile, "Documents")));
     }
 
@@ -82,7 +54,7 @@ public class GitWizardApiTests
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        var result = GitWizardApi.ExpandIgnoredPath(input);
+        var result = SearchPaths.ExpandIgnoredPath(input);
 
         Assert.That(result, Is.EqualTo(Path.Combine(profile, expectedSuffix)).IgnoreCase);
     }
@@ -90,7 +62,7 @@ public class GitWizardApiTests
     [Test]
     public void PrettyPrintPath_ExpandsStandaloneTilde()
     {
-        var result = GitWizardApi.PrettyPrintPath("~");
+        var result = SearchPaths.PrettyPrintPath("~");
         Assert.That(result, Is.EqualTo(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
     }
 
@@ -102,7 +74,7 @@ public class GitWizardApiTests
             ? Path.Join(profile, "repo")
             : Path.Join(profile, @"\repo");
 
-        var result = GitWizardApi.PrettyPrintPath(@"~/\repo");
+        var result = SearchPaths.PrettyPrintPath(@"~/\repo");
 
         Assert.That(result, Is.EqualTo(expected));
     }
@@ -111,14 +83,14 @@ public class GitWizardApiTests
     public void PrettyPrintPath_PassesThroughPathWithoutEnvVars()
     {
         const string path = "/some/fixed/path";
-        var result = GitWizardApi.PrettyPrintPath(path);
+        var result = SearchPaths.PrettyPrintPath(path);
         Assert.That(result, Is.EqualTo(path));
     }
 
     [Test]
     public void PrettyPrintPath_HandlesEmptyPath()
     {
-        var result = GitWizardApi.PrettyPrintPath("");
+        var result = SearchPaths.PrettyPrintPath("");
         Assert.That(result, Is.EqualTo(""));
     }
 
@@ -130,7 +102,7 @@ public class GitWizardApiTests
         Environment.SetEnvironmentVariable("HOME", home);
         try
         {
-            var result = GitWizardApi.PrettyPrintPath("%HOME%/some/subdir");
+            var result = SearchPaths.PrettyPrintPath("%HOME%/some/subdir");
             Assert.That(result, Is.EqualTo(home + "/some/subdir"));
         }
         finally
@@ -147,7 +119,7 @@ public class GitWizardApiTests
         Environment.SetEnvironmentVariable("HOME", nonExistentHome);
         try
         {
-            var result = GitWizardApi.PrettyPrintPath("%HOME%");
+            var result = SearchPaths.PrettyPrintPath("%HOME%");
             Assert.That(result, Is.EqualTo(nonExistentHome));
         }
         finally
@@ -161,7 +133,7 @@ public class GitWizardApiTests
     [TestCase("   ")]
     public void ExpandSearchPath_ReturnsNull_ForNonExistentDirectory(string input)
     {
-        var result = GitWizardApi.ExpandSearchPath(input);
+        var result = SearchPaths.ExpandSearchPath(input);
         Assert.That(result, Is.Null);
     }
 
@@ -171,7 +143,7 @@ public class GitWizardApiTests
         var testDir = Path.Combine(_tempRoot!, "testdir");
         Directory.CreateDirectory(testDir);
 
-        var result = GitWizardApi.ExpandSearchPath(testDir);
+        var result = SearchPaths.ExpandSearchPath(testDir);
         Assert.That(result, Is.Not.Null);
         Assert.That(result, Is.EqualTo(testDir).IgnoreCase);
     }
@@ -182,7 +154,7 @@ public class GitWizardApiTests
         Environment.SetEnvironmentVariable("TEST_EXPAND_PATH", _tempRoot);
         try
         {
-            var result = GitWizardApi.ExpandSearchPath("%TEST_EXPAND_PATH%");
+            var result = SearchPaths.ExpandSearchPath("%TEST_EXPAND_PATH%");
             Assert.That(result, Is.Not.Null);
             Assert.That(result, Is.EqualTo(_tempRoot).IgnoreCase);
         }
@@ -196,8 +168,8 @@ public class GitWizardApiTests
     public void ExpandSearchPath_ReturnsUserProfile()
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var result = GitWizardApi.ExpandSearchPath(profile);
-        Assert.That(result, Is.EqualTo(GitWizardApi.ResolveOnDiskPath(profile)));
+        var result = SearchPaths.ExpandSearchPath(profile);
+        Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(profile)));
     }
 
     static readonly string[] BareAndNativeSeparatorTildeInputs = ["~", "~" + Path.DirectorySeparatorChar];
@@ -206,8 +178,8 @@ public class GitWizardApiTests
     public void ExpandSearchPath_BareTilde_ExpandsToUserProfile(string input)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var result = GitWizardApi.ExpandSearchPath(input);
-        Assert.That(result, Is.EqualTo(GitWizardApi.ResolveOnDiskPath(profile)));
+        var result = SearchPaths.ExpandSearchPath(input);
+        Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(profile)));
     }
 
     [Test]
@@ -223,22 +195,22 @@ public class GitWizardApiTests
         var ownedDirectory = Path.Combine(home.Path, ownedLeaf);
         Directory.CreateDirectory(ownedDirectory);
 
-        var result = GitWizardApi.ExpandSearchPath(Path.Combine("~", ownedLeaf), home.Path);
+        var result = SearchPaths.ExpandSearchPath(Path.Combine("~", ownedLeaf), home.Path);
 
-        Assert.That(result, Is.EqualTo(GitWizardApi.ResolveOnDiskPath(ownedDirectory)));
+        Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(ownedDirectory)));
     }
 
     [Test]
     public void ExpandSearchPath_TildeRelativeMissingDirectory_ReturnsNull()
     {
-        var result = GitWizardApi.ExpandSearchPath(Path.Combine("~", "gw-tilde-missing-" + Guid.NewGuid().ToString("N")));
+        var result = SearchPaths.ExpandSearchPath(Path.Combine("~", "gw-tilde-missing-" + Guid.NewGuid().ToString("N")));
         Assert.That(result, Is.Null);
     }
 
     [Test]
     public void ExpandSearchPath_TildeUserName_IsNotTreatedAsHome()
     {
-        var result = GitWizardApi.ExpandSearchPath("~git-wizard-no-such-user");
+        var result = SearchPaths.ExpandSearchPath("~git-wizard-no-such-user");
         Assert.That(result, Is.Null);
     }
 
@@ -249,7 +221,7 @@ public class GitWizardApiTests
         var outsideDir = Path.Combine(_tempRoot!, "outside-repo");
         Directory.CreateDirectory(outsideDir);
 
-        var result = GitWizardApi.ExpandSearchPath("~/" + outsideDir, home.Path);
+        var result = SearchPaths.ExpandSearchPath("~/" + outsideDir, home.Path);
 
         Assert.That(result, Is.Null);
     }
@@ -258,7 +230,7 @@ public class GitWizardApiTests
     public void ExpandIgnoredPath_ExpandsPath_WithoutRequiringDirectoryExistence()
     {
         var nonExistent = Path.Combine(_tempRoot!, "does-not-exist");
-        var result = GitWizardApi.ExpandIgnoredPath(nonExistent);
+        var result = SearchPaths.ExpandIgnoredPath(nonExistent);
         Assert.That(result, Is.Not.Null);
         Assert.That(result, Is.EqualTo(nonExistent).IgnoreCase);
     }
@@ -267,7 +239,7 @@ public class GitWizardApiTests
     [TestCase("   ")]
     public void ExpandIgnoredPath_ReturnsNull_ForNullOrWhiteSpace(string input)
     {
-        Assert.That(GitWizardApi.ExpandIgnoredPath(input), Is.Null);
+        Assert.That(SearchPaths.ExpandIgnoredPath(input), Is.Null);
     }
 
     [Test]
@@ -276,7 +248,7 @@ public class GitWizardApiTests
         Environment.SetEnvironmentVariable("TEST_IGNORED_PATH", _tempRoot);
         try
         {
-            var result = GitWizardApi.ExpandIgnoredPath("%TEST_IGNORED_PATH%");
+            var result = SearchPaths.ExpandIgnoredPath("%TEST_IGNORED_PATH%");
             Assert.That(result, Is.Not.Null);
             Assert.That(result, Is.EqualTo(_tempRoot).IgnoreCase);
         }
@@ -290,7 +262,7 @@ public class GitWizardApiTests
     public void ExpandIgnoredPaths_ExpandsCollectionAndFiltersNulls()
     {
         var nonExistentPath = Path.Combine(_tempRoot!, "another-non-existent-dir");
-        var result = GitWizardApi.ExpandIgnoredPaths([nonExistentPath, "", "   "]);
+        var result = SearchPaths.ExpandIgnoredPaths([nonExistentPath, "", "   "]);
 
         Assert.That(result, Has.Count.EqualTo(1));
         Assert.That(result.Single(), Does.EndWith("another-non-existent-dir"));

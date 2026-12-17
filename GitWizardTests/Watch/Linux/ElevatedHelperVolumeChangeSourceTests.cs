@@ -252,7 +252,7 @@ public class ElevatedHelperVolumeChangeSourceTests
         source.ReadinessChanged += snapshots.Add;
 
         await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
-        await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
+        await pipes.ExitAsync(LinuxWatchHelperExitCodes.SourceEnded);
         await deaths.Died;
 
         using (Assert.EnterMultipleScope())
@@ -329,7 +329,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             VolumeWatchStatus.Excluded("/y/other", VolumeBlockOrigin.Unknown, "fanotify poll failed.")
         ]));
         await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
-        await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
+        await pipes.ExitAsync(LinuxWatchHelperExitCodes.SourceEnded);
         await deaths.Died;
 
         using (Assert.EnterMultipleScope())
@@ -360,7 +360,7 @@ public class ElevatedHelperVolumeChangeSourceTests
             await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
         }
 
-        await pipes.ExitAsync(diedFrame ? LinuxWatchHelperHost.ExitCodeSourceEnded : 0);
+        await pipes.ExitAsync(diedFrame ? LinuxWatchHelperExitCodes.SourceEnded : 0);
         await deaths.Died;
         var reason = deaths.Single();
 
@@ -410,7 +410,7 @@ public class ElevatedHelperVolumeChangeSourceTests
                 await pipes.SendFrameAsync(new DiedFrame("fanotify poll failed."));
             }
 
-            await pipes.ExitAsync(diedFrame ? LinuxWatchHelperHost.ExitCodeSourceEnded : 0);
+            await pipes.ExitAsync(diedFrame ? LinuxWatchHelperExitCodes.SourceEnded : 0);
             await entered.Task;
             using (Assert.EnterMultipleScope())
             {
@@ -546,7 +546,7 @@ public class ElevatedHelperVolumeChangeSourceTests
 
         source.SourceDied -= detached.Add;
         await pipes.SendFrameAsync(new DiedFrame("fanotify event queue overflowed."));
-        await pipes.ExitAsync(LinuxWatchHelperHost.ExitCodeSourceEnded);
+        await pipes.ExitAsync(LinuxWatchHelperExitCodes.SourceEnded);
         await deaths.Died;
         var late = new List<string>();
         source.SourceDied += late.Add;

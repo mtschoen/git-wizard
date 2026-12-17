@@ -1,5 +1,4 @@
 using GitWizard;
-using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Discovery;

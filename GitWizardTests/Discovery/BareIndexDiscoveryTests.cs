@@ -55,7 +55,7 @@ public class BareIndexDiscoveryTests
         var treePath = files.TreePath;
         var scope = DiscoveryScope.CreateExpanded(request, [treePath], [], []);
 
-        var candidates = GitWizardApi.SelectRepositoryCandidates(new FileIndexSet([index]), scope, CancellationToken.None);
+        var candidates = IndexCandidateSelector.SelectRepositoryCandidates(new FileIndexSet([index]), scope, CancellationToken.None);
 
         using (Assert.EnterMultipleScope())
         {

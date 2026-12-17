@@ -54,7 +54,7 @@ public class GitWizardLogTests
 
     static async Task<string> ReadLogFilesAsync()
     {
-        var files = Directory.GetFiles(GitWizardApi.GetLogFolderPath(), "GitWizardLog_*.log");
+        var files = Directory.GetFiles(LocalFiles.GetLogFolderPath(), "GitWizardLog_*.log");
         Assert.That(files, Is.Not.Empty, "The real file sink created no log file.");
         var contents = await Task.WhenAll(files.Order(StringComparer.Ordinal)
             .Select(path => File.ReadAllTextAsync(path)));
@@ -344,7 +344,7 @@ public class GitWizardLogTests
         await using var stderr = new StringWriter();
         try
         {
-            await File.WriteAllTextAsync(GitWizardApi.GetLogFolderPath(), "blocked");
+            await File.WriteAllTextAsync(LocalFiles.GetLogFolderPath(), "blocked");
             Console.SetOut(stdout);
             Console.SetError(stderr);
             GitWizardLog.LogMethod = _ => { };
@@ -552,7 +552,7 @@ public class GitWizardLogTests
     public async Task CleanLogFolder_DeletesOnlyFilesOlderThanThirtyDays()
     {
         using var sandbox = new LocalFilesSandbox();
-        var logFolder = GitWizardApi.GetLogFolderPath();
+        var logFolder = LocalFiles.GetLogFolderPath();
         Directory.CreateDirectory(logFolder);
         var clock = new FakeTimeProvider(FixedTime.Offset);
         var now = clock.GetUtcNow().UtcDateTime;

@@ -1,5 +1,4 @@
 using GitWizard;
-using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
@@ -23,7 +22,7 @@ public class IndexDiscoverySupersededEntryTests
         await using var index = await files.OpenMftIndexAsync(scripted, 'X');
         await index.StartWatchingAsync(CancellationToken.None);
         await scripted.WaitForStartAsync('X', 1, CancellationToken.None);
-        var marker = GitWizardApi.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false).Single();
+        var marker = IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false).Single();
         var directory = marker.Parent!.Value;
         Assert.That(directory.Name, Is.EqualTo("repository"));
 
@@ -35,13 +34,13 @@ public class IndexDiscoverySupersededEntryTests
 
         Assert.That(directory.IsDeleted, Is.True, "The retained handle is superseded by the replacement directory.");
         Assert.Throws<InvalidOperationException>(() => _ = directory.IsDirectory);
-        var scope = new GitWizardApi.CandidateScope(
+        var scope = new IndexCandidateSelector.CandidateScope(
             WatchPath.Parse(files.TreePath), false, false, new CandidateAdmissionPolicy([], true, false));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(GitWizardApi.TryReadIsDirectory(directory, out _), Is.False);
-            Assert.That(GitWizardApi.TryGetScopedParent(directory, scope, out _, out _), Is.False);
-            Assert.That(GitWizardApi.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false), Is.Empty);
+            Assert.That(IndexCandidateSelector.TryReadIsDirectory(directory, out _), Is.False);
+            Assert.That(IndexCandidateSelector.TryGetScopedParent(directory, scope, out _, out _), Is.False);
+            Assert.That(IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false), Is.Empty);
         }
     }
 

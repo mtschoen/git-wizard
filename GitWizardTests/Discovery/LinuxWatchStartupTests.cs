@@ -232,7 +232,7 @@ public class LinuxWatchStartupTests
         var secondRoot = CreateSearchRoot("two");
         var existingRetained = CreateSearchRoot("retained-existing");
         var staleRetained = Path.Combine(_temporaryRoot, "outside", "deleted-repository");
-        var expandedStaleRetained = GitWizardApi.ExpandIgnoredPath(staleRetained)!;
+        var expandedStaleRetained = SearchPaths.ExpandIgnoredPath(staleRetained)!;
         var source = new ScriptedLinuxVolumeSource();
         source.ArmErrors[firstRoot] = "fanotify_mark failed: EPERM";
         source.ArmErrors[secondRoot] = "fanotify_mark failed: EPERM";

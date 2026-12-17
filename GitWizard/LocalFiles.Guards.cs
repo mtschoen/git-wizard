@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace GitWizard;
 
-public static partial class GitWizardApi
+public static partial class LocalFiles
 {
     internal static Action? LocalEntryCreated { get; set; }
 

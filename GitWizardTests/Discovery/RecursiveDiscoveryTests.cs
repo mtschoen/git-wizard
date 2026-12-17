@@ -52,10 +52,10 @@ public class RecursiveDiscoveryTests
 
         var result = EnumeratedDiscovery.Run(request, _tempDir);
 
-        Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(ordinaryRepo)));
-        Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(bareRepo)));
-        Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(gitFileRepo)));
-        Assert.That(result.Paths, Does.Not.Contain(GitWizardApi.ResolveOnDiskPath(nonRepo)));
+        Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(ordinaryRepo)));
+        Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(bareRepo)));
+        Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(gitFileRepo)));
+        Assert.That(result.Paths, Does.Not.Contain(SearchPaths.ResolveOnDiskPath(nonRepo)));
     }
 
     [Test]
@@ -79,8 +79,8 @@ public class RecursiveDiscoveryTests
 
         var result = EnumeratedDiscovery.Run(request, _tempDir);
 
-        Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(ordinaryRepo)));
-        Assert.That(result.Paths, Does.Not.Contain(GitWizardApi.ResolveOnDiskPath(internalGit)));
+        Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(ordinaryRepo)));
+        Assert.That(result.Paths, Does.Not.Contain(SearchPaths.ResolveOnDiskPath(internalGit)));
     }
 
     [Test]
@@ -103,8 +103,8 @@ public class RecursiveDiscoveryTests
 
         var result = EnumeratedDiscovery.Run(request, _tempDir);
 
-        Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(repo1)));
-        Assert.That(result.Paths, Does.Not.Contain(GitWizardApi.ResolveOnDiskPath(ignoredRepo)));
+        Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(repo1)));
+        Assert.That(result.Paths, Does.Not.Contain(SearchPaths.ResolveOnDiskPath(ignoredRepo)));
     }
 
     [Test]
@@ -146,10 +146,10 @@ public class RecursiveDiscoveryTests
         using var restore = DeniedDirectory.Deny(denied);
         var result = EnumeratedDiscovery.Run(request, _tempDir);
 
-        var normalizedRoot = GitWizardApi.ResolveOnDiskPath(_tempDir);
+        var normalizedRoot = SearchPaths.ResolveOnDiskPath(_tempDir);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Paths, Does.Contain(GitWizardApi.ResolveOnDiskPath(accessibleRepo)));
+            Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(accessibleRepo)));
             Assert.That(result.FailedSubtrees, Does.Contain(normalizedRoot));
             Assert.That(result.Errors, Does.ContainKey(normalizedRoot));
         }

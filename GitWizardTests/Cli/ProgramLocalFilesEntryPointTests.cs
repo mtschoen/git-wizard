@@ -59,10 +59,10 @@ public class ProgramLocalFilesEntryPointTests
     {
         using var sandbox = new LocalFilesSandbox();
         Assert.That(Environment.GetEnvironmentVariable("GITWIZARD_HOME"), Is.Not.Null.And.Not.Empty);
-        var cache = MftIndexCachePolicy.GetCacheRoot(GitWizardApi.GetLocalFilesPath());
+        var cache = MftIndexCachePolicy.GetCacheRoot(LocalFiles.GetLocalFilesPath());
         Directory.CreateDirectory(cache);
         var sentinel = Path.Combine(cache, "sentinel.mlix");
-        var list = GitWizardApi.GetCachedRepositoryListPath();
+        var list = LocalFiles.GetCachedRepositoryListPath();
         await File.WriteAllTextAsync(sentinel, "retained");
         await File.WriteAllTextAsync(list, "repository sentinel");
         var arguments = new List<string> { "--delete-all-local-files", "--no-refresh", "--silent" };

@@ -12,8 +12,8 @@ public partial class IndexCacheStatusWindow : Window
 
     public IndexCacheStatusWindow() : this(new IndexCacheViewModel(
         new AvaloniaUiDispatcher(), new AvaloniaUserDialogs(), new PreparedDiscoveryIndexStore(),
-        () => new MftIndexCacheInspection().Capture(GitWizardApi.GetLocalFilesPath()),
-        () => MftIndexCacheMaintenance.Clear(GitWizardApi.GetLocalFilesPath())))
+        () => new MftIndexCacheInspection().Capture(LocalFiles.GetLocalFilesPath()),
+        () => MftIndexCacheMaintenance.Clear(LocalFiles.GetLocalFilesPath())))
     { }
 
     public IndexCacheStatusWindow(IndexCacheViewModel model)

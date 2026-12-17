@@ -1,4 +1,3 @@
-using GitWizard.Watch;
 using MFTLib.Index;
 
 namespace GitWizard.Discovery;

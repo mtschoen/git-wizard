@@ -46,6 +46,8 @@ public partial class GitWizardRepository
     public double RefreshTimeSeconds { get; set; }
     public double StatusTimeSeconds { get; set; }
     public bool UseCliStatus { get; set; }
+    [JsonInclude]
+    public RepositoryIndexRefreshReason? IndexRefreshReason { get; internal set; }
 
     /// <summary>Error message from the most recent failed refresh; cleared back to null once a
     /// later refresh begins succeeding, so this never reports a stale failure past a successful
@@ -154,12 +156,12 @@ public partial class GitWizardRepository
     /// </summary>
     readonly Lock _refreshGate = new();
 
-    readonly ref struct RefreshGateScope(Lock gate)
+    internal readonly ref struct RefreshGateScope(Lock gate)
     {
         public void Dispose() => gate.Exit();
     }
 
-    RefreshGateScope EnterRefreshGate()
+    internal RefreshGateScope EnterRefreshGate()
     {
         var onContended = RefreshGateContendedForTesting;
         if (onContended is null)

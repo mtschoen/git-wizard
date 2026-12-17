@@ -3,7 +3,7 @@ using LibGit2Sharp;
 
 namespace GitWizard;
 
-public static partial class GitWizardApi
+public static class RepositoryInventory
 {
     /// <summary>
     /// Discovers all git clones across the machine or explicit paths with full inventory and completeness tracking.
@@ -70,7 +70,7 @@ public static partial class GitWizardApi
     {
         ArgumentNullException.ThrowIfNull(repositoryPaths);
 
-        var allClones = new HashSet<string>(PathComparison == StringComparison.OrdinalIgnoreCase
+        var allClones = new HashSet<string>(SearchPaths.PathComparison == StringComparison.OrdinalIgnoreCase
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal);
 
@@ -94,7 +94,7 @@ public static partial class GitWizardApi
             return;
         }
 
-        var clonePath = ResolveOnDiskPath(repositoryPath);
+        var clonePath = SearchPaths.ResolveOnDiskPath(repositoryPath);
         if (allClones.Contains(clonePath))
         {
             return;

@@ -314,10 +314,10 @@ public class ReportCliOutputTests
     public async Task ClearCacheFailure_WithRefresh_LogsDiagnosticToStderrAndStdoutStaysJson()
     {
         using var repository = TempRepoFixture.CreateWithInitialCommit();
-        GitWizardApi.EnsureLocalFolderExists();
+        LocalFiles.EnsureLocalFolderExists();
         var cachedReportPath = GitWizardReport.GetCachedReportPath();
         await File.WriteAllTextAsync(cachedReportPath, "{}");
-        var localFilesPath = GitWizardApi.GetLocalFilesPath();
+        var localFilesPath = LocalFiles.GetLocalFilesPath();
         FileStream? lockedReport = null;
         UnixFileMode? originalDirectoryMode = null;
         try
@@ -437,7 +437,7 @@ public class ReportCliOutputTests
         bool explicitSavePath)
     {
         using var repository = TempRepoFixture.CreateWithInitialCommit();
-        GitWizardApi.EnsureLocalFolderExists();
+        LocalFiles.EnsureLocalFolderExists();
         var failingTarget = explicitSavePath
             ? Path.Combine(_temporaryHome, "existing-directory")
             : GitWizardReport.GetCachedReportPath();
@@ -463,7 +463,7 @@ public class ReportCliOutputTests
     [TestCase(true)]
     public async Task CachedJson_PreservesGenerationMetadataWithoutRewriting(bool hasRun)
     {
-        GitWizardApi.EnsureLocalFolderExists();
+        LocalFiles.EnsureLocalFolderExists();
         var cachePath = GitWizardReport.GetCachedReportPath();
         var original = hasRun
             ? """{"SchemaVersion":"2.1","Repositories":{},"run":{"created":7,"refreshed":6,"skipped":1,"warnings":["cached warning"]}}"""
@@ -498,7 +498,7 @@ public class ReportCliOutputTests
         var destination = Path.Combine(_temporaryHome, "filtered-save.json");
         var parsed = CliParser.Parse(["--json", "--minified", "--paths",
             string.Join(",", first.Path, second.Path), "--filter",
-            GitWizardApi.NormalizePath(first.Path), "--save-path", destination]);
+            SearchPaths.NormalizePath(first.Path), "--save-path", destination]);
         Assert.That(parsed.HasParseError, Is.False);
         await using var stdout = new StringWriter();
         await using var stderr = new StringWriter();

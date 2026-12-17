@@ -4,7 +4,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 [TestFixture, NonParallelizable]
-public class GitWizardApiLocalFilesTests
+public class LocalFilesTests
 {
     LocalFilesSandbox? _sandbox;
     bool _previousVerbose;
@@ -28,12 +28,12 @@ public class GitWizardApiLocalFilesTests
     public async Task CachedRepositoryPaths_RoundTrip()
     {
         string[] paths = ["/repo/one", "", " /repo/two "];
-        await GitWizardApi.SaveCachedRepositoryPathsAsync(paths);
+        await LocalFiles.SaveCachedRepositoryPathsAsync(paths);
 
-        var actual = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var actual = await LocalFiles.GetCachedRepositoryPathsAsync();
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(File.Exists(GitWizardApi.GetCachedRepositoryListPath()), Is.True);
+            Assert.That(File.Exists(LocalFiles.GetCachedRepositoryListPath()), Is.True);
             Assert.That(actual, Is.EqualTo(["/repo/one", "/repo/two"]));
         }
     }
@@ -43,90 +43,90 @@ public class GitWizardApiLocalFilesTests
     [TestCase("   \n  \n  ")]
     public async Task CachedRepositoryPaths_MissingOrBlank_ReturnsNull(string? content)
     {
-        var path = GitWizardApi.GetCachedRepositoryListPath();
+        var path = LocalFiles.GetCachedRepositoryListPath();
         if (content is not null)
         {
             await File.WriteAllTextAsync(path, content);
         }
 
-        var actual = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var actual = await LocalFiles.GetCachedRepositoryPathsAsync();
         Assert.That(actual, Is.Null);
     }
 
     [Test]
     public async Task SaveCachedRepositoryPaths_CreatesDirectory_WhenHomeDeleted()
     {
-        var localPath = GitWizardApi.GetLocalFilesPath();
+        var localPath = LocalFiles.GetLocalFilesPath();
         if (Directory.Exists(localPath))
         {
             Directory.Delete(localPath, recursive: true);
         }
 
-        await GitWizardApi.SaveCachedRepositoryPathsAsync(["/test"]);
+        await LocalFiles.SaveCachedRepositoryPathsAsync(["/test"]);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(Directory.Exists(localPath), Is.True);
-            Assert.That(File.Exists(GitWizardApi.GetCachedRepositoryListPath()), Is.True);
+            Assert.That(File.Exists(LocalFiles.GetCachedRepositoryListPath()), Is.True);
         }
     }
 
     [Test]
     public void GetLocalFilesSize_WithContent_ReturnsPositive()
     {
-        GitWizardApi.EnsureLocalFolderExists();
-        File.WriteAllText(Path.Combine(GitWizardApi.GetLocalFilesPath(), "dummy.txt"), "some content here");
+        LocalFiles.EnsureLocalFolderExists();
+        File.WriteAllText(Path.Combine(LocalFiles.GetLocalFilesPath(), "dummy.txt"), "some content here");
 
-        var size = GitWizardApi.GetLocalFilesSize();
+        var size = LocalFiles.GetLocalFilesSize();
         Assert.That(size, Is.GreaterThan(0));
     }
 
     [Test]
     public void GetLocalFilesSize_WithSubdirectories_IncludesAll()
     {
-        GitWizardApi.EnsureLocalFolderExists();
-        var subDir = Path.Combine(GitWizardApi.GetLocalFilesPath(), "subdir");
+        LocalFiles.EnsureLocalFolderExists();
+        var subDir = Path.Combine(LocalFiles.GetLocalFilesPath(), "subdir");
         Directory.CreateDirectory(subDir);
         File.WriteAllText(Path.Combine(subDir, "nested.txt"), "nested content");
 
-        var size = GitWizardApi.GetLocalFilesSize();
+        var size = LocalFiles.GetLocalFilesSize();
         Assert.That(size, Is.GreaterThan(0));
     }
 
     [Test]
     public void GetLocalFilesSize_ReturnsZero_WhenFolderDoesNotExist()
     {
-        var localPath = GitWizardApi.GetLocalFilesPath();
+        var localPath = LocalFiles.GetLocalFilesPath();
         if (Directory.Exists(localPath))
         {
             Directory.Delete(localPath, recursive: true);
         }
 
-        var size = GitWizardApi.GetLocalFilesSize();
+        var size = LocalFiles.GetLocalFilesSize();
         Assert.That(size, Is.Zero);
     }
 
     [Test]
     public void GetLocalFilesSize_ReturnsNonNegative()
     {
-        var size = GitWizardApi.GetLocalFilesSize();
+        var size = LocalFiles.GetLocalFilesSize();
         Assert.That(size, Is.GreaterThanOrEqualTo(0L));
     }
 
     [Test]
     public void EnsureLocalFolderExists_Idempotent()
     {
-        GitWizardApi.EnsureLocalFolderExists();
-        Assert.That(Directory.Exists(GitWizardApi.GetLocalFilesPath()), Is.True);
-        GitWizardApi.EnsureLocalFolderExists();
-        Assert.That(Directory.Exists(GitWizardApi.GetLocalFilesPath()), Is.True);
+        LocalFiles.EnsureLocalFolderExists();
+        Assert.That(Directory.Exists(LocalFiles.GetLocalFilesPath()), Is.True);
+        LocalFiles.EnsureLocalFolderExists();
+        Assert.That(Directory.Exists(LocalFiles.GetLocalFilesPath()), Is.True);
     }
 
     [Test]
     public void GetLogFolderPath_ContainsLogsAndLocalFilesPath()
     {
-        var localPath = GitWizardApi.GetLocalFilesPath();
-        var logPath = GitWizardApi.GetLogFolderPath();
+        var localPath = LocalFiles.GetLocalFilesPath();
+        var logPath = LocalFiles.GetLogFolderPath();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(logPath, Does.Contain("Logs"));
@@ -137,36 +137,36 @@ public class GitWizardApiLocalFilesTests
     [Test]
     public void GetCachedRepositoryListPath_ReturnsCorrectPath()
     {
-        var localPath = GitWizardApi.GetLocalFilesPath();
-        var cachedPath = GitWizardApi.GetCachedRepositoryListPath();
+        var localPath = LocalFiles.GetLocalFilesPath();
+        var cachedPath = LocalFiles.GetCachedRepositoryListPath();
         Assert.That(cachedPath, Does.EndWith(Path.Combine(localPath, "repositories.txt")));
     }
 
     [Test]
     public void GetLocalFilesSize_UnreadableSubdirectory_IsSkippedAndTheRestStillCounted()
     {
-        GitWizardApi.EnsureLocalFolderExists();
-        var localPath = GitWizardApi.GetLocalFilesPath();
+        LocalFiles.EnsureLocalFolderExists();
+        var localPath = LocalFiles.GetLocalFilesPath();
         File.WriteAllBytes(Path.Combine(localPath, "readable.txt"), "12345"u8);
         var locked = Path.Combine(localPath, "locked");
         Directory.CreateDirectory(locked);
         File.WriteAllBytes(Path.Combine(locked, "hidden-from-count.txt"), "123456789"u8);
         using var restore = DeniedDirectory.Deny(locked);
 
-        Assert.That(GitWizardApi.GetLocalFilesSize(), Is.EqualTo(5));
+        Assert.That(LocalFiles.GetLocalFilesSize(), Is.EqualTo(5));
     }
 
     [Test]
     public void TryDeleteAllLocalFiles_EntryThatCannotBeDeleted_RefusesWithTheReasonAndKeepsTheFolder()
     {
-        GitWizardApi.EnsureLocalFolderExists();
-        var localPath = GitWizardApi.GetLocalFilesPath();
+        LocalFiles.EnsureLocalFolderExists();
+        var localPath = LocalFiles.GetLocalFilesPath();
         var locked = Path.Combine(localPath, "locked");
         Directory.CreateDirectory(locked);
         File.WriteAllText(Path.Combine(locked, "inside.txt"), "kept");
         using (DeniedDirectory.Deny(locked))
         {
-            var deleted = GitWizardApi.TryDeleteAllLocalFiles(out var refusal);
+            var deleted = LocalFiles.TryDeleteAllLocalFiles(out var refusal);
 
             using (Assert.EnterMultipleScope())
             {

@@ -1,5 +1,4 @@
 using GitWizard.Watch;
-using GitWizardUI.Services;
 using GitWizardUI.ViewModels;
 
 namespace GitWizardTests.TestSupport;

@@ -35,7 +35,7 @@ public partial class GitWizardReport
 
         foreach (var path in repositoryPaths)
         {
-            var key = GitWizardApi.NormalizePath(path);
+            var key = global::GitWizard.SearchPaths.NormalizePath(path);
             if (refreshed.NonRepositoryProbes.TryGetValue(key, out var entry))
             {
                 probes[key] = JsonSerializer.SerializeToNode(entry, SerializerOptions);
@@ -133,7 +133,7 @@ public partial class GitWizardReport
         lock (NonRepositoryProbes)
         {
             probesSnapshot = new SortedDictionary<string, NonRepositoryProbeEntry>(
-                NonRepositoryProbes, GitWizardApi.PathComparer);
+                NonRepositoryProbes, global::GitWizard.SearchPaths.PathComparer);
         }
 
         var repositories = new JsonObject();

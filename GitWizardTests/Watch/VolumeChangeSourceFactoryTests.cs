@@ -22,7 +22,7 @@ public class VolumeChangeSourceFactoryTests
         if (OperatingSystem.IsLinux())
         {
             var isElevated = VolumeChangeSourceFactory.IsElevated();
-            var expected = VolumeChangeSourceFactory.LinuxNative.GetEffectiveUserId() == 0;
+            var expected = LinuxNative.GetEffectiveUserId() == 0;
             Assert.That(isElevated, Is.EqualTo(expected));
         }
         else

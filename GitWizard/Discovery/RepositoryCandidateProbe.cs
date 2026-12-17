@@ -1,4 +1,3 @@
-using GitWizard.Watch;
 
 namespace GitWizard.Discovery;
 
@@ -22,7 +21,7 @@ public static class RepositoryCandidateProbe
 
     internal static bool IsInsideGitDirectory(string path) =>
         WatchPath.Parse(path).Comparison.Split('/').Any(segment =>
-            string.Equals(segment, GitWizardApi.GitEntryName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(segment, IndexCandidateSelector.GitEntryName, StringComparison.OrdinalIgnoreCase));
 
     static bool IsBareGitRepository(string path)
     {

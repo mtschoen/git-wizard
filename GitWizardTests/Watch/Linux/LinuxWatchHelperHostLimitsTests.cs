@@ -194,7 +194,7 @@ public class LinuxWatchHelperHostLimitsTests
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperHost.ExitCodeOutputFailed));
+                Assert.That(exitCode, Is.EqualTo(LinuxWatchHelperExitCodes.OutputFailed));
                 Assert.That(source.DisposeCount, Is.EqualTo(1));
                 Assert.That(written, Is.EqualTo(produced.Take(written.Length)), "Written frames are an ordered prefix; none was skipped.");
                 Assert.That(written, Has.Length.LessThanOrEqualTo(2));
@@ -236,7 +236,7 @@ public class LinuxWatchHelperHostLimitsTests
                 Assert.That(source.ArmedVolumes, Is.Null);
             }
 
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
         }
     }
 
@@ -278,7 +278,7 @@ public class LinuxWatchHelperHostLimitsTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(rejection.Message, Is.EqualTo("Rejected request: the request exceeds 16 MiB."));
-            Assert.That(await host, Is.EqualTo(LinuxWatchHelperHost.ExitCodeEndOfInput));
+            Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.EndOfInput));
         }
     }
 }

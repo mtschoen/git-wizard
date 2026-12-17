@@ -1,7 +1,7 @@
 using GitWizard.Discovery;
 using GitWizard.Watch;
 
-namespace GitWizardUI.Services;
+namespace GitWizardUI.ViewModels;
 
 /// <summary>
 /// Owns one <see cref="RepositoryWatchService"/> run at a time, forwarding its events and

@@ -53,8 +53,8 @@ public class MainViewModelRefreshLifecycleTests
         using var sandbox = new LocalFilesSandbox();
         var home = sandbox.Path;
         var searchRoot = Directory.CreateDirectory(Path.Combine(home, "search")).FullName;
-        var cachedRepo = GitWizardApi.NormalizePath(Path.Combine(searchRoot, "cached-repo"));
-        await GitWizardApi.SaveCachedRepositoryPathsAsync([cachedRepo]);
+        var cachedRepo = SearchPaths.NormalizePath(Path.Combine(searchRoot, "cached-repo"));
+        await LocalFiles.SaveCachedRepositoryPathsAsync([cachedRepo]);
         var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync();
         configuration.SearchPaths.Add(searchRoot);
 
@@ -65,8 +65,8 @@ public class MainViewModelRefreshLifecycleTests
             CrawlRootAsync = (_, root, _) => Task.FromResult(new RecursiveDiscovery(
                 [], [root], new Dictionary<string, string> { [root] = "access denied" })),
             OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Recursive roots must not open an index."),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
@@ -76,7 +76,7 @@ public class MainViewModelRefreshLifecycleTests
 
         await vm.Refresh.HardRefreshAsync();
 
-        var cached = await GitWizardApi.GetCachedRepositoryPathsAsync();
+        var cached = await LocalFiles.GetCachedRepositoryPathsAsync();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(vm.Refresh.IsRefreshing, Is.False);
@@ -106,8 +106,8 @@ public class MainViewModelRefreshLifecycleTests
                 ? new RecursiveDiscovery([], [root], new Dictionary<string, string> { [root] = "cause for " + Path.GetFileName(root) })
                 : new RecursiveDiscovery([], [], new Dictionary<string, string>())),
             OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Recursive roots must not open an index."),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });
@@ -142,7 +142,7 @@ public class MainViewModelRefreshLifecycleTests
         var searchRoot = Directory.CreateDirectory(Path.Combine(sandbox.Path, "search")).FullName;
         if (seedCachedList)
         {
-            await GitWizardApi.SaveCachedRepositoryPathsAsync([GitWizardApi.NormalizePath(Path.Combine(searchRoot, "cached-repo"))]);
+            await LocalFiles.SaveCachedRepositoryPathsAsync([SearchPaths.NormalizePath(Path.Combine(searchRoot, "cached-repo"))]);
         }
 
         var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync();
@@ -174,8 +174,8 @@ public class MainViewModelRefreshLifecycleTests
                 return Task.FromResult(new RecursiveDiscovery([], [root], new Dictionary<string, string>()));
             },
             OpenIndexAsync = (_, _, _, _) => throw new AssertionException("A refresh that disposal cancelled must not open an index."),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new PlatformNotSupportedException()
         });

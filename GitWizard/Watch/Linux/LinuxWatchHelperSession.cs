@@ -55,13 +55,13 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
             arm = _armTask;
         }
         var cleanup = DisposeSourceWhenStoppedAsync(arm);
-        if (exitCode == LinuxWatchHelperHost.ExitCodeSourceEnded)
+        if (exitCode == LinuxWatchHelperExitCodes.SourceEnded)
         {
             // Half-closing stdin does not disconnect the stdout reader. Deliver the terminal
             // frame in order while the same shutdown deadline bounds both the drain and cleanup.
             await writerTask.ConfigureAwait(false);
         }
-        else if (exitCode == LinuxWatchHelperHost.ExitCodeEndOfInput)
+        else if (exitCode == LinuxWatchHelperExitCodes.EndOfInput)
         {
             await inputEnded.ConfigureAwait(false);
         }
@@ -174,7 +174,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
         Interlocked.CompareExchange(ref _outputOverflowDiagnostic,
             $"Desktop stopped reading; {queuedBytes} bytes queued (limit {LinuxWatchHelperLimits.Describe(limits.MaximumQueuedOutputBytes)}). Stopping the watch.",
             null);
-        Finish(_sourceDeathSelected ? LinuxWatchHelperHost.ExitCodeSourceEnded : LinuxWatchHelperHost.ExitCodeOutputFailed);
+        Finish(_sourceDeathSelected ? LinuxWatchHelperExitCodes.SourceEnded : LinuxWatchHelperExitCodes.OutputFailed);
     }
 
     volatile bool _sourceDeathSelected;
@@ -193,7 +193,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
         // first stop reason must still select the exit code.
         _sourceDeathSelected = true;
         Enqueue(new DiedFrame(reason));
-        Finish(LinuxWatchHelperHost.ExitCodeSourceEnded);
+        Finish(LinuxWatchHelperExitCodes.SourceEnded);
     }
 
     // RunAsync cancels _stop before the terminal frame is drained, so the writer ends only when
@@ -212,7 +212,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
         catch (Exception exception) when (exception is IOException or ObjectDisposedException or NotSupportedException)
         {
             // The reader is gone: nobody can be told anything more, so the session ends now.
-            Finish(_sourceDeathSelected ? LinuxWatchHelperHost.ExitCodeSourceEnded : LinuxWatchHelperHost.ExitCodeOutputFailed);
+            Finish(_sourceDeathSelected ? LinuxWatchHelperExitCodes.SourceEnded : LinuxWatchHelperExitCodes.OutputFailed);
         }
     }
 
@@ -242,7 +242,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
             failure = exception;
         }
 
-        Finish(LinuxWatchHelperHost.ExitCodeEndOfInput);
+        Finish(LinuxWatchHelperExitCodes.EndOfInput);
         if (failure is not null)
         {
             await diagnostics.WriteLineAsync($"Reading helper requests failed: {failure}").ConfigureAwait(false);

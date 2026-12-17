@@ -10,7 +10,7 @@ public class PathPrettyPrintConverter : IValueConverter
     {
         if (value is string path)
         {
-            return GitWizardApi.PrettyPrintPath(path);
+            return SearchPaths.PrettyPrintPath(path);
         }
 
         return value;

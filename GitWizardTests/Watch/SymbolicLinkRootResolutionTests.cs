@@ -29,11 +29,11 @@ public class SymbolicLinkRootResolutionTests
     [TestCase("/srv/links/alias/../other", "/data/other")]
     [TestCase("links/alias/../repo", "/work/data/repo")]
     public void ResolveSymbolicLinks_ResolvesLinksInAnyComponent(string path, string expected) =>
-        Assert.That(GitWizardApi.ResolveSymbolicLinks(path, ReadLink, "/work"), Is.EqualTo(expected));
+        Assert.That(SearchPaths.ResolveSymbolicLinks(path, ReadLink, "/work"), Is.EqualTo(expected));
 
     [Test]
     public void ResolveSymbolicLinks_LoopKeepsTheUnresolvedPath() =>
-        Assert.That(GitWizardApi.ResolveSymbolicLinks("/srv/links/loop/repo", ReadLink), Is.EqualTo("/srv/links/loop/repo"));
+        Assert.That(SearchPaths.ResolveSymbolicLinks("/srv/links/loop/repo", ReadLink), Is.EqualTo("/srv/links/loop/repo"));
 
     [Test]
     public void Classify_EventAtTheResolvedTarget_IsMissedForAnAliasOnlyRoot()
@@ -48,7 +48,7 @@ public class SymbolicLinkRootResolutionTests
     [Test]
     public void Classify_EventAtTheResolvedTarget_IsRecognizedWhenTheRootIsResolved()
     {
-        var resolved = GitWizardApi.ResolveSymbolicLinks("/srv/links/alias/repo", ReadLink);
+        var resolved = SearchPaths.ResolveSymbolicLinks("/srv/links/alias/repo", ReadLink);
         var filter = new RepositoryChangeFilter([resolved], ["/data/real"]);
 
         var result = filter.Classify([
@@ -89,7 +89,7 @@ public class SymbolicLinkRootResolutionTests
             false,
             [$"{alias}/../retained"]));
 
-        var resolvedData = GitWizardApi.ResolveOnDiskPath(dataDirectory);
+        var resolvedData = SearchPaths.ResolveOnDiskPath(dataDirectory);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(scope.SearchRoots, Is.EqualTo([

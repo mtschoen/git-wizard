@@ -109,7 +109,7 @@ public static partial class Program
         Func<string, uint, int> reassign,
         Func<Action, IDisposable> registerTermination) =>
         ElevatedDataFolderOwnership.Begin(
-            GitWizardApi.GetLocalFilesPath(),
+            LocalFiles.GetLocalFilesPath(),
             Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable),
             reassign,
             message => GitWizardLog.Log(message, GitWizardLog.LogType.Error),
@@ -147,7 +147,7 @@ public static partial class Program
 
         return await RunElevatedWatchViaSudoAsync(
             Environment.ProcessPath,
-            GitWizardApi.GetLocalFilesPath(),
+            LocalFiles.GetLocalFilesPath(),
             Environment.GetCommandLineArgs().Skip(1),
             runProcess,
             message => GitWizardLog.Log(message, GitWizardLog.LogType.Error),
@@ -159,7 +159,7 @@ public static partial class Program
     {
         try
         {
-            var currentPath = GitWizardApi.ExpandIgnoredPath(rawPath);
+            var currentPath = SearchPaths.ExpandIgnoredPath(rawPath);
             if (currentPath == null)
             {
                 return true;
@@ -436,5 +436,5 @@ public static partial class Program
     }
 
     static async Task<IReadOnlyList<string>> ReadRetainedRootsAsync(CancellationToken cancellationToken) =>
-        await GitWizardApi.GetCachedRepositoryPathsAsync(cancellationToken).ConfigureAwait(false) ?? [];
+        await LocalFiles.GetCachedRepositoryPathsAsync(cancellationToken).ConfigureAwait(false) ?? [];
 }

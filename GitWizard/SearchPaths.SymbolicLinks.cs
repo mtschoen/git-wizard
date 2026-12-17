@@ -1,6 +1,6 @@
 namespace GitWizard;
 
-public static partial class GitWizardApi
+public static partial class SearchPaths
 {
     const int MaximumSymbolicLinkHops = 40;
 

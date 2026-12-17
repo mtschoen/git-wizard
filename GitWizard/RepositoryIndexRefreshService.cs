@@ -49,44 +49,53 @@ public sealed class RepositoryIndexRefreshService(TimeProvider? timeProvider = n
     bool IsOlderThan(string path, TimeSpan age) =>
         File.Exists(path) && _timeProvider.GetUtcNow() - File.GetLastWriteTimeUtc(path) > age;
 
-    public void Refresh(GitWizardRepository repository) => repository.RefreshIndex(this);
-
-    internal void RefreshLocked(GitWizardRepository repository)
+    public void Refresh(GitWizardRepository repository)
     {
-        using (var library = new Repository(repository.WorkingDirectory))
+        using (repository.EnterRefreshGate())
         {
-            var lockPath = Path.Combine(library.Info.Path, "index.lock");
-            if (File.Exists(lockPath))
+            try
             {
-                if (!IsOlderThan(lockPath, DeadLockAge))
+                using (var library = new Repository(repository.WorkingDirectory))
                 {
-                    throw new InvalidOperationException("The index lock is 10 minutes old or newer. Try again after Git finishes.");
+                    var lockPath = Path.Combine(library.Info.Path, "index.lock");
+                    if (File.Exists(lockPath))
+                    {
+                        if (!IsOlderThan(lockPath, DeadLockAge))
+                        {
+                            throw new InvalidOperationException("The index lock is 10 minutes old or newer. Try again after Git finishes.");
+                        }
+
+                        // Git holds a pathname lock, not a portable advisory file lock. Any git
+                        // process is a conservative veto, including a writer that closed its handle.
+                        if ((GitProcessRunning ?? HasGitProcess)() ||
+                            !(CanOpenLockExclusively ?? CanOpenLock)(lockPath))
+                        {
+                            throw new InvalidOperationException(
+                                "The index lock was preserved because a git process may be using this repository. Try again after Git finishes.");
+                        }
+
+                        File.Delete(lockPath);
+                    }
+                    else if (repository.IndexRefreshReason == null && Detect(library, repository.StatusTimeSeconds) == null)
+                    {
+                        repository.Refresh();
+                        return;
+                    }
+
+                    if (!GitCli.RunIndexRefresh(library).Succeeded)
+                    {
+                        throw new InvalidOperationException("Git could not refresh the index. See the error log for details.");
+                    }
                 }
 
-                // Git holds a pathname lock, not a portable advisory file lock. Any git
-                // process is a conservative veto, including a writer that closed its handle.
-                if ((GitProcessRunning ?? HasGitProcess)() ||
-                    !(CanOpenLockExclusively ?? CanOpenLock)(lockPath))
-                {
-                    throw new InvalidOperationException(
-                        "The index lock was preserved because a git process may be using this repository. Try again after Git finishes.");
-                }
-
-                File.Delete(lockPath);
-            }
-            else if (repository.IndexRefreshReason == null && Detect(library, repository.StatusTimeSeconds) == null)
-            {
                 repository.Refresh();
-                return;
             }
-
-            if (!GitCli.RunIndexRefresh(library).Succeeded)
+            catch (Exception exception)
             {
-                throw new InvalidOperationException("Git could not refresh the index. See the error log for details.");
+                repository.RefreshError = exception.Message;
+                throw;
             }
         }
-
-        repository.Refresh();
     }
 
     static bool HasGitProcess()

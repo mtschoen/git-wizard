@@ -37,8 +37,8 @@ sealed class IndexCacheFixture : IDisposable
             IsLinux = false,
             CrawlRootAsync = (_, _, _) => throw new AssertionException("Cached paths must not crawl."),
             OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Cached paths must not open an index."),
-            ReadListAsync = GitWizardApi.GetCachedRepositoryPathsAsync,
-            WriteListAsync = GitWizardApi.SaveCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => throw new AssertionException("A report must not start a watch.")
         });

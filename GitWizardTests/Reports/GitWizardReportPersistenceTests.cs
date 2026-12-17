@@ -32,7 +32,7 @@ public class GitWizardReportPersistenceTests
     [Test]
     public void GetCachedReportPath_ReturnsCorrectPath()
     {
-        var localPath = GitWizardApi.GetLocalFilesPath();
+        var localPath = LocalFiles.GetLocalFilesPath();
         var cachedPath = GitWizardReport.GetCachedReportPath();
         Assert.That(cachedPath, Does.EndWith(Path.Combine(localPath, "report.json")));
     }
@@ -104,7 +104,7 @@ public class GitWizardReportPersistenceTests
     [TestCase(true)]
     public async Task GetCachedReport_InvalidJson_ReturnsNull(bool async)
     {
-        GitWizardApi.EnsureLocalFolderExists();
+        LocalFiles.EnsureLocalFolderExists();
         var path = GitWizardReport.GetCachedReportPath();
         await File.WriteAllTextAsync(path, "not valid json {{{");
         TestUtilities.ResetStaticCaches();

@@ -37,7 +37,7 @@ public class MainViewModelLiveStartupTests
         };
         viewModel.LiveWatch.IsElevated = () => false;
         Task? running = null;
-        GitWizardUI.Services.LiveWatchController controller;
+        LiveWatchController controller;
         try
         {
             running = viewModel.LiveWatch.ToggleLiveAsync();
@@ -90,9 +90,9 @@ public class MainViewModelLiveStartupTests
         configuration.IgnoredPaths.Add(nonExistentIgnored);
         try
         {
-            var ignored = GitWizardApi.ExpandIgnoredPaths(configuration.IgnoredPaths);
+            var ignored = SearchPaths.ExpandIgnoredPaths(configuration.IgnoredPaths);
 
-            var expected = GitWizardApi.ExpandIgnoredPath(nonExistentIgnored);
+            var expected = SearchPaths.ExpandIgnoredPath(nonExistentIgnored);
             Assert.That(ignored, Does.Contain(expected));
         }
         finally

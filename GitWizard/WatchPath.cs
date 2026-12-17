@@ -1,4 +1,4 @@
-namespace GitWizard.Watch;
+namespace GitWizard;
 
 /// <summary>
 /// Captures a raw watch path together with the syntax and comparison form derived from it.

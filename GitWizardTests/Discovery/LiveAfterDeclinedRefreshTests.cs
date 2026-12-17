@@ -61,7 +61,7 @@ public class LiveAfterDeclinedRefreshTests
             await using var seedBroker = _broker.CreateSession();
             await using var seed = await MftIndexSession.OpenSelectedVolumesAsync([.. Roots.Take(warmVolumes)], seedBroker,
                 new MftIndexSession.CacheSelection(
-                    MftIndexCachePolicy.GetCacheDirectory(GitWizardApi.GetLocalFilesPath()), CacheMode.Persistent),
+                    MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()), CacheMode.Persistent),
                 null, CancellationToken.None,
                 options => _broker.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, _configuration)));
         }

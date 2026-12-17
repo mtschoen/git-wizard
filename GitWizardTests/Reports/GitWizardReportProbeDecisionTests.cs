@@ -17,9 +17,9 @@ public class GitWizardReportProbeDecisionTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var report = new GitWizardReport();
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer)
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer)
         {
-            [GitWizardApi.NormalizePath(fixture.Path)] = new()
+            [SearchPaths.NormalizePath(fixture.Path)] = new()
             {
                 LastWriteTimeUtc = OldWriteTimeUtc,
                 LastUsedUtc = ClockTimeUtc,
@@ -48,9 +48,9 @@ public class GitWizardReportProbeDecisionTests
     {
         using var candidate = new TempDirectory("gw-probe-cancel-");
         var report = new GitWizardReport();
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer)
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer)
         {
-            [GitWizardApi.NormalizePath(candidate.Path)] = new()
+            [SearchPaths.NormalizePath(candidate.Path)] = new()
             {
                 LastWriteTimeUtc = OldWriteTimeUtc,
                 LastUsedUtc = ClockTimeUtc,
@@ -85,7 +85,7 @@ public class GitWizardReportProbeDecisionTests
         using var first = new TempDirectory("gw-nonrepo-first-");
         using var second = new TempDirectory("gw-nonrepo-second-");
         var report = new GitWizardReport();
-        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(GitWizardApi.PathComparer);
+        var entries = new SortedDictionary<string, NonRepositoryProbeEntry>(SearchPaths.PathComparer);
         var cache = CreateCache(entries, capacity: 1);
         var handler = new RecordingUpdateHandler();
 
@@ -163,7 +163,7 @@ public class GitWizardReportProbeDecisionTests
         var validIndexBytes = await File.ReadAllBytesAsync(indexPath);
         var configuration = GitWizardConfiguration.CreateDefaultConfiguration();
         string[] candidatePaths = [unsupportedDirectory.Path, indexFailureFixture.Path, plainDirectory.Path];
-        var plainDirectoryKey = GitWizardApi.NormalizePath(plainDirectory.Path);
+        var plainDirectoryKey = SearchPaths.NormalizePath(plainDirectory.Path);
 
         try
         {
@@ -304,7 +304,7 @@ public class GitWizardReportProbeDecisionTests
         var legacyReport = new GitWizardReport();
         foreach (var path in candidatePaths)
         {
-            legacyReport.NonRepositoryProbes[GitWizardApi.NormalizePath(path)] = new NonRepositoryProbeEntry
+            legacyReport.NonRepositoryProbes[SearchPaths.NormalizePath(path)] = new NonRepositoryProbeEntry
             {
                 LastWriteTimeUtc = new DateTimeOffset(Directory.GetLastWriteTimeUtc(path), TimeSpan.Zero),
                 LastUsedUtc = ClockTimeUtc,
@@ -322,7 +322,7 @@ public class GitWizardReportProbeDecisionTests
                 ? null
                 : repository =>
                 {
-                    if (GitWizardApi.PathComparer.Equals(repository.WorkingDirectory, unsupportedPath))
+                    if (SearchPaths.PathComparer.Equals(repository.WorkingDirectory, unsupportedPath))
                     {
                         repository.PhaseObserverForTesting =
                             _ => throw new LibGit2SharpException("unsupported extension name extensions.refstorage");

@@ -303,7 +303,7 @@ public static class GitWizardLog
                 _logFileWriter = CreateLogFile(out var created);
                 if (created)
                 {
-                    GitWizardApi.LocalEntryCreated?.Invoke();
+                    LocalFiles.LocalEntryCreated?.Invoke();
                 }
             }
 
@@ -335,12 +335,12 @@ public static class GitWizardLog
         try
         {
             var fileName = string.Format(CultureInfo.InvariantCulture, LogFileNameCompositeFormat, DateTime.UtcNow);
-            GitWizardApi.EnsureLocalFolderExists();
-            var logFolderPath = GitWizardApi.GetLogFolderPath();
+            LocalFiles.EnsureLocalFolderExists();
+            var logFolderPath = LocalFiles.GetLogFolderPath();
             if (!Directory.Exists(logFolderPath))
             {
                 Directory.CreateDirectory(logFolderPath);
-                GitWizardApi.LocalEntryCreated?.Invoke();
+                LocalFiles.LocalEntryCreated?.Invoke();
             }
 
             var logFilePath = Path.Combine(logFolderPath, fileName);
@@ -396,7 +396,7 @@ public static class GitWizardLog
 
     internal static void CleanLogFolder(TimeProvider clock)
     {
-        var logFolder = GitWizardApi.GetLogFolderPath();
+        var logFolder = LocalFiles.GetLogFolderPath();
         if (!Directory.Exists(logFolder))
         {
             return;

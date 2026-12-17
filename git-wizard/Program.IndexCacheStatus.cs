@@ -5,7 +5,7 @@ public static partial class Program
     static Task<int> RunIndexCacheStatusAsync(TextWriter stdout, TextWriter stderr)
     {
         GitWizardLog.LogMethod = stderr.WriteLine;
-        var snapshot = new MftIndexCacheInspection().Capture(GitWizardApi.GetLocalFilesPath());
+        var snapshot = new MftIndexCacheInspection().Capture(LocalFiles.GetLocalFilesPath());
         return WriteIndexCacheStatusAsync(snapshot, stdout, stderr);
     }
 

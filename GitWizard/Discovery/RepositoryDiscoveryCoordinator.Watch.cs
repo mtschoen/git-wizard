@@ -313,7 +313,7 @@ public partial class RepositoryDiscoveryCoordinator
 
         // One candidate selection covers every moved-in subtree; re-enumerating the full
         // index per entry is quadratic when the replay holds O(N) renames.
-        foreach (var candidate in GitWizardApi.SelectRepositoryCandidates(index, accumulator.Scope, cancellationToken))
+        foreach (var candidate in IndexCandidateSelector.SelectRepositoryCandidates(index, accumulator.Scope, cancellationToken))
         {
             var candidatePath = WatchPath.Parse(candidate.Path);
             if (movedRoots.Any(candidatePath.IsUnderOrEqual))

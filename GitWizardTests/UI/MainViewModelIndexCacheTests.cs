@@ -10,7 +10,7 @@ public class MainViewModelIndexCacheTests
     public async Task SidebarInspectRendersTheStatusWindowText()
     {
         using var sandbox = new LocalFilesSandbox();
-        using var files = new IndexCacheFixture(GitWizardApi.GetLocalFilesPath());
+        using var files = new IndexCacheFixture(LocalFiles.GetLocalFilesPath());
         await using var viewModel = TestViewModels.Create();
         await viewModel.IndexCache.RefreshAsync();
         var snapshot = viewModel.IndexCache.Snapshot!;
@@ -24,7 +24,7 @@ public class MainViewModelIndexCacheTests
     public async Task ClearDisplaysNewInventoryAndDoesNotDisposeLiveOwner()
     {
         using var sandbox = new LocalFilesSandbox();
-        using var files = new IndexCacheFixture(GitWizardApi.GetLocalFilesPath());
+        using var files = new IndexCacheFixture(LocalFiles.GetLocalFilesPath());
         await using var owner = await files.OpenOwnerAsync();
         await using var viewModel = TestViewModels.Create();
         await viewModel.IndexCache.RefreshAsync();

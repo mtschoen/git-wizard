@@ -19,10 +19,11 @@ public sealed partial class RepositoryWatchService
             // catch-up must reach the consumer, not vanish with the buffer.
             if (_startup is { StartupBatches.Count: > 0 })
             {
+                var reconciledRoots = new HashSet<string>(_trackedRoots, WatchPath.StringComparer);
                 foreach (var batch in _startup.StartupBatches)
                 {
                     ct.ThrowIfCancellationRequested();
-                    ApplyBatch(filtersByVolume, batch, pending);
+                    ApplyBatch(filtersByVolume, batch, pending, reconciledRoots);
                 }
 
                 await FlushAsync(pending, writer, ct).ConfigureAwait(false);
@@ -148,7 +149,7 @@ public sealed partial class RepositoryWatchService
 
     static bool ApplyBatch(
         IReadOnlyDictionary<string, RepositoryChangeFilter> filtersByVolume,
-        VolumeChangeBatch batch, PendingChanges pending)
+        VolumeChangeBatch batch, PendingChanges pending, HashSet<string>? reconciledRoots = null)
     {
         if (!filtersByVolume.TryGetValue(batch.Volume, out var filter))
         {
@@ -156,8 +157,36 @@ public sealed partial class RepositoryWatchService
         }
 
         var hasRelevantChanges = false;
+        string? pairedDeletedRoot = null;
         foreach (var entry in batch.Entries)
         {
+            // Startup batches already ran through ReconcileBatches against current disk state;
+            // descendants in reconciledRoots survived or were rebuilt, so historical buffered
+            // parent deletions must not evict them, while replay-added descendants still evict.
+            foreach (var descendant in filter.FindDeletedDescendants(entry))
+            {
+                if (reconciledRoots is not null && reconciledRoots.Contains(descendant))
+                {
+                    continue;
+                }
+
+                filter.RemoveRepositoryRoot(descendant);
+                pending.Add(descendant, RepositoryChangeKind.Deleted);
+                hasRelevantChanges = true;
+            }
+
+            if (entry.Kind == VolumeEntryKind.MovedIn)
+            {
+                hasRelevantChanges |= pending.AddMovedInDescendants(entry.FullPath, entry.FullPath, filter, isPairedRename: false);
+                if (batch.IsPairedDirectoryRename)
+                {
+                    var seedExactRoot = pairedDeletedRoot is not null &&
+                        WatchPath.Parse(pairedDeletedRoot).IsEqualTo(WatchPath.Parse(batch.Entries[0].FullPath));
+                    hasRelevantChanges |= pending.AddMovedInDescendants(
+                        batch.Entries[0].FullPath, entry.FullPath, filter, isPairedRename: true, seedExactRoot);
+                }
+            }
+
             if (filter.TryClassifyMovedInCandidate(entry, out var candidate))
             {
                 hasRelevantChanges = true;
@@ -183,35 +212,51 @@ public sealed partial class RepositoryWatchService
                 continue;
             }
 
-            var (kind, root) = classification.Value;
-            switch (kind)
+            if (ApplyClassification(batch, entry, filter, pending, classification.Value, ref pairedDeletedRoot))
             {
-                case RepositoryChangeKind.Created when !AdmitsOnDisk(filter, root):
-                    continue;
-                case RepositoryChangeKind.Created:
-                    filter.AddRepositoryRoot(root);
-                    break;
-                case RepositoryChangeKind.Deleted:
-                    filter.RemoveRepositoryRoot(root);
-                    break;
-                case RepositoryChangeKind.Changed:
-                    break;
-                case RepositoryChangeKind.Renamed:
-                    throw new InvalidOperationException("Rename correlation belongs to the watch consumer.");
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(batch), kind, "Unknown repository change kind.");
-            }
-
-            hasRelevantChanges = true;
-            if (pending.Add(root, kind) && kind == RepositoryChangeKind.Changed)
-            {
-                GitWizardLog.Log(
-                    $"Live watch: {root} changed; first triggering path {entry.FullPath}",
-                    GitWizardLog.LogType.Verbose);
+                hasRelevantChanges = true;
             }
         }
 
         return hasRelevantChanges;
+    }
+
+    static bool ApplyClassification(
+        VolumeChangeBatch batch, VolumeChangeEntry entry, RepositoryChangeFilter filter,
+        PendingChanges pending, (RepositoryChangeKind Kind, string Root) classification,
+        ref string? pairedDeletedRoot)
+    {
+        var (kind, root) = classification;
+        switch (kind)
+        {
+            case RepositoryChangeKind.Created when !AdmitsOnDisk(filter, root):
+                return false;
+            case RepositoryChangeKind.Created:
+                filter.AddRepositoryRoot(root);
+                break;
+            case RepositoryChangeKind.Deleted:
+                filter.RemoveRepositoryRoot(root);
+                if (batch.IsPairedDirectoryRename && entry.Kind == VolumeEntryKind.Deleted)
+                {
+                    pairedDeletedRoot = root;
+                }
+                break;
+            case RepositoryChangeKind.Changed:
+                break;
+            case RepositoryChangeKind.Renamed:
+                throw new InvalidOperationException("Rename correlation belongs to the watch consumer.");
+            default:
+                throw new ArgumentOutOfRangeException(nameof(batch), kind, "Unknown repository change kind.");
+        }
+
+        if (pending.Add(root, kind) && kind == RepositoryChangeKind.Changed)
+        {
+            GitWizardLog.Log(
+                $"Live watch: {root} changed; first triggering path {entry.FullPath}",
+                GitWizardLog.LogType.Verbose);
+        }
+
+        return true;
     }
 
     static async Task FlushAsync(
@@ -246,7 +291,10 @@ public sealed partial class RepositoryWatchService
         // once .git is confirmed on disk, Windows Hidden-attribute admission runs here too.
         foreach (var (candidate, filter) in pending.DrainMovedInCandidates())
         {
-            if (createdRoots.Contains(candidate) || !LooksLikeRepository(candidate) || !AdmitsOnDisk(filter, candidate))
+            if (createdRoots.Contains(candidate) ||
+                filter.ContainsExactRepositoryRoot(candidate) ||
+                !LooksLikeRepository(candidate) ||
+                !AdmitsOnDisk(filter, candidate))
             {
                 continue;
             }
@@ -268,82 +316,8 @@ public sealed partial class RepositoryWatchService
         return filter.AdmitsWithinSearchRoot(candidate, DiskHiddenAncestors.For(candidate));
     }
 
-    // A gitfile worktree or submodule has .git as a file, not a directory.
-    static bool LooksLikeRepository(string path)
-    {
-        var gitPath = Path.Combine(path, ".git");
-        return Directory.Exists(gitPath) || File.Exists(gitPath);
-    }
-
-    // Accumulates one debounce window's worth of classified events. Repeated Changed
-    // events for the same root coalesce into a single Changed event per debounce window
-    // (or per lifecycle phase), while lifecycle transitions (Created/Deleted) are emitted
-    // in the exact order they occurred.
-    sealed class PendingChanges
-    {
-        sealed class RootPendingState
-        {
-            public RepositoryChangeKind? LastEvent { get; set; }
-            public bool HasChangedSinceLifecycle { get; set; }
-        }
-
-        readonly List<RepositoryChangeEvent> _events = [];
-        readonly Dictionary<string, RootPendingState> _stateByRoot = new(WatchPath.StringComparer);
-        readonly Dictionary<string, RepositoryChangeFilter> _movedInCandidates = new(WatchPath.StringComparer);
-
-        public void AddMovedInCandidate(string candidate, RepositoryChangeFilter filter) =>
-            _movedInCandidates.TryAdd(candidate, filter);
-
-        public bool HasDeletedRoot(WatchPath candidate) =>
-            _stateByRoot.Any(pair => pair.Value.LastEvent == RepositoryChangeKind.Deleted && candidate.IsEqualTo(WatchPath.Parse(pair.Key)));
-
-        // Returns true when the call queued a new event rather than coalescing into a queued one.
-        public bool Add(string root, RepositoryChangeKind kind)
-        {
-            if (!_stateByRoot.TryGetValue(root, out var state))
-            {
-                _stateByRoot[root] = state = new RootPendingState();
-            }
-
-            if (kind == RepositoryChangeKind.Changed)
-            {
-                if (state.HasChangedSinceLifecycle)
-                {
-                    return false;
-                }
-
-                state.LastEvent = RepositoryChangeKind.Changed;
-                state.HasChangedSinceLifecycle = true;
-                _events.Add(new RepositoryChangeEvent(root, RepositoryChangeKind.Changed));
-                return true;
-            }
-
-            if (state.LastEvent == kind)
-            {
-                return false;
-            }
-
-            state.LastEvent = kind;
-            state.HasChangedSinceLifecycle = false;
-            _events.Add(new RepositoryChangeEvent(root, kind));
-            return true;
-        }
-
-        public RepositoryChangeEvent[] DrainEvents()
-        {
-            var events = _events.ToArray();
-            _events.Clear();
-            _stateByRoot.Clear();
-            return events;
-        }
-
-        // Drained after DrainEvents; the flush probes these paths for a .git entry before
-        // turning them into Created events.
-        public KeyValuePair<string, RepositoryChangeFilter>[] DrainMovedInCandidates()
-        {
-            var candidates = _movedInCandidates.ToArray();
-            _movedInCandidates.Clear();
-            return candidates;
-        }
-    }
+    static bool LooksLikeRepository(string path) =>
+        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.Ordinary) ||
+        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.GitFile) ||
+        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.Bare);
 }

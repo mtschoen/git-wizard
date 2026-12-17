@@ -9,9 +9,15 @@ static class ResolvedDiscoveryScope
 {
     internal static DiscoveryScope Create(FileIndexSet index, DiscoveryScope scope)
     {
-        var mappings = index.Indices.Where(member => member.Status.Block is not null)
-            .Select(member => (Configured: ConfiguredPath(member.Status.Root), Resolved: member.RootEntry().Path))
-            .OrderByDescending(item => item.Configured.Comparison.Length).ToArray();
+        var resolvedRoots = new List<(WatchPath Configured, string Resolved)>();
+        foreach (var member in index.Indices)
+        {
+            if (IndexRootPath.Read(member) is { } resolved)
+            {
+                resolvedRoots.Add((ConfiguredPath(member.Status.Root), resolved));
+            }
+        }
+        var mappings = resolvedRoots.OrderByDescending(item => item.Configured.Comparison.Length).ToArray();
         string Translate(string path)
         {
             var parsed = WatchPath.Parse(path);

@@ -10,9 +10,15 @@ public sealed partial class IndexVolumeChangeSource
         { Producer: ProducerKind.Mft, State: RootState.Ready, Watch.IsSupported: true }).ToArray();
         // Capture resolved root paths while every armed view is ready so routing does not call
         // RootEntry() after a directory view goes offline mid-batch.
-        _watchedRootPaths = indices
-            .Select(index => (index.Status.Root, WatchPath.Parse(index.RootEntry(cancellationToken).Path)))
-            .ToArray();
+        var rootPaths = new List<(RootKey Root, WatchPath Path)>();
+        foreach (var index in indices)
+        {
+            if (IndexRootPath.Read(index, cancellationToken) is { } path)
+            {
+                rootPaths.Add((index.Status.Root, WatchPath.Parse(path)));
+            }
+        }
+        _watchedRootPaths = [.. rootPaths];
         foreach (var index in indices)
         {
             index.Changed += OnChanged;

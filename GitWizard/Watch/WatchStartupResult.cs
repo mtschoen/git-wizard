@@ -47,16 +47,20 @@ public sealed class WatchStartupResult : IAsyncDisposable
             var rootVolumes = new List<(WatchPath Root, string Volume)>();
             foreach (var index in session.Indices)
             {
-                if (index.Status.Block is null || !session.TryGetVolume(index.Status.Root, out var volume))
+                var root = index.Status.Root;
+                if (!session.TryGetVolume(root, out var volume))
                 {
                     continue;
                 }
 
-                var configured = index.Status.Root.TryGetVolume(out var configuredVolume)
+                var configured = root.TryGetVolume(out var configuredVolume)
                     ? $"{configuredVolume}:\\"
-                    : index.Status.Root.ToString();
+                    : root.ToString();
                 rootVolumes.Add((WatchPath.Parse(configured), volume.ToString()));
-                rootVolumes.Add((WatchPath.Parse(index.RootEntry().Path), volume.ToString()));
+                if (IndexRootPath.Read(index) is { } resolved)
+                {
+                    rootVolumes.Add((WatchPath.Parse(resolved), volume.ToString()));
+                }
             }
             _rootVolumes = rootVolumes.ToArray();
         }

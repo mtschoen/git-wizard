@@ -156,6 +156,31 @@ public class ReconcileBatchesTests
     }
 
     [Test]
+    public void BufferedParentFolderDeletion_ReconcilesKnownDescendants()
+    {
+        var folder = Path.Combine(RepositoriesRoot, "folder");
+        var child = Path.Combine(folder, "child");
+        var sibling = Path.Combine(RepositoriesRoot, "sibling");
+        var recorder = new ProbeRecorder
+        {
+            Exists = (path, kind) => path == sibling && kind == RepositoryCandidateKind.Ordinary
+        };
+        var (coordinator, accumulator) = Create(recorder);
+        accumulator.Paths.Add(child);
+        accumulator.Paths.Add(sibling);
+
+        var batch = new VolumeChangeBatch("C", [new VolumeChangeEntry(folder, VolumeEntryKind.Deleted)]);
+        coordinator.ReconcileBatches([batch], null, accumulator, null, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(recorder.CallsFor(child), Is.EqualTo(3));
+            Assert.That(recorder.CallsFor(sibling), Is.Zero);
+            Assert.That(accumulator.Paths, Is.EqualTo([sibling]));
+        }
+    }
+
+    [Test]
     public void NestedKnownRoots_ProbeOnlyTheNearestRoot()
     {
         var outer = Path.Combine(RepositoriesRoot, "outer");

@@ -93,6 +93,43 @@ public class LinuxWatchHelperHostTests
     }
 
     [Test]
+    public void RootFilter_ForwardsStrictAncestorDeletionsOnly()
+    {
+        var filter = new LinuxWatchHelperRootFilter(["/mnt/data/parent/watched", "/mnt/data/independent/other"]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/parent", VolumeEntryKind.Deleted)), Is.True);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/parent/", VolumeEntryKind.Deleted)), Is.True);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data", VolumeEntryKind.Deleted)), Is.True);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/", VolumeEntryKind.Deleted)), Is.True);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/parent", VolumeEntryKind.Modified)), Is.False);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/Parent", VolumeEntryKind.Deleted)), Is.False);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/par", VolumeEntryKind.Deleted)), Is.False);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/mnt/data/unrelated", VolumeEntryKind.Deleted)), Is.False);
+        }
+    }
+
+    [Test]
+    public void RootFilter_DeepDistinctRoots_MatchesStrictAncestorsWithoutPrefixFalsePositives()
+    {
+        var segments = Enumerable.Range(0, 64).Select(index => $"d{index}").ToArray();
+        var rootA = "/treeA/" + string.Join('/', segments);
+        var rootB = "/treeB/" + string.Join('/', segments);
+        var filter = new LinuxWatchHelperRootFilter([rootA, rootB]);
+        var midAncestorA = "/treeA/" + string.Join('/', segments.Take(32));
+        var nearPrefixA = midAncestorA + "x";
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry(midAncestorA, VolumeEntryKind.Deleted)), Is.True);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry(midAncestorA, VolumeEntryKind.Modified)), Is.False);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry(nearPrefixA, VolumeEntryKind.Deleted)), Is.False);
+            Assert.That(filter.IsRelevant(new VolumeChangeEntry("/treeB/d0", VolumeEntryKind.Deleted)), Is.True);
+        }
+    }
+
+    [Test]
     public void TryRun_WithoutTheFlag_LeavesNormalStartupAlone()
     {
         Assert.That(LinuxWatchHelperHost.TryRun(["--broker", "-v"]), Is.Null);

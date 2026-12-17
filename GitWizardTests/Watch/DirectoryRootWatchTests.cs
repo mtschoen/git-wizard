@@ -165,11 +165,86 @@ public class DirectoryRootWatchTests
         await PublishAndWaitForBothViewsAsync(owner, scripted,
             PackedIndexFixture.Entry(8, NestedDirectoryRow, "repo", SyntheticJournalReason.RenameNewName, directory: true));
 
-        var delivered = source.CompleteStartupBuffer().SelectMany(batch => batch.Entries).ToArray();
-        Assert.That(delivered, Is.EqualTo([
-            new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "repo"), VolumeEntryKind.Deleted),
-            new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "nested", "repo"), VolumeEntryKind.MovedIn)
-        ]));
+        var batches = source.CompleteStartupBuffer();
+        var delivered = batches.SelectMany(batch => batch.Entries).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(batches, Has.Count.EqualTo(1));
+            Assert.That(batches[0].IsPairedDirectoryRename, Is.True);
+            Assert.That(delivered, Is.EqualTo([
+                new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "repo"), VolumeEntryKind.Deleted),
+                new VolumeChangeEntry(Path.Combine(files.TreePath, "outer", "nested", "repo"), VolumeEntryKind.MovedIn)
+            ]));
+        }
+    }
+
+    [Test]
+    public async Task UnresolvedDirectoryRootRenameDeliversOldPathAndKeepsSiblingWatchAlive()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("first/repo");
+        files.AddMarker("second/repo");
+        var first = Path.Combine(files.TreePath, "first");
+        var second = Path.Combine(files.TreePath, "second");
+        var (source, _, scripted) = await ArmDirectoryRootsAsync(files, first, second);
+        await using var ownedSource = source;
+        Assert.That(source.CompleteStartupBuffer(), Is.Empty);
+        var token = TestContext.CurrentContext.CancellationToken;
+        await using var reader = source.WatchAsync(token).GetAsyncEnumerator(token);
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(FirstDirectoryRow, 9999, "moved", SyntheticJournalReason.RenameNewName, directory: true)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), token);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([new VolumeChangeEntry(first, VolumeEntryKind.Deleted)]));
+        }
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(101, SecondDirectoryRow, "later.txt", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), token);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([
+                new VolumeChangeEntry(Path.Combine(second, "later.txt"), VolumeEntryKind.Created)
+            ]));
+        }
+    }
+
+    [Test]
+    public async Task DirectoryRootGoingOfflineDuringCatchUpKeepsVolumeWatchAlive()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("first/repo");
+        files.AddMarker("second/repo");
+        var first = Path.Combine(files.TreePath, "first");
+        var second = Path.Combine(files.TreePath, "second");
+        var scripted = new ScriptedWatchSource();
+        var indexSource = SyntheticIndexSource.Create(files.Producer, scripted);
+        var indices = await Task.WhenAll(
+            files.OpenMftIndexAsync(indexSource, 'X', RootKey.FromDirectory(first)),
+            files.OpenMftIndexAsync(indexSource, 'X', RootKey.FromDirectory(second)));
+        var owner = new MftIndexSession(indices, null, [first, second], new Dictionary<string, string>());
+        await using var source = IndexVolumeChangeSource.CreatePrepared(owner);
+        source.StartStartupBuffering();
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var arming = source.ArmAndCatchUpAsync([first, second], token);
+        await scripted.WaitForStartAsync('X', 1, token);
+        await scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(FirstDirectoryRow, 9999, "moved", SyntheticJournalReason.RenameNewName, directory: true)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002), token);
+        await scripted.WatchFor('X').PublishCaughtUpAsync(token);
+        var armResult = await arming;
+
+        var buffered = source.CompleteStartupBuffer().SelectMany(batch => batch.Entries).ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(armResult.Errors, Is.Empty);
+            Assert.That(buffered, Is.EqualTo([new VolumeChangeEntry(first, VolumeEntryKind.Deleted)]));
+        }
     }
 
     static async Task<(IndexVolumeChangeSource Source, MftIndexSession Owner, ScriptedWatchSource Scripted)>

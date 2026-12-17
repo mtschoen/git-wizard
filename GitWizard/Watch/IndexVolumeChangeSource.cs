@@ -179,7 +179,8 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
 
         foreach (var index in _watchedIndices)
         {
-            if (index.Status is not { State: RootState.Failed or RootState.Offline } failed)
+            // An armed directory can leave the block during catch-up while its volume still watches.
+            if (index.Status is not { State: RootState.Failed } failed)
             {
                 continue;
             }
@@ -340,7 +341,10 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
             return;
         }
 
-        Deliver(new VolumeChangeBatch(letter.ToString(), entries));
+        Deliver(new VolumeChangeBatch(letter.ToString(), entries)
+        {
+            IsPairedDirectoryRename = entries is [{ Kind: VolumeEntryKind.Deleted }, { Kind: VolumeEntryKind.MovedIn }]
+        });
     }
 
     // Startup buffers every batch until discovery has reconciled membership; afterwards batches

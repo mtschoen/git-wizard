@@ -261,6 +261,7 @@ public partial class RepositoryDiscoveryCoordinator
         var movedRoots = new List<WatchPath>();
         var seenTargets = new HashSet<string>(WatchPath.StringComparer);
         var targets = new List<string>();
+        (Dictionary<string, List<string>> Windows, Dictionary<string, List<string>> Posix)? descendantLookup = null;
         foreach (var batch in batches)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -272,6 +273,12 @@ public partial class RepositoryDiscoveryCoordinator
                     {
                         targets.Add(target);
                     }
+                }
+
+                if (entry.Kind == VolumeEntryKind.Deleted)
+                {
+                    descendantLookup ??= BuildDescendantLookup(accumulator.Paths);
+                    AddDeletedDescendants(entry.FullPath, descendantLookup.Value, seenTargets, targets);
                 }
 
                 if (entry.Kind != VolumeEntryKind.MovedIn)
@@ -348,6 +355,59 @@ public partial class RepositoryDiscoveryCoordinator
         }
 
         return targets;
+    }
+
+    static void AddDeletedDescendants(
+        string deletedEntryPath,
+        (Dictionary<string, List<string>> Windows, Dictionary<string, List<string>> Posix) descendantLookup,
+        HashSet<string> seenTargets,
+        List<string> targets)
+    {
+        var deletedPath = WatchPath.Parse(deletedEntryPath);
+        var lookup = deletedPath.IsWindows ? descendantLookup.Windows : descendantLookup.Posix;
+        var prefix = deletedPath.Comparison.EndsWith('/') ? deletedPath.Comparison : deletedPath.Comparison + "/";
+        if (!lookup.TryGetValue(prefix, out var descendants))
+        {
+            return;
+        }
+
+        foreach (var descendant in descendants)
+        {
+            if (seenTargets.Add(descendant))
+            {
+                targets.Add(descendant);
+            }
+        }
+    }
+
+    static (Dictionary<string, List<string>> Windows, Dictionary<string, List<string>> Posix)
+        BuildDescendantLookup(ICollection<string> knownRoots)
+    {
+        var windows = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var posix = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var knownRoot in knownRoots)
+        {
+            var parsed = WatchPath.Parse(knownRoot);
+            var index = parsed.IsWindows ? windows : posix;
+            var comparison = parsed.Comparison;
+            for (var offset = 0; offset < comparison.Length - 1; offset++)
+            {
+                if (comparison[offset] != '/')
+                {
+                    continue;
+                }
+
+                var prefix = comparison[..(offset + 1)];
+                if (!index.TryGetValue(prefix, out var roots))
+                {
+                    index[prefix] = roots = [];
+                }
+
+                roots.Add(knownRoot);
+            }
+        }
+
+        return (windows, posix);
     }
 
     void ReconcileCandidateInvalidation(string candidateRoot, DiscoveryAccumulator accumulator)

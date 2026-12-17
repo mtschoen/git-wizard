@@ -26,7 +26,7 @@ public readonly record struct FilterResult(
 /// search roots are fixed at construction. Mutation is single-threaded (the watch pump
 /// thread) and never runs concurrently with <see cref="Classify"/>.
 /// </remarks>
-public sealed class RepositoryChangeFilter
+public sealed partial class RepositoryChangeFilter
 {
     // Tracked roots keyed by comparison form, one table per path syntax because Windows paths fold
     // case and POSIX paths do not. A path's containing root is found by looking up its ancestors,
@@ -232,6 +232,7 @@ public sealed class RepositoryChangeFilter
 
         foreach (var entry in entries)
         {
+            deleted.UnionWith(FindDeletedDescendants(entry));
             if (TryClassifyMovedInCandidate(entry, out var candidate))
             {
                 movedInCandidates.Add(candidate);
@@ -292,6 +293,11 @@ public sealed class RepositoryChangeFilter
         FindContainingRoot(candidate, _orderedSearchRoots) is not { } searchRoot
         || _admission.AdmitsWithin(searchRoot, candidate, hasHiddenAttributeWithin);
 
+    internal bool AdmitsMovedDescendant(WatchPath candidate, bool returnsToSamePath) =>
+        !RepositoryCandidateProbe.IsInsideGitDirectory(candidate.Original) &&
+        (AdmitsNewRoot(candidate) ||
+         (returnsToSamePath && !IsIgnored(candidate) && !IsExcludedTempPath(candidate) && AdmitsWithinSearchRoot(candidate)));
+
     bool IsExcludedTempPath(WatchPath path)
     {
         if (_includeTempDirectories)
@@ -308,6 +314,13 @@ public sealed class RepositoryChangeFilter
         return searchRoot is null || !TempDirectories.IsTempPath(searchRoot.Value.Original);
     }
 
+    internal bool ContainsExactRepositoryRoot(string rootPath)
+    {
+        var root = WatchPath.Parse(rootPath);
+        return (root.IsWindows ? _windowsRoots : _posixRoots).TryGetValue(root.Comparison, out var existing) &&
+               string.Equals(existing.Original, root.Original, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Adds <paramref name="rootPath"/> to the tracked repository roots mid-run. The watch
     /// service calls this when a repository is created under a search root, so later edits
@@ -317,7 +330,10 @@ public sealed class RepositoryChangeFilter
     public void AddRepositoryRoot(string rootPath)
     {
         var root = WatchPath.Parse(rootPath);
-        (root.IsWindows ? _windowsRoots : _posixRoots).TryAdd(root.Comparison, root);
+        if ((root.IsWindows ? _windowsRoots : _posixRoots).TryAdd(root.Comparison, root))
+        {
+            UpdateAncestors(root, add: true);
+        }
     }
 
     /// <summary>
@@ -329,7 +345,10 @@ public sealed class RepositoryChangeFilter
     public void RemoveRepositoryRoot(string rootPath)
     {
         var root = WatchPath.Parse(rootPath);
-        (root.IsWindows ? _windowsRoots : _posixRoots).Remove(root.Comparison);
+        if ((root.IsWindows ? _windowsRoots : _posixRoots).Remove(root.Comparison, out var removed))
+        {
+            UpdateAncestors(removed, add: false);
+        }
     }
 
     // The longest tracked root the path is under or equal to: the path itself, then each ancestor

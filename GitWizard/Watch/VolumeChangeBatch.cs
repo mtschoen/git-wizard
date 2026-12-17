@@ -10,4 +10,8 @@ public readonly record struct VolumeChangeEntry(
 
 public sealed record VolumeChangeBatch(
     [property: UsedImplicitly] string Volume,
-    [property: UsedImplicitly] IReadOnlyList<VolumeChangeEntry> Entries);
+    [property: UsedImplicitly] IReadOnlyList<VolumeChangeEntry> Entries)
+{
+    // The source knows these two entries belong to the same directory rename.
+    internal bool IsPairedDirectoryRename { get; init; }
+}

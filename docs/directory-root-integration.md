@@ -41,7 +41,16 @@ observations. A configured path's letter is not a volume resolver. Each supporte
 is armed; sibling views on one volume must all catch up before that volume reports ready.
 Per-root event versions are checked before projecting a volume-level readiness version.
 Overlapping views route a change through one outermost participating root, considering
-both paths of a rename. Event subscriptions detach before stop/disposal.
+both paths of a rename. Routing uses the resolved path recorded when the watch
+started, so an old-path deletion is still delivered while a view is absent, without
+interrupting sibling views. A directory view remains bound to its configured
+location and can resolve again when that path returns. If a directory view goes
+offline during startup catch-up, it is treated as unobserved partial scope so
+previously cached entries under it remain until the next complete refresh. Moving
+or deleting a strict ancestor above a configured Windows directory root without an
+outer view is outside MFTLib's directory-view routing and does not deliver child
+deletions. Startup scope projection skips unavailable resolved paths. Event
+subscriptions detach before stop/disposal.
 
 Active-session serials come from `RootStatus.VolumeSerial`. A null serial prints
 `unavailable` and cannot match a dismissed journal warning. Cached-file inventory keeps

@@ -384,7 +384,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
     // nothing else crosses from root to the unprivileged parent.
     VolumeChangeBatch? FilterToRoots(VolumeChangeBatch batch)
     {
-        var entries = (VolumeChangeEntry[])[.. batch.Entries.Where(entry => _rootFilter.IsRelevant(entry.FullPath))];
+        var entries = (VolumeChangeEntry[])[.. batch.Entries.Where(entry => _rootFilter.IsRelevant(entry))];
         return entries.Length == 0 ? null : batch with { Entries = entries };
     }
 

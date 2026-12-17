@@ -14,7 +14,9 @@ static class IndexChangeMapping
     {
         if (change.Path is null)
         {
-            return [];
+            return change.Kind == FileChangeKind.Renamed && change.PreviousPath is not null
+                ? [new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted)]
+                : [];
         }
 
         return change.Kind switch

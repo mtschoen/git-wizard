@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -9,6 +10,7 @@ using static GitWizardTests.TestSupport.PackedIndexFixture;
 namespace GitWizardTests.Watch;
 
 [TestFixture]
+[NonParallelizable]
 public class IndexVolumeChangeSourceTests
 {
 
@@ -308,33 +310,12 @@ public class IndexVolumeChangeSourceTests
         }
     }
 
-    [Test]
-    public async Task UnresolvedChangeLocationFailsDriveInsteadOfLeavingStaleMembership()
-    {
-        using var files = new PackedIndexFixture();
-        files.AddMarker("repo");
-        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
-        var owner = Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
-        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
-        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        source.DriveFailed += (_, message) => failed.TrySetResult(message);
-        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
-        var pending = reader.MoveNextAsync().AsTask();
-
-        await scripted.WatchFor('X').PublishBatchAsync([
-            Entry(50, 9999, "orphaned", SyntheticJournalReason.FileCreate)
-        ], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(await pending, Is.False, "An unlocatable change must end this drive's watch for rediscovery.");
-            Assert.That(await failed.Task, Does.Contain("orphaned").And.Contain("location"));
-        }
-    }
-
-    [Test]
-    public async Task UnresolvedPreviousLocationFailsDriveInsteadOfKeepingOldRepository()
+    [TestCase(6UL, 9999UL, VolumeEntryKind.Deleted, @"X:\repo\ordinary.txt",
+        TestName = "UnresolvedRenameCurrentPath_DeliversPreviousDeletionAndLaterChanges")]
+    [TestCase(9999UL, 5UL, VolumeEntryKind.Created, @"X:\moved.txt",
+        TestName = "UnresolvedRenamePreviousPath_DeliversCurrentCreationAndLaterChanges")]
+    public async Task UnresolvedRenameEndpoint_MapsKnownEndpointAndKeepsWatching(
+        ulong initialParent, ulong destinationParent, VolumeEntryKind expectedKind, string expectedPath)
     {
         using var files = new PackedIndexFixture();
         var producer = new SyntheticMftProducer(_ =>
@@ -342,28 +323,79 @@ public class IndexVolumeChangeSourceTests
             new SyntheticRow(5, "root", 5) { IsDirectory = true, SequenceNumber = 1 },
             new SyntheticRow(6, "repo", 5) { IsDirectory = true, SequenceNumber = 1 },
             new SyntheticRow(7, ".git", 6) { IsDirectory = true, SequenceNumber = 1 },
-            new SyntheticRow(50, "orphaned", 9999) { SequenceNumber = 1 }
+            new SyntheticRow(50, "ordinary.txt", (uint)initialParent) { SequenceNumber = 1 }
         ]);
         var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
         var owner = Owner(await files.OpenMftIndexAsync(SyntheticIndexSource.Create(producer, scripted), 'X'), "X");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
-        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        source.DriveFailed += (_, message) => failed.TrySetResult(message);
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
         var pending = reader.MoveNextAsync().AsTask();
 
         await scripted.WatchFor('X').PublishBatchAsync([
-            Entry(50, 9999, "orphaned", SyntheticJournalReason.RenameOldName),
-            Entry(50, 5, "moved.txt", SyntheticJournalReason.RenameNewName)
+            Entry(50, initialParent, "ordinary.txt", SyntheticJournalReason.RenameOldName),
+            Entry(50, destinationParent, "moved.txt", SyntheticJournalReason.RenameNewName)
         ], new SyntheticJournalCursor(JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
 
-        var completed = await pending;
-        var message = failed.Task.IsCompletedSuccessfully ? await failed.Task : null;
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(completed, Is.False, "A lost old location must end this drive's watch for rediscovery.");
-            Assert.That(message, Does.Contain("moved.txt").And.Contain("location"));
+            Assert.That(await pending, Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([new VolumeChangeEntry(expectedPath, expectedKind)]));
+        }
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            Entry(51, 6, "later.txt", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(JournalIdentifier, 1004), TestContext.CurrentContext.CancellationToken);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries.Single(),
+                Is.EqualTo(new VolumeChangeEntry(@"X:\repo\later.txt", VolumeEntryKind.Created)));
+        }
+    }
+
+    [Test]
+    public async Task UnresolvedChangeWithoutPaths_LogsAndDeliversLaterChanges()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        var messages = new ConcurrentQueue<string>();
+        var previousMethod = GitWizardLog.LogMethod;
+        var previousSilent = GitWizardLog.SilentMode;
+        var previousVerbose = GitWizardLog.VerboseMode;
+        using var sandbox = new LocalFilesSandbox();
+        try
+        {
+            GitWizardLog.LogMethod = message => messages.Enqueue(message ?? string.Empty);
+            GitWizardLog.SilentMode = false;
+            GitWizardLog.VerboseMode = true;
+            await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+            await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
+            var pending = reader.MoveNextAsync().AsTask();
+            await scripted.WatchFor('X').PublishBatchAsync([
+                Entry(50, 9999, "orphaned", SyntheticJournalReason.FileCreate)
+            ], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+            await scripted.WatchFor('X').PublishBatchAsync([
+                Entry(51, 6, "later.txt", SyntheticJournalReason.FileCreate)
+            ], new SyntheticJournalCursor(JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(await pending, Is.True);
+                Assert.That(reader.Current.Entries.Single(),
+                    Is.EqualTo(new VolumeChangeEntry(@"X:\repo\later.txt", VolumeEntryKind.Created)));
+                Assert.That(messages.Any(message => message.Contains("orphaned") && message.Contains('X')), Is.True);
+            }
+        }
+        finally
+        {
+            GitWizardLog.LogMethod = previousMethod;
+            GitWizardLog.SilentMode = previousSilent;
+            GitWizardLog.VerboseMode = previousVerbose;
+            GitWizardLog.CloseCurrentLogFile();
         }
     }
 

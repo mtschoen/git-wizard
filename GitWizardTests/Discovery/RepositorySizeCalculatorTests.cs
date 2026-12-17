@@ -263,9 +263,6 @@ public class RepositorySizeCalculatorTests
             MftSource = SyntheticIndexSource.Create(producer)
         }), TestContext.CurrentContext.CancellationToken);
         var repository = index.Find(repositoryPath, TestContext.CurrentContext.CancellationToken)!.Value;
-        Directory.CreateDirectory(Path.Combine(_files.TreePath, "replacement"));
-        await File.WriteAllBytesAsync(Path.Combine(_files.TreePath, "replacement", "child.bin"), new byte[90],
-            TestContext.CurrentContext.CancellationToken);
         await FileIndexTestAccess.ApplyJournalEntriesAsync(index, 'X',
         [
             PackedIndexFixture.Entry(42, RootRow, "repository", SyntheticJournalReason.FileDelete, directory: true),
@@ -273,15 +270,11 @@ public class RepositorySizeCalculatorTests
                 with { SequenceNumber = 2 },
             PackedIndexFixture.Entry(44, 42, "child.bin", SyntheticJournalReason.FileCreate)
         ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
-        var resolverType = typeof(RepositorySizeCalculator).GetNestedType("OwnerResolver",
-            System.Reflection.BindingFlags.NonPublic)!;
-        var resolver = Activator.CreateInstance(resolverType,
-            new Dictionary<IndexRecordKey, int> { [repository.RecordKey] = 0 })!;
-        var resolve = resolverType.GetMethod("Resolve")!;
+        var resolver = new RepositorySizeCalculator.OwnerResolver(new() { [repository.RecordKey] = 0 });
         var replacementParent = index.Search(new SearchQuery("child.bin", NameMatchMode.Exact),
             TestContext.CurrentContext.CancellationToken).Single().Parent;
 
-        var owner = resolve.Invoke(resolver, [replacementParent]);
+        var owner = resolver.Resolve(replacementParent);
 
         using (Assert.EnterMultipleScope())
         {

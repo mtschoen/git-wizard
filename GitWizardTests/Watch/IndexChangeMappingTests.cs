@@ -133,7 +133,7 @@ public class IndexChangeMappingTests
         }
 
         var markerChange = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry(".git", true),
-            @"T:\new\.git", "file.txt", ChangeTime, previousPath: @"T:\old\.git");
+            @"T:\new\.git", ".git", ChangeTime, previousPath: @"T:\old\.git");
         ObserveDivergence(markerChange);
         var markerEntries = IndexChangeMapping.Map(markerChange);
         Assert.That(markerEntries, Is.EqualTo([
@@ -160,7 +160,7 @@ public class IndexChangeMappingTests
     public void DirectoryRenameMapsToDeletedPlusMovedIn()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("sub", true),
-            @"T:\current\sub-renamed", "file.txt", ChangeTime, previousPath: @"T:\current\sub");
+            @"T:\current\sub-renamed", "sub-renamed", ChangeTime, previousPath: @"T:\current\sub");
         ObserveDivergence(change);
 
         var entries = IndexChangeMapping.Map(change);
@@ -175,7 +175,7 @@ public class IndexChangeMappingTests
     public void DirectoryRenameWithoutPreviousPathMapsToMovedInAlone()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("sub", true),
-            @"T:\current\sub-renamed", "file.txt", ChangeTime);
+            @"T:\current\sub-renamed", "sub-renamed", ChangeTime);
         ObserveDivergence(change);
 
         var entries = IndexChangeMapping.Map(change);

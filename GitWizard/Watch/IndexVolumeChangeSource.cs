@@ -305,16 +305,17 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
 
     void DeliverChange(FileChange change)
     {
-        if (change.Path is null || change.Kind == FileChangeKind.Renamed && change.PreviousPath is null)
+        var location = change.Path ?? change.PreviousPath;
+        if (location is null)
         {
             var drive = (Session ?? throw new InvalidOperationException("No index session available."))
                 .VolumeFor(change.Entry.Root).Letter;
-            ExcludeDrive(drive, $"Live watch cannot resolve the location of '{change.Name}'; " +
-                "restart the watch to rediscover repositories.");
+            GitWizardLog.Log($"Live watch on {drive}: change to '{change.Name}' has no resolvable path; ignoring it.",
+                GitWizardLog.LogType.Verbose);
             return;
         }
 
-        if (!IsOutermostChange(change, WatchPath.Parse(change.Path)))
+        if (!IsOutermostChange(change, WatchPath.Parse(location)))
         {
             return;
         }
@@ -327,7 +328,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         var rewritten = _driveRealRoots.TryGetValue(letter, out var realRoot)
             ? change with
             {
-                Path = RewriteToDriveLetterRoot(change.Path, realRoot, letter),
+                Path = change.Path is null ? null : RewriteToDriveLetterRoot(change.Path, realRoot, letter),
                 PreviousPath = change.PreviousPath is null
                     ? null
                     : RewriteToDriveLetterRoot(change.PreviousPath, realRoot, letter)

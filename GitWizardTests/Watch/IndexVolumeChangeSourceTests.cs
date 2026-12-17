@@ -309,6 +309,65 @@ public class IndexVolumeChangeSourceTests
     }
 
     [Test]
+    public async Task UnresolvedChangeLocationFailsDriveInsteadOfLeavingStaleMembership()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.DriveFailed += (_, message) => failed.TrySetResult(message);
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        var pending = reader.MoveNextAsync().AsTask();
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            Entry(50, 9999, "orphaned", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(JournalIdentifier, 1002), TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await pending, Is.False, "An unlocatable change must end this drive's watch for rediscovery.");
+            Assert.That(await failed.Task, Does.Contain("orphaned").And.Contain("location"));
+        }
+    }
+
+    [Test]
+    public async Task UnresolvedPreviousLocationFailsDriveInsteadOfKeepingOldRepository()
+    {
+        using var files = new PackedIndexFixture();
+        var producer = new SyntheticMftProducer(_ =>
+        [
+            new SyntheticRow(5, "root", 5) { IsDirectory = true, SequenceNumber = 1 },
+            new SyntheticRow(6, "repo", 5) { IsDirectory = true, SequenceNumber = 1 },
+            new SyntheticRow(7, ".git", 6) { IsDirectory = true, SequenceNumber = 1 },
+            new SyntheticRow(50, "orphaned", 9999) { SequenceNumber = 1 }
+        ]);
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = Owner(await files.OpenMftIndexAsync(SyntheticIndexSource.Create(producer, scripted), 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.DriveFailed += (_, message) => failed.TrySetResult(message);
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        var pending = reader.MoveNextAsync().AsTask();
+
+        await scripted.WatchFor('X').PublishBatchAsync([
+            Entry(50, 9999, "orphaned", SyntheticJournalReason.RenameOldName),
+            Entry(50, 5, "moved.txt", SyntheticJournalReason.RenameNewName)
+        ], new SyntheticJournalCursor(JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
+
+        var completed = await pending;
+        var message = failed.Task.IsCompletedSuccessfully ? await failed.Task : null;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(completed, Is.False, "A lost old location must end this drive's watch for rediscovery.");
+            Assert.That(message, Does.Contain("moved.txt").And.Contain("location"));
+        }
+    }
+
+    [Test]
     public Task OrdinaryFileModificationHydratesOmittedRow() =>
         AssertHydrationAsync(SyntheticJournalReason.DataOverwrite, VolumeEntryKind.Modified);
 

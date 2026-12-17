@@ -77,12 +77,12 @@ public class DirectoryRootWatchTests
         var secondApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         first.Changed += change =>
         {
-            firstPaths.Add(change.Path);
+            firstPaths.Add(change.Path!);
             firstApplied.TrySetResult();
         };
         second.Changed += change =>
         {
-            secondPaths.Add(change.Path);
+            secondPaths.Add(change.Path!);
             secondApplied.TrySetResult();
         };
         await scripted.WatchFor('X').PublishBatchAsync([

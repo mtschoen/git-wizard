@@ -131,7 +131,7 @@ static class RepositorySizeCalculator
         var totals = new long[located.Count];
         var unknown = new UnknownSizeFiles?[located.Count];
         var visited = 0;
-        foreach (var file in member.Enumerate(new SearchQuery(null, IsDirectory: false), cancellationToken))
+        foreach (var file in member.Enumerate(new SearchQuery(null) { IsDirectory = false }, cancellationToken))
         {
             if (++visited % CancellationCheckInterval == 0)
             {

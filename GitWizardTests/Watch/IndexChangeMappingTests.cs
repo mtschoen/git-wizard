@@ -53,7 +53,7 @@ public class IndexChangeMappingTests
     public void CreatedMapsToCreated()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Created, Entry("file.txt", false),
-            @"T:\captured\file.txt", ChangeTime);
+            @"T:\captured\file.txt", "file.txt", ChangeTime);
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             IndexChangeMapping.Map(change with { Kind = (FileChangeKind)(-1) }));
@@ -66,7 +66,7 @@ public class IndexChangeMappingTests
     public void DeletePendingMapsToDeleted()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.DeletePending, Entry("file.txt", false),
-            @"T:\captured\file.txt", ChangeTime);
+            @"T:\captured\file.txt", "file.txt", ChangeTime);
 
         Assert.That(IndexChangeMapping.Map(change), Is.EqualTo([
             new VolumeChangeEntry(@"T:\captured\file.txt", VolumeEntryKind.Deleted)
@@ -77,7 +77,7 @@ public class IndexChangeMappingTests
     public void DeletedUsesCapturedPath()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Deleted, Entry("file.txt", false),
-            @"T:\deleted\file.txt", ChangeTime);
+            @"T:\deleted\file.txt", "file.txt", ChangeTime);
 
         using (Assert.EnterMultipleScope())
         {
@@ -92,7 +92,7 @@ public class IndexChangeMappingTests
     public void ModifiedUsesCapturedPath()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Modified, Entry("file.txt", false),
-            @"T:\modified\file.txt", ChangeTime);
+            @"T:\modified\file.txt", "file.txt", ChangeTime);
 
         using (Assert.EnterMultipleScope())
         {
@@ -104,11 +104,20 @@ public class IndexChangeMappingTests
     }
 
     [Test]
+    public void UnresolvedPathDoesNotMapNameAsALocation()
+    {
+        var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Deleted, Entry("file.txt", false),
+            null, "file.txt", ChangeTime);
+
+        Assert.That(IndexChangeMapping.Map(change), Is.Empty);
+    }
+
+    [Test]
     public void RenameInvalidatesBothLocations()
     {
         // P17 constructs captured locations because enumeration blocks reject journal mutation.
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("file.txt", false),
-            @"T:\new\file.txt", ChangeTime, previousPath: @"T:\old\file.txt");
+            @"T:\new\file.txt", "file.txt", ChangeTime, previousPath: @"T:\old\file.txt");
         ObserveDivergence(change);
         var entries = IndexChangeMapping.Map(change);
         Assert.That(entries, Is.EqualTo([
@@ -124,7 +133,7 @@ public class IndexChangeMappingTests
         }
 
         var markerChange = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry(".git", true),
-            @"T:\new\.git", ChangeTime, previousPath: @"T:\old\.git");
+            @"T:\new\.git", "file.txt", ChangeTime, previousPath: @"T:\old\.git");
         ObserveDivergence(markerChange);
         var markerEntries = IndexChangeMapping.Map(markerChange);
         Assert.That(markerEntries, Is.EqualTo([
@@ -151,7 +160,7 @@ public class IndexChangeMappingTests
     public void DirectoryRenameMapsToDeletedPlusMovedIn()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("sub", true),
-            @"T:\current\sub-renamed", ChangeTime, previousPath: @"T:\current\sub");
+            @"T:\current\sub-renamed", "file.txt", ChangeTime, previousPath: @"T:\current\sub");
         ObserveDivergence(change);
 
         var entries = IndexChangeMapping.Map(change);
@@ -166,7 +175,7 @@ public class IndexChangeMappingTests
     public void DirectoryRenameWithoutPreviousPathMapsToMovedInAlone()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("sub", true),
-            @"T:\current\sub-renamed", ChangeTime);
+            @"T:\current\sub-renamed", "file.txt", ChangeTime);
         ObserveDivergence(change);
 
         var entries = IndexChangeMapping.Map(change);
@@ -198,9 +207,9 @@ public class IndexChangeMappingTests
         if (!useRealMftBatch)
         {
             var entry = Entry("file.txt", false);
-            var earlierChange = SyntheticNotifications.CreateFileChange(FileChangeKind.Modified, entry, @"T:\old\file.txt", ChangeTime);
+            var earlierChange = SyntheticNotifications.CreateFileChange(FileChangeKind.Modified, entry, @"T:\old\file.txt", "file.txt", ChangeTime);
             var syntheticRenameChange = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, entry,
-                @"T:\current\file.txt", ChangeTime, previousPath: earlierChange.Path);
+                @"T:\current\file.txt", "file.txt", ChangeTime, previousPath: earlierChange.Path);
             ObserveDivergence(earlierChange);
             FileChange[] batch = [earlierChange, syntheticRenameChange];
 
@@ -264,7 +273,7 @@ public class IndexChangeMappingTests
             expected.Add(new VolumeChangeEntry(renameChange.PreviousPath!, VolumeEntryKind.Deleted));
         }
 
-        expected.Add(new VolumeChangeEntry(renameChange.Path, VolumeEntryKind.MovedIn));
+        expected.Add(new VolumeChangeEntry(renameChange.Path!, VolumeEntryKind.MovedIn));
         Assert.That(mappedEntries, Is.EqualTo(expected));
 
         var root = index.RootEntry().Path;

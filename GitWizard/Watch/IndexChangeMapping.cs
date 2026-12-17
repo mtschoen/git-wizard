@@ -10,27 +10,35 @@ static class IndexChangeMapping
     // because Created destinations outside tracked repositories are otherwise ignored.
     // A held-handle delete reports DeletePending at the pre-move path first and Deleted at the same
     // path later, and both map to a deletion because the second is the expected completion.
-    internal static IReadOnlyList<VolumeChangeEntry> Map(FileChange change) => change.Kind switch
+    internal static IReadOnlyList<VolumeChangeEntry> Map(FileChange change)
     {
-        FileChangeKind.Created => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
-        FileChangeKind.DeletePending => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
-        FileChangeKind.Deleted => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
-        FileChangeKind.Modified => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Modified)],
-        FileChangeKind.Renamed when NeedsMovedInProbe(change.Entry) && change.PreviousPath is not null =>
-        [
-            new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted),
-            new VolumeChangeEntry(change.Path, VolumeEntryKind.MovedIn)
-        ],
-        FileChangeKind.Renamed when NeedsMovedInProbe(change.Entry) =>
-            [new VolumeChangeEntry(change.Path, VolumeEntryKind.MovedIn)],
-        FileChangeKind.Renamed when change.PreviousPath is not null =>
-        [
-            new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted),
-            new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)
-        ],
-        FileChangeKind.Renamed => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
-        _ => throw new ArgumentOutOfRangeException(nameof(change), change.Kind, "Unknown file change kind.")
-    };
+        if (change.Path is null)
+        {
+            return [];
+        }
+
+        return change.Kind switch
+        {
+            FileChangeKind.Created => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
+            FileChangeKind.DeletePending => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
+            FileChangeKind.Deleted => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Deleted)],
+            FileChangeKind.Modified => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Modified)],
+            FileChangeKind.Renamed when NeedsMovedInProbe(change.Entry) && change.PreviousPath is not null =>
+            [
+                new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted),
+                new VolumeChangeEntry(change.Path, VolumeEntryKind.MovedIn)
+            ],
+            FileChangeKind.Renamed when NeedsMovedInProbe(change.Entry) =>
+                [new VolumeChangeEntry(change.Path, VolumeEntryKind.MovedIn)],
+            FileChangeKind.Renamed when change.PreviousPath is not null =>
+            [
+                new VolumeChangeEntry(change.PreviousPath, VolumeEntryKind.Deleted),
+                new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)
+            ],
+            FileChangeKind.Renamed => [new VolumeChangeEntry(change.Path, VolumeEntryKind.Created)],
+            _ => throw new ArgumentOutOfRangeException(nameof(change), change.Kind, "Unknown file change kind.")
+        };
+    }
 
     static bool NeedsMovedInProbe(FileEntry entry)
     {

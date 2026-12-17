@@ -52,6 +52,11 @@ public sealed partial class IndexVolumeChangeSource
             }
             return;
         }
+        ExcludeDrive(drive, fault.Exception.Message);
+    }
+
+    void ExcludeDrive(char drive, string message)
+    {
         bool terminal;
         var owner = Session;
         var origin = owner is null ? VolumeBlockOrigin.Unknown : CurrentOrigin(owner, drive);
@@ -60,7 +65,7 @@ public sealed partial class IndexVolumeChangeSource
             terminal = !RemoveUsableDrive(drive);
             _recoveryBaselines.Remove(drive);
             long? observedVersion = _watchStateVersions.TryGetValue(drive, out var value) ? value : null;
-            PublishVolumeState(VolumeWatchStatus.Excluded(drive.ToString(), origin, fault.Exception.Message)
+            PublishVolumeState(VolumeWatchStatus.Excluded(drive.ToString(), origin, message)
                 with
             { WatchStateVersion = observedVersion });
             PulseWatchStateLocked();
@@ -68,7 +73,7 @@ public sealed partial class IndexVolumeChangeSource
         try
         {
             RaiseFaultJournalWarning(drive);
-            DriveFailed?.Invoke(drive.ToString(), fault.Exception.Message);
+            DriveFailed?.Invoke(drive.ToString(), message);
         }
         catch (Exception exception)
         {
@@ -77,7 +82,7 @@ public sealed partial class IndexVolumeChangeSource
         }
         if (terminal)
         {
-            ReportDeath(fault.Exception.Message);
+            ReportDeath(message);
         }
     }
 

@@ -287,9 +287,8 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         }
     }
 
-    bool IsOutermostChange(FileChange change)
+    bool IsOutermostChange(FileChange change, WatchPath path)
     {
-        var path = WatchPath.Parse(change.Path);
         var participating = _watchedIndices
             .Select(index => (index.Status.Root, Path: WatchPath.Parse(index.RootEntry().Path)))
             .Where(candidate => path.IsUnderOrEqual(candidate.Path) ||
@@ -306,7 +305,16 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
 
     void DeliverChange(FileChange change)
     {
-        if (!IsOutermostChange(change))
+        if (change.Path is null || change.Kind == FileChangeKind.Renamed && change.PreviousPath is null)
+        {
+            var drive = (Session ?? throw new InvalidOperationException("No index session available."))
+                .VolumeFor(change.Entry.Root).Letter;
+            ExcludeDrive(drive, $"Live watch cannot resolve the location of '{change.Name}'; " +
+                "restart the watch to rediscover repositories.");
+            return;
+        }
+
+        if (!IsOutermostChange(change, WatchPath.Parse(change.Path)))
         {
             return;
         }

@@ -16,8 +16,7 @@ public static partial class Program
     {
         var args = Environment.GetCommandLineArgs();
 
-        // Dispatch MFTLib's elevated journal-broker child mode (launched by --watch's
-        // self-elevation) before any other startup work.
+        // Dispatch the elevated --broker child mode for MFT discovery and --watch before startup.
         if (ElevatedEntryPoint.RunBrokerIfRequested(args))
         {
             return;

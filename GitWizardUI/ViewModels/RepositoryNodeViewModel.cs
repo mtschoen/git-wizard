@@ -132,7 +132,7 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
     /// Transient flag set true immediately after this row's working directory is copied to the
     /// clipboard, then cleared after a short delay. Drives the row's "✓ Copied" indicator: the view
     /// binds the indicator's visibility to it, while the VM owns the set/reset timing (see
-    /// <c>MainViewModel.CopyToClipboardAsync</c>). Kept framework-agnostic per the app convention.
+    /// <c>RepositoryCommandsViewModel.CopyToClipboardAsync</c>). Kept framework-agnostic per the app convention.
     /// </summary>
     public bool JustCopied
     {

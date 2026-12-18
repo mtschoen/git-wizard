@@ -99,8 +99,8 @@
     <StackPanel Grid.Row="10" Margin="0,15,0,5">
       <TextBlock Text="Scan Options" FontSize="16" FontWeight="Bold" />
     </StackPanel>
-    <CheckBox Grid.Row="11" Content="Skip hidden directories (starting with '.')" IsChecked="{Binding SkipHiddenDirectories, Mode=TwoWay}" Margin="0,5,0,0" />
-    <TextBlock Grid.Row="12" Text="When enabled, directories whose last path segment starts with '.' are skipped during repository discovery." FontSize="12" Foreground="Gray" Margin="0,2,0,0" />
+    <CheckBox Grid.Row="11" Content="Skip hidden directories" IsChecked="{Binding SkipHiddenDirectories, Mode=TwoWay}" Margin="0,5,0,0" />
+    <TextBlock Grid.Row="12" Text="When enabled, discovery and Live skip directories under a search root whose names start with '.' or that carry the Windows Hidden attribute." FontSize="12" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap" />
 
     <CheckBox Grid.Row="13" Content="Include temp directories" IsChecked="{Binding IncludeTempDirectories, Mode=TwoWay}" Margin="0,5,0,0" />
     <TextBlock Grid.Row="14" Text="When enabled, discovery and Live include temp directories (every profile's AppData\Local\Temp, %TEMP%/%TMP%, /tmp). Leave off to keep CI and test scratch repositories out of the scan and the log." FontSize="12" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap" />

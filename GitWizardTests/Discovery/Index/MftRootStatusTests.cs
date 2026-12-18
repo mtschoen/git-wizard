@@ -31,9 +31,7 @@ public class MftRootStatusTests
         Assert.That(statuses.Select(status => status.Drive), Is.EqualTo(["W", "X"]));
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(statuses[0].IdentityFailure, Is.Null);
             Assert.That(statuses[0].IndexStatus!.Failure?.Kind, Is.EqualTo(RootFailureKind.ProducerFailed));
-            Assert.That(statuses[1].IdentityFailure, Is.Null);
             Assert.That(statuses[1].IndexStatus!.Failure?.Kind, Is.EqualTo(RootFailureKind.ProducerFailed));
             Assert.That(statuses[1].IndexStatus!.Block, Is.Null);
         }
@@ -88,7 +86,7 @@ public class MftRootStatusTests
             Block = drive.Block! with { Origin = BlockOrigin.WarmStartedFromCache },
             Watch = drive.Watch with { FailureMessage = "watch failed", CheckpointLoss = loss }
         };
-        var projection = new MftRootStatus("X", source, null);
+        var projection = new MftRootStatus("X", source);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(projection.IndexStatus!.State, Is.EqualTo(RootState.Ready));

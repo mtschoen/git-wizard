@@ -35,11 +35,7 @@ sealed class DiscoveryAccumulator
         foreach (var status in statuses)
         {
             var hadPriorError = Errors.ContainsKey(status.Drive);
-            if (status.IdentityFailure is not null)
-            {
-                Errors[status.Drive] = status.IdentityFailure;
-            }
-            else if (status.IndexStatus is not { } indexStatus)
+            if (status.IndexStatus is not { } indexStatus)
             {
                 Errors[status.Drive] = $"Drive {status.Drive} has no index status.";
             }

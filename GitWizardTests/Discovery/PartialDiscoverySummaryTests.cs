@@ -15,7 +15,7 @@ public class PartialDiscoverySummaryTests
         { AccessDeniedSubtreeCount = deniedSubtrees };
         var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Ready, block, null) with
         { Producer = producer };
-        return new MftRootStatus(drive, status, null);
+        return new MftRootStatus(drive, status);
     }
 
     static DiscoveryInventory BuildInventory(IReadOnlyDictionary<string, string> expansionErrors)

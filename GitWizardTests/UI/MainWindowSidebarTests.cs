@@ -172,4 +172,28 @@ public class MainWindowSidebarTests
                 "Even a programmatic click must not re-enter ToggleLiveAsync mid-refresh.");
         }
     }
+
+    [AvaloniaTest]
+    public void RefreshButtons_AreDisabledWhileRefreshingAndEnabledAfter()
+    {
+        var window = new MainWindow();
+        var viewModel = (MainViewModel)window.DataContext!;
+        var refreshButton = window.FindControl<Button>("RefreshButton")!;
+        var fetchButton = window.FindControl<Button>("FetchAndRefreshButton")!;
+        Assert.That(refreshButton.IsEnabled && fetchButton.IsEnabled, Is.True);
+
+        viewModel.Refresh.IsRefreshing = true;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(refreshButton.IsEnabled, Is.False, "Refresh must grey out while a refresh runs.");
+            Assert.That(fetchButton.IsEnabled, Is.False, "Fetch & Refresh must grey out while a refresh runs.");
+        }
+
+        viewModel.Refresh.IsRefreshing = false;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(refreshButton.IsEnabled, Is.True);
+            Assert.That(fetchButton.IsEnabled, Is.True);
+        }
+    }
 }

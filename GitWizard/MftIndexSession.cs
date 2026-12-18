@@ -242,8 +242,7 @@ public sealed partial class MftIndexSession : IAsyncDisposable
         var indexed = Indices.Select(index => index.Status).ToDictionary(status =>
             status.Root.ToString(), StringComparer.OrdinalIgnoreCase);
         return Array.AsReadOnly<MftRootStatus>([.. Drives.Select(drive => new MftRootStatus(drive,
-            indexed.TryGetValue(drive, out var status) ? status with { } : null,
-            null))]);
+            indexed.TryGetValue(drive, out var status) ? status with { } : null))]);
     }
 
     public ValueTask DisposeAsync()

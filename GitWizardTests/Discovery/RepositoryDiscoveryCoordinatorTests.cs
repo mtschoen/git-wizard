@@ -22,7 +22,7 @@ public class RepositoryDiscoveryCoordinatorTests
             RootState.Ready, block, null) with
         { Producer = ProducerKind.Enumeration };
         var accumulator = new DiscoveryAccumulator(scope, new List<string>());
-        accumulator.RecordDriveStatuses([new MftRootStatus(files.TreePath, status, null)]);
+        accumulator.RecordDriveStatuses([new MftRootStatus(files.TreePath, status)]);
         accumulator.AddIndexedObservations(false, DiscoverySource.Scan, null);
 
         var inventory = accumulator.BuildInventory(DiscoveryRoute.RecursiveOnly, []);
@@ -112,7 +112,7 @@ public class RepositoryDiscoveryCoordinatorTests
             BlockOrigin.ProducedByScan, 1, exhausted, PackedIndexFixture.CompletionTimestamp);
         var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Ready, block, null) with
         { Producer = ProducerKind.Mft };
-        return new MftRootStatus(root.ToString(), status, null);
+        return new MftRootStatus(root.ToString(), status);
     }
 
     static MftRootStatus ReadyStatus(string drive, RootKey root)
@@ -121,7 +121,7 @@ public class RepositoryDiscoveryCoordinatorTests
             BlockOrigin.ProducedByScan, 1, false, PackedIndexFixture.CompletionTimestamp);
         var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Ready, block, null) with
         { Producer = ProducerKind.Mft };
-        return new MftRootStatus(drive, status, null);
+        return new MftRootStatus(drive, status);
     }
 
 

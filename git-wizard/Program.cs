@@ -218,20 +218,6 @@ public static partial class Program
     // Handle the local-file flags before any report is generated
     // (--delete-all-local-files, --clear-cache). A null exit code continues into the command.
     // Diagnostics logged while these flags run go to stderr so stdout carries only the report.
-    internal static int? GetImmediateExitCode(RunConfiguration runConfiguration, TextWriter stderr)
-    {
-        var originalLogMethod = GitWizardLog.LogMethod;
-        GitWizardLog.LogMethod = stderr.WriteLine;
-        try
-        {
-            return HandleImmediateExitFlags(runConfiguration, stderr);
-        }
-        finally
-        {
-            GitWizardLog.LogMethod = originalLogMethod;
-        }
-    }
-
     static int? HandleImmediateExitFlags(RunConfiguration runConfiguration, TextWriter stderr)
     {
         if (runConfiguration.DeleteAllLocalFiles)

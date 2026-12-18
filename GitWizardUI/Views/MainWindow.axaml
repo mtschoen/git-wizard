@@ -88,8 +88,8 @@
     <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto">
       <StackPanel Grid.Row="0" Margin="0,5" Spacing="2">
        <StackPanel Orientation="Horizontal" Spacing="5">
-        <Button x:Name="RefreshButton" Content="Refresh" Click="RefreshButton_Click" ToolTip.Tip="Click to refresh known repositories. Shift+click to clear the cache and rediscover all repositories." />
-        <Button x:Name="FetchAndRefreshButton" Content="Fetch &amp; Refresh" Click="FetchAndRefreshButton_Click" ToolTip.Tip="Fetch all remotes before refreshing status (slower but accurate)" />
+        <Button x:Name="RefreshButton" Content="Refresh" Click="RefreshButton_Click" IsEnabled="{Binding Refresh.CanRefresh}" ToolTip.Tip="Click to refresh known repositories. Shift+click to clear the cache and rediscover all repositories." />
+        <Button x:Name="FetchAndRefreshButton" Content="Fetch &amp; Refresh" Click="FetchAndRefreshButton_Click" IsEnabled="{Binding Refresh.CanRefresh}" ToolTip.Tip="Fetch all remotes before refreshing status (slower but accurate)" />
         <Button x:Name="LiveButton" Content="{Binding LiveWatch.LiveButtonText}" Click="LiveButton_Click"
                 Classes.live="{Binding LiveWatch.IsLive}" Classes.liveStarting="{Binding LiveWatch.IsLiveStarting}"
                 IsEnabled="{Binding LiveWatch.CanToggleLive}"

@@ -282,17 +282,6 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
         DisplayText = label;
     }
 
-    public void CheckoutMatchingBranch()
-    {
-        if (string.IsNullOrEmpty(MatchingBranchName))
-        {
-            return;
-        }
-
-        Repository.CheckoutBranch(MatchingBranchName);
-        Update();
-    }
-
     /// <summary>
     /// True when this repository satisfies every flag set in <paramref name="filter"/>. Filters are
     /// additive: each extra active flag narrows the match (intersection), and <see cref="FilterType.None"/>

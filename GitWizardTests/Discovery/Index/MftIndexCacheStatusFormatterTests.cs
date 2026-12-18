@@ -30,10 +30,22 @@ public class MftIndexCacheStatusFormatterTests
         var snapshot = new MftIndexCacheSnapshot
         {
             IsApplicable = true,
-            Sessions = [new MftActiveCacheSession("", [new MftActiveCacheRoot(new MftRootStatus("X", status, null), null)])]
+            Sessions = [new MftActiveCacheSession("", [new MftActiveCacheRoot(new MftRootStatus("X", status), null)])]
         };
         Assert.That(MftIndexCacheStatusFormatter.Format(snapshot),
             Does.Contain($"producer: {expectedProducer}; MFT unavailable: {expectedReason}"));
+    }
+
+    [Test]
+    public void DriveWithoutIndexStatusIsReportedUnavailable()
+    {
+        var snapshot = new MftIndexCacheSnapshot
+        {
+            IsApplicable = true,
+            Sessions = [new MftActiveCacheSession("", [new MftActiveCacheRoot(new MftRootStatus("X", null), null)])]
+        };
+        Assert.That(MftIndexCacheStatusFormatter.Format(snapshot), Does.Contain("Active session drive X: serial unavailable"
+            + Environment.NewLine + "  Index status: unavailable"));
     }
 
     [TestCase(CacheLocation.OwnedCanonical, "this session owns the cache")]
@@ -56,7 +68,7 @@ public class MftIndexCacheStatusFormatterTests
         } with
         { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
         var active = new MftActiveCacheSession(sameDirectory ? cache : files.BlockDirectory,
-            [new MftActiveCacheRoot(new MftRootStatus("X", index.Status, null), serial)]);
+            [new MftActiveCacheRoot(new MftRootStatus("X", index.Status), serial)]);
         var service = new MftIndexCacheInspection(new FrozenCacheClock(), true,
             MftIndexCacheInspection.InspectDirectory);
         var text = MftIndexCacheStatusFormatter.Format(service.Capture(files.DirectoryPath, [active]));
@@ -87,7 +99,7 @@ public class MftIndexCacheStatusFormatterTests
         };
         var directory = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
         var active = new MftActiveCacheSession(directory,
-            [new MftActiveCacheRoot(new MftRootStatus("X", status, null), 1)]);
+            [new MftActiveCacheRoot(new MftRootStatus("X", status), 1)]);
         var snapshot = new MftIndexCacheInspection(new FrozenCacheClock(), true,
             _ => []).Capture(files.DirectoryPath, [active]);
         var text = MftIndexCacheStatusFormatter.Format(snapshot);

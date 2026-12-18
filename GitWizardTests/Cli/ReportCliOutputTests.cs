@@ -351,7 +351,8 @@ public class ReportCliOutputTests
 
             Action<string?> originalSink = _consoleOut.WriteLine;
             GitWizardLog.LogMethod = originalSink;
-            var exitCode = Program.GetImmediateExitCode(runConfiguration, stderr);
+            var exitCode = await Program.RunCommandCoreAsync(runConfiguration with { RefreshReport = false },
+                configuration, stdout: stdout, stderr: stderr);
             if (lockedReport != null)
             {
                 await lockedReport.DisposeAsync();
@@ -369,7 +370,7 @@ public class ReportCliOutputTests
             using var document = JsonDocument.Parse(stdout.ToString());
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(exitCode, Is.Null);
+                Assert.That(exitCode, Is.Zero, "A clear-cache failure is diagnosed, not fatal.");
                 Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("2.1"));
                 Assert.That(stderr.ToString(), Does.Contain("Caught exception trying to clear cache"));
                 Assert.That(_consoleOut.ToString(), Is.Empty);

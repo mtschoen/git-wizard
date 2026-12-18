@@ -74,7 +74,7 @@ public static class MftIndexCacheStatusFormatter
         lines.Add($"Active session drive {row.Drive.Drive}: serial {row.VolumeSerial?.ToString("X8", CultureInfo.InvariantCulture) ?? "unavailable"}");
         if (row.Drive.IndexStatus is not { } status)
         {
-            lines.Add($"  Identity failure: {row.Drive.IdentityFailure ?? "unavailable"}");
+            lines.Add("  Index status: unavailable");
             return;
         }
         lines.Add($"  State: {status.State}; producer: {status.Producer?.ToString() ?? "unavailable"}; MFT unavailable: {status.MftUnavailable?.ToString() ?? "none"}; source: {status.Block?.Origin.ToString() ?? "unavailable"}");

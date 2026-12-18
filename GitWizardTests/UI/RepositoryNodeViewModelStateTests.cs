@@ -86,9 +86,8 @@ public class RepositoryNodeViewModelStateTests
     }
 
     [Test]
-    public void DetachedHeadWithMatchingBranch_DrivesFilterDisplayAndCheckout()
+    public void DetachedHeadWithMatchingBranch_DrivesFilterAndDisplay()
     {
-        // The checkout resolves a Git ref and checks out its tip in a real working tree.
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         using (var checkout = new Repository(fixture.Path))
         {
@@ -107,17 +106,6 @@ public class RepositoryNodeViewModelStateTests
             Assert.That(node.DisplayText, Does.Contain(node.MatchingBranchName),
                 "A detached HEAD with a known branch must show that branch in the row label.");
         }
-
-        Assert.DoesNotThrow(node.CheckoutMatchingBranch);
-    }
-
-    [Test]
-    public void CheckoutMatchingBranch_NoOpWhenNoMatchingBranch()
-    {
-        var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));
-
-        Assert.That(node.MatchingBranchName, Is.Null);
-        Assert.DoesNotThrow(node.CheckoutMatchingBranch); // returns early, no checkout
     }
 
     [Test]

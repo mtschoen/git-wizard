@@ -234,24 +234,8 @@ public partial class GitWizardRepository
             GitWizardLog.LogType.Warning);
     }
 
-    // LibGit2Sharp exposes only Info.Path: the common git directory for the main worktree, or
-    // <common>/worktrees/<name>/ for a linked worktree. A linked worktree's gitdir holds a
-    // `commondir` file naming the common directory (relative to the gitdir, usually "../..", or
-    // absolute), which is git's own answer and does not misfire on a checkout that merely lives
-    // under a directory named "worktrees". Both branches return a full path with forward
-    // slashes and no trailing separator, so every worktree of one repository shares one key.
-    static string GetCommonRepositoryDirectory(Repository repository)
-    {
-        var gitDirectory = Path.GetFullPath(repository.Info.Path);
-        var commonDirectoryFile = Path.Combine(gitDirectory, "commondir");
-        if (!File.Exists(commonDirectoryFile))
-        {
-            return gitDirectory.Replace('\\', '/').TrimEnd('/');
-        }
-
-        var commonDirectory = File.ReadAllText(commonDirectoryFile).Trim();
-        gitDirectory = Path.GetFullPath(Path.Combine(gitDirectory, commonDirectory));
-
-        return gitDirectory.Replace('\\', '/').TrimEnd('/');
-    }
+    // Normalize to forward slashes with no trailing separator so every worktree of one repository
+    // shares one diagnostic key and log spelling.
+    static string GetCommonRepositoryDirectory(Repository repository) =>
+        SharedGitDirectories.ResolveCommonDirectory(repository).Path.Replace('\\', '/').TrimEnd('/');
 }

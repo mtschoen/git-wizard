@@ -30,7 +30,7 @@ static class SharedGitDirectories
                 }
 
                 using var repository = new Repository(path);
-                var (commonDirectory, isMain) = CommonDirectory(repository);
+                var (commonDirectory, isMain) = ResolveCommonDirectory(repository);
                 if (!chosen.TryGetValue(commonDirectory, out var existing) || (isMain && !existing.IsMain))
                 {
                     chosen[commonDirectory] = (path, isMain);
@@ -46,16 +46,22 @@ static class SharedGitDirectories
         return chosen.Values.Select(entry => entry.Path).Concat(unreadable).Order(StringComparer.Ordinal).ToList();
     }
 
-    static (string Path, bool IsMain) CommonDirectory(Repository repository)
+    // LibGit2Sharp exposes only Info.Path: the common git directory for the main worktree, or
+    // <common>/worktrees/<name>/ for a linked worktree. A linked worktree's gitdir holds a
+    // `commondir` file naming the common directory (relative to the gitdir, usually "../..", or
+    // absolute), which is git's own answer and does not misfire on a checkout that merely lives
+    // under a directory named "worktrees". Returns the full OS path without a trailing separator
+    // and whether the repository is the main checkout (no `commondir` file).
+    internal static (string Path, bool IsMain) ResolveCommonDirectory(Repository repository)
     {
         var gitDirectory = Path.GetFullPath(repository.Info.Path);
-        var commonDirFile = Path.Combine(gitDirectory, "commondir");
-        if (!File.Exists(commonDirFile))
+        var commonDirectoryFile = Path.Combine(gitDirectory, "commondir");
+        if (!File.Exists(commonDirectoryFile))
         {
             return (gitDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), true);
         }
 
-        var target = File.ReadAllText(commonDirFile).Trim();
+        var target = File.ReadAllText(commonDirectoryFile).Trim();
         return (Path.GetFullPath(Path.Combine(gitDirectory, target))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), false);
     }

@@ -137,10 +137,6 @@ def changed_paths():
     return [path for path in changed.stdout.split("\0") if path]
 
 
-def pin_only():
-    return only_early_exit(changed_paths())
-
-
 def only_early_exit(paths):
     """A report-only diff on any event, or a scanner-pin-only diff on a pull request.
 

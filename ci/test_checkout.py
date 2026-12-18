@@ -104,7 +104,7 @@ class CheckoutTests(unittest.TestCase):
                     side_effect=pull_request_git(status, changed),
                 ),
             ):
-                self.assertEqual(expected, checkout.pin_only())
+                self.assertEqual(expected, checkout.only_early_exit(checkout.changed_paths()))
 
     def test_docs_only_is_a_pull_request_only_fixed_list(self):
         for event, paths, expected in (
@@ -307,7 +307,7 @@ class CheckoutTests(unittest.TestCase):
                     {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"},
                 ):
                     self.assertEqual([".aislop/fork-commit"], checkout.changed_paths())
-                    self.assertTrue(checkout.pin_only())
+                    self.assertTrue(checkout.only_early_exit(checkout.changed_paths()))
             finally:
                 os.chdir(previous)
 
@@ -325,7 +325,7 @@ class CheckoutTests(unittest.TestCase):
                 checkout, "git", return_value=subprocess.CompletedProcess([], 1, "")
             ),
         ):
-            self.assertFalse(checkout.pin_only())
+            self.assertFalse(checkout.only_early_exit(checkout.changed_paths()))
 
     def test_push_diff_and_first_push(self):
         with patch.dict(
@@ -344,9 +344,9 @@ class CheckoutTests(unittest.TestCase):
                     subprocess.CompletedProcess([], 0, "TEST-REPORT.md\0"),
                 ],
             ):
-                self.assertTrue(checkout.pin_only())
+                self.assertTrue(checkout.only_early_exit(checkout.changed_paths()))
             with patch.dict(os.environ, {"EVENT_BEFORE": "0" * 40}):
-                self.assertFalse(checkout.pin_only())
+                self.assertFalse(checkout.only_early_exit(checkout.changed_paths()))
 
     def test_push_never_takes_the_scanner_pin_shortcut(self):
         for event, changed, expected in (

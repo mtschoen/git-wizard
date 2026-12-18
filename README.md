@@ -269,8 +269,27 @@ and `drive: <V> state=<catching-up|caught-up|excluded> origin=<warm|cold|unknown
 lines. While the startup buffer reconciles, `startup: reconciling <probed>/<total>` repeats every 50,000 probed paths, so a large journal backlog shows progress. `changed: <root>` means a tracked repository saw activity other than transient git lock files: an entry under its `.git` directory whose name ends in `.lock` is never reported, while a `.lock` file in the working tree is. With `-v`, each `changed:` event also logs `first triggering path <path>` to the verbose log. Without `-v`, `changed:`, `created:` and `deleted:` payloads are unchanged. The broker child
 process is diagnostic information only; `ready:` is the readiness evidence.
 
-On Windows, discovery and the transfer into Live share one UAC prompt when the prepared index
-is reusable. When one drive's watch fails, MFTLib rescans that drive and restarts its watch by itself; the drive shows as catching up until it is live again, and nothing is reported unless that recovery fails. A drive whose recovery fails, or whose broker channel is lost, is reported while healthy drives stay live. A repository created under a configured search path while Live runs is discovered and tracked from that point on; Live does not need a restart for it. If a drive's cached index checkpoint fell out of the USN journal, Live shows a hint for that drive: a journal of at least the named size would have avoided this rescan, alongside the maximum size when the loss was detected. The named size is a lower bound, rounded up to the journal's allocation unit plus one more unit of margin. When that size is too large to represent, the hint reports the rescan without naming a size. When the journal was recreated (different journal id), the hint says so and offers no size. The same hint also appears the moment a running watch fails because the journal moved past the position the watch had reached, or when a scan's journal catch-up was lost because the journal moved on while the scan ran: live updates for that drive pause, its index keeps answering queries, and the hint follows the drive's current recovery state: it says the rescan is in progress while the drive recovers, that the rescan completed once the watch has caught up, to rescan the drive when automatic recovery stopped, and makes no claim about recovery when the state is unknown. A hint from a faulted watch replaces the drive's earlier one, while a watch that fails for any other reason leaves it as it was. If Live ends because no drives remain watchable, the hints stay on screen. CLI `--watch` prints each drive's hint at startup and again when it changes. A cache-only block whose checkpoint the journal no longer holds is rescanned before its drive is watched, and a drive that was already scanned at open is not scanned a second time. MFTLib stops retrying a drive after three consecutive catch-up losses; that drive is then shown as excluded. Nothing is resized automatically.
+#### Windows watch recovery and journal hints
+
+On Windows, Live handles single-drive watch recovery and USN journal checkpoint-loss hints per drive.
+
+- Discovery and the transfer into Live share one UAC prompt when the prepared index is reusable.
+- When one drive's watch fails, MFTLib rescans that drive and restarts its watch by itself; the drive shows as catching up until it is live again, and nothing is reported unless that recovery fails.
+- A drive whose recovery fails, or whose broker channel is lost, is reported while healthy drives stay live.
+- A repository created under a configured search path while Live runs is discovered and tracked from that point on; Live does not need a restart for it.
+- If a drive's cached index checkpoint fell out of the USN journal, Live shows a hint for that drive: a journal of at least the named size would have avoided this rescan, alongside the maximum size when the loss was detected.
+- The named size is a lower bound, rounded up to the journal's allocation unit plus one more unit of margin.
+- When that size is too large to represent, the hint reports the rescan without naming a size.
+- When the journal was recreated (different journal id), the hint says so and offers no size.
+- The same hint also appears the moment a running watch fails because the journal moved past the position the watch had reached, or when a scan's journal catch-up was lost because the journal moved on while the scan ran.
+- While such a drive recovers, live updates for that drive pause, and its index keeps answering queries.
+- The hint follows the drive's current recovery state: it says the rescan is in progress while the drive recovers, that the rescan completed once the watch has caught up, to rescan the drive when automatic recovery stopped, and makes no claim about recovery when the state is unknown.
+- A hint from a faulted watch replaces the drive's earlier one, while a watch that fails for any other reason leaves it as it was.
+- If Live ends because no drives remain watchable, the hints stay on screen.
+- CLI `--watch` prints each drive's hint at startup and again when it changes.
+- A cache-only block whose checkpoint the journal no longer holds is rescanned before its drive is watched, and a drive that was already scanned at open is not scanned a second time.
+- MFTLib stops retrying a drive after three consecutive catch-up losses; that drive is then shown as excluded.
+- Nothing is resized automatically.
 
 While Live is running, Settings shows an **Enlarge** button next to each drive hint, enabled where a larger journal within MFTLib's recommended maximum (the lesser of 8 GiB and 5 percent of the volume size, rounded down to a multiple of 1 MiB and queried without elevation) would help and otherwise disabled with the reason beside it. By default **Enlarge** clamps requests above that cap to the recommended maximum; when the needed size exceeds the recommended maximum, Settings also shows **Enlarge to needed size** to apply the full target explicitly. Enlarging uses the existing
 elevated broker session without another broker or UAC prompt, rechecks the current size, and
@@ -280,6 +299,8 @@ NTFS may round the stored maximum, and if Windows accepts the request while keep
 its drive letter.
 Re-arming refreshes each drive's hint. Stopping Live releases its resources;
 restarting can require a new scan and elevation prompt. Linux fanotify monitoring is unchanged.
+
+#### Index capacity warnings and readiness display
 
 If a drive's index block cannot store a journal change even after growing, Live keeps watching the drive and shows an orange `Index on <drive>:` warning naming what could not be stored; searches of that drive can miss that change until it is rescanned. Settings shows the warning with a **Rescan** button, which restarts Live: every Live start rescans each such drive before watching it, and the warning clears once a rescan of the drive has completed. CLI `--watch` prints the warning once with the same remedy, `Restart git-wizard --watch to rescan <drive>:.`, and never prompts. **Do not warn again** does not apply to this warning.
 

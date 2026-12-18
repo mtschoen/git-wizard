@@ -63,6 +63,15 @@ public class MainWindowSidebarTests
     }
 
     [AvaloniaTest]
+    public void DetachedHeadFilter_TooltipDescribesCleanAndDirtyDetachedHeads()
+    {
+        var window = new MainWindow();
+        var button = window.FindControl<Button>("FilterDetachedHead");
+
+        Assert.That(ToolTip.GetTip(button!), Is.EqualTo("Repositories or submodules with detached heads"));
+    }
+
+    [AvaloniaTest]
     public void GroupButtons_CarryTheirGroupModeInTagAndToggleIt()
     {
         var window = new MainWindow();

@@ -193,9 +193,7 @@ public class RepositoryNodeViewModelStateTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(node.MatchesFilter(FilterType.SubmoduleUninitialized), Is.True);
-            Assert.That(node.MatchesFilter(FilterType.SubmoduleConfigIssue), Is.True);
-            // A repo that HAS submodules but no expanded child nodes still evaluates the checkout
-            // predicate (and finds nothing actionable without children).
+            Assert.That(node.MatchesFilter(FilterType.SubmoduleConfigIssue), Is.False);
             Assert.That(node.MatchesFilter(FilterType.SubmoduleCheckout), Is.False);
         }
     }

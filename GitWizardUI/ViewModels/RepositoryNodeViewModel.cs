@@ -353,29 +353,29 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
 
     bool HasSubmoduleCheckoutIssues()
     {
+        if (Repository.SubmoduleHealth.Values.Any(health => health.Status == SubmoduleHealthStatus.WrongRef))
+        {
+            return true;
+        }
+
         if (Repository.Submodules == null || Repository.Submodules.Count == 0)
         {
             return false;
         }
-        // Submodules with pending changes or local-only commits indicate they're not at the expected pointer
+
         return Children.Any(c => c.Repository.HasPendingChanges || c.Repository.LocalOnlyCommits || c.HasSubmoduleCheckoutIssues());
     }
 
     bool HasUninitializedSubmodules()
     {
-        return Repository.Submodules?.Values.Any(v => v == null) == true || Children.Any(c => c.HasUninitializedSubmodules());
+        return Repository.SubmoduleHealth.Values.Any(health => health.Status == SubmoduleHealthStatus.Uninitialized)
+            || Children.Any(c => c.HasUninitializedSubmodules());
     }
 
     bool HasSubmoduleConfigIssues()
     {
-        // A submodule config issue is when .gitmodules and the index disagree.
-        // We approximate this by checking for submodules that exist in the dictionary but failed to load.
-        if (Repository.Submodules == null || Repository.Submodules.Count == 0)
-        {
-            return false;
-        }
-
-        return Repository.Submodules.Values.Any(v => v == null) || Children.Any(c => c.HasSubmoduleConfigIssues());
+        return Repository.SubmoduleHealth.Values.Any(health => health.Status == SubmoduleHealthStatus.MissingFromIndex)
+            || Children.Any(c => c.HasSubmoduleConfigIssues());
     }
 
     bool HasDownstreamBranches() => MergedBranchCount > 0;

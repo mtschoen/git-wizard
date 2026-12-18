@@ -173,6 +173,24 @@ public class DispatcherWatchdogTests
     }
 
     [AvaloniaTest]
+    public void InvokeAsync_Action_WhenCallbackThrows_FaultsReturnedTask()
+    {
+        var clock = new ControlledDelayClock();
+        var watchdog = new DispatcherWatchdog(clock, TimeSpan.FromMilliseconds(500), _ => { });
+        var dispatcher = new AvaloniaUiDispatcher(watchdog);
+        var failure = new InvalidOperationException("callback failed");
+        Action action = () => throw failure;
+
+        var invocation = dispatcher.InvokeAsync(action);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => Dispatcher.UIThread.RunJobs(), Throws.Nothing);
+            Assert.That(invocation.Exception?.InnerException, Is.SameAs(failure));
+        }
+    }
+
+    [AvaloniaTest]
     public async Task InvokeAsync_FuncTask_MeasuresOnlySynchronousSegment()
     {
         var clock = new ControlledDelayClock();

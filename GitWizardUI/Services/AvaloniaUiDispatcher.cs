@@ -19,8 +19,19 @@ public sealed class AvaloniaUiDispatcher : IUiDispatcher
     public Task InvokeAsync(Action action, [CallerMemberName] string callbackName = "")
     {
         var inspected = _watchdog.Inspect(callbackName, action);
-        var completion = new TaskCompletionSource();
-        Dispatcher.UIThread.Post(() => { inspected(); completion.SetResult(); });
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                inspected();
+                completion.SetResult();
+            }
+            catch (Exception exception)
+            {
+                completion.SetException(exception);
+            }
+        });
         return completion.Task;
     }
 

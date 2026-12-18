@@ -63,7 +63,8 @@ public sealed class IndexCacheViewModel : INotifyPropertyChanged
     {
         await _preparedDiscoveryIndex.SetAsync(null).ConfigureAwait(false);
         LocalFiles.ClearCache();
-        await _dialogs.ShowAlertAsync("Cache Cleared", "Repository cache has been cleared");
+        await _dispatcher.InvokeAsync(() => _dialogs.ShowAlertAsync("Cache Cleared", "Repository cache has been cleared"))
+            .ConfigureAwait(false);
     }
 
     public async Task DeleteAllLocalFilesAsync()
@@ -71,10 +72,11 @@ public sealed class IndexCacheViewModel : INotifyPropertyChanged
         await _preparedDiscoveryIndex.SetAsync(null).ConfigureAwait(false);
         if (!LocalFiles.TryDeleteAllLocalFiles(out var refusal))
         {
-            await _dialogs.ShowAlertAsync("Files Not Deleted", refusal);
+            await _dispatcher.InvokeAsync(() => _dialogs.ShowAlertAsync("Files Not Deleted", refusal)).ConfigureAwait(false);
             return;
         }
-        await _dialogs.ShowAlertAsync("Files Deleted", "All local files have been deleted");
+        await _dispatcher.InvokeAsync(() => _dialogs.ShowAlertAsync("Files Deleted", "All local files have been deleted"))
+            .ConfigureAwait(false);
     }
 
     async Task RunExclusiveAsync(Func<Task> operation, string failureHeading)

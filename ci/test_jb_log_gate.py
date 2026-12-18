@@ -308,6 +308,7 @@ class JbLogGateTests(unittest.TestCase):
             ("nonzero-exit", {"exit_code": 3}, 3, None),
             ("missing-report", {"report_content": None}, None, "InspectCode wrote no SARIF report"),
             ("empty-report", {"report_content": ""}, None, "InspectCode wrote no SARIF report"),
+            ("invalid-sarif", {"report_content": '{"runs":[{}]}'}, None, "Invalid InspectCode SARIF report"),
             ("finding-present", {"report_content": FINDING_SARIF}, 1, "DefaultStringComparerUsage"),
         )
         for name, options, expected_code, expected_text in cases:
@@ -323,6 +324,23 @@ class JbLogGateTests(unittest.TestCase):
                 if expected_text is not None:
                     self.assertIn(expected_text, output)
                 self.assertFalse(Path(state["dotnet_env"]["DOTNET_ROOT"]).exists())
+
+    def test_gate_prints_finding_locations_through_shared_reader(self):
+        two_findings = (FIXTURES / "jb-report-two-findings.sarif.json").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            dotnet_root = build_dotnet_fixture(scratch / "dotnet-mixed")
+            result, state, _ = execute_inspect_gate(
+                scratch, dotnet_root, report_content=two_findings
+            )
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, output)
+            self.assertIn("jb inspectcode: 2 finding(s)", output)
+            self.assertIn("UnusedMember.Global", output)
+            self.assertIn("GitWizard/Alpha.cs:12", output)
+            self.assertIn("InconsistentNaming", output)
+            self.assertIn("GitWizardUI/Beta.cs:34", output)
+            self.assertFalse(Path(state["dotnet_env"]["DOTNET_ROOT"]).exists())
 
 
 if __name__ == "__main__":

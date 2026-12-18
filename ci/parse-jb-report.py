@@ -1,18 +1,58 @@
 #!/usr/bin/env python3
 """Gate CI on JetBrains InspectCode (jb inspectcode) findings.
 
-Reads the SARIF report jb writes (despite the .xml extension it is SARIF JSON),
-prints a per-rule summary, and exits non-zero when it holds any finding. The lint
+Reads the SARIF JSON report jb writes, prints a per-rule summary with each
+finding's location, and exits non-zero when it holds any finding. The lint
 gate's bar is zero.
 
 Usage:
-    python3 ci/parse-jb-report.py <report.xml>
+    python3 ci/parse-jb-report.py <report.json>
 """
 
 import argparse
 import collections
 import json
 import sys
+
+
+def _extract_results(data: object) -> list | None:
+    if not isinstance(data, dict):
+        return None
+    runs = data.get("runs")
+    if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
+        return None
+    results = runs[0].get("results")
+    return results if isinstance(results, list) else None
+
+
+def _format_location(result: object) -> str:
+    if not isinstance(result, dict):
+        return "(no location)"
+    locations = result.get("locations")
+    if not isinstance(locations, list):
+        return "(no location)"
+    for entry in locations:
+        if not isinstance(entry, dict):
+            continue
+        physical = entry.get("physicalLocation")
+        if not isinstance(physical, dict):
+            continue
+        artifact = physical.get("artifactLocation")
+        uri = artifact.get("uri") if isinstance(artifact, dict) else None
+        if not uri:
+            continue
+        region = physical.get("region")
+        line = region.get("startLine", "?") if isinstance(region, dict) else "?"
+        return f"{uri}:{line}"
+    return "(no location)"
+
+
+def _rule_id(result: object) -> str:
+    if isinstance(result, dict):
+        rule = result.get("ruleId")
+        if isinstance(rule, str) and rule:
+            return rule
+    return "(unknown rule)"
 
 
 def main() -> int:
@@ -27,20 +67,20 @@ def main() -> int:
         print(f"::error::Could not read jb report '{arguments.report}': {error}")
         return 2
 
-    results = data["runs"][0]["results"]
-    by_rule = collections.Counter(result["ruleId"] for result in results)
+    results = _extract_results(data)
+    if results is None:
+        print(f"::error::Invalid InspectCode SARIF report '{arguments.report}'.")
+        return 2
+
+    by_rule = collections.Counter(_rule_id(result) for result in results)
 
     print(f"jb inspectcode: {len(results)} finding(s)")
     for rule, count in by_rule.most_common():
         print(f"  {count:>4}  {rule}")
         for result in results:
-            if result["ruleId"] != rule:
+            if _rule_id(result) != rule:
                 continue
-            location = result["locations"][0]["physicalLocation"]
-            uri = location["artifactLocation"]["uri"]
-            region = location.get("region")
-            line = region.get("startLine", "?") if region else "?"
-            print(f"          {uri}:{line}")
+            print(f"          {_format_location(result)}")
 
     if results:
         print(

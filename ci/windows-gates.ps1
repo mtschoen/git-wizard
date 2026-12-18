@@ -50,6 +50,27 @@ function Remove-DirectoryView {
     [IO.Directory]::Delete($item.FullName, $false)
 }
 
+function Find-Python {
+    $candidates = if ($IsWindows) { @('python', 'python3', 'py') } else { @('python3', 'python') }
+    foreach ($name in $candidates) {
+        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $command) { continue }
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $command.Source -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+            if ($LASTEXITCODE -eq 0) { return $command.Source }
+        }
+        catch {
+            continue
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+    }
+    return $null
+}
+
 $directory = $env:CI_RESULTS_DIRECTORY
 if (-not $directory) { $directory = $env:RUNNER_TEMP }
 if (-not $directory) { throw 'Set CI_RESULTS_DIRECTORY or RUNNER_TEMP for inspection artifacts' }
@@ -232,11 +253,7 @@ if ($toolExit -ne 0) { exit $toolExit }
 & (Join-Path $PSScriptRoot 'jb-log-gate.ps1') -LogPath $standardOutputPath, $standardErrorPath
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not (Test-Path -LiteralPath $reportPath) -or (Get-Item -LiteralPath $reportPath).Length -eq 0) { throw 'InspectCode wrote no SARIF report' }
-$report = Get-Content $reportPath -Raw | ConvertFrom-Json
-if (-not $report.runs -or $null -eq $report.runs[0].results) { throw 'Invalid InspectCode SARIF report' }
-$results = @($report.runs[0].results)
-Write-Host "jb inspectcode: $($results.Count) finding(s)"
-$results | Group-Object ruleId | Sort-Object Count -Descending | ForEach-Object {
-    Write-Host ("  {0,4}  {1}" -f $_.Count, $_.Name)
-}
-if ($results.Count -gt 0) { exit 1 }
+$python = Find-Python
+if (-not $python) { throw 'Python 3.10 or newer is required to parse the InspectCode SARIF report' }
+& $python (Join-Path $PSScriptRoot 'parse-jb-report.py') $reportPath
+exit $LASTEXITCODE

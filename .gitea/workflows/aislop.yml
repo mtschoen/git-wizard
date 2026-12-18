@@ -84,18 +84,16 @@ jobs:
           else
             python3 ci/verified_tree.py
           fi
-      - name: Read aislop fork pin
+      - name: Validate aislop fork pin
         if: steps.verified.outputs.run_id == ''
         # Pinned by commit, not a published version - the registry publish
         # route is retired. The pin is bumped by the aislop fork's
         # sync-consumers workflow via PR; a manual bump = edit
         # .aislop/fork-commit directly. .aislop/fork-commit is modified by
         # external bump PRs by design, so validate it is exactly one 40-char
-        # lowercase hex sha before it reaches GITHUB_ENV - an unvalidated
-        # write would let a crafted file with embedded newlines inject
-        # arbitrary env vars into later steps.
+        # lowercase hex sha before any later step consumes it.
         shell: bash
-        run: bash ci/aislop-gate.sh pin
+        run: bash ci/aislop-gate.sh validate-pin
       # The runner provisions the .NET 10 SDK on PATH on both operating systems
       # (workflow provisioning policy; no setup actions). Node must satisfy
       # tsdown's build floor (^22.18 || >=24.11): pnpm install builds the fork

@@ -2,7 +2,7 @@
 
 On a push to main, the newest completed `ci.yml` pull request or merge-train run whose
 commit has a byte-identical tree to `HEAD^{tree}` is the matched run. It is reused only
-when it succeeded with both test jobs, its four test and coverage artifacts are present
+when it succeeded with both test jobs, its requested test artifacts are present
 and unexpired, and the newest completed merge-train `aislop.yml` run on the same commit succeeded
 with its quality gate. Every other outcome, including any API, git or download error,
 writes an empty `run_id` so the workflow runs every gate as before.
@@ -146,10 +146,12 @@ def require_success(run):
         )
 
 
-def required_artifacts(client, run):
+def required_artifacts(client, run, names):
+    if not names:
+        return {}
     listed = client.get(f"actions/runs/{run['id']}/artifacts")["artifacts"]
     artifacts = {}
-    for name in REQUIRED_ARTIFACTS:
+    for name in names:
         matches = [artifact for artifact in listed if artifact["name"] == name]
         if len(matches) != 1:
             raise VerifiedTreeRefusal(
@@ -175,16 +177,16 @@ def require_aislop(client, commit):
     return aislop[0]["id"]
 
 
-def verify(client, run):
+def verify(client, run, names):
     require_success(run)
     require_jobs(client, run, CI_JOBS)
-    artifacts = required_artifacts(client, run)
+    artifacts = required_artifacts(client, run, names)
     aislop_run = require_aislop(client, run["head_sha"])
     print(f"aislop run {aislop_run} passed the quality gate on the same commit.")
     return VerifiedRun(run["id"], run["head_sha"], artifacts)
 
 
-def find_verified_run(client, tree):
+def find_verified_run(client, tree, names):
     """The verified run for `tree`; VerifiedTreeRefusal says why there is none."""
     examined = set()
     for run in candidate_runs(recent_runs(client), CI_WORKFLOW):
@@ -197,7 +199,7 @@ def find_verified_run(client, tree):
         print(
             f"ci.yml run {run['id']} ({run['event']}) tested commit {commit}, whose tree is {tree}."
         )
-        return verify(client, run)
+        return verify(client, run, names)
     raise VerifiedTreeRefusal(
         f"no pull request or merge-train ci.yml run among the {len(examined)} commits"
         f" in the newest {RUN_PAGE_LIMIT * RUN_PAGE_SIZE} runs tested tree {tree}"
@@ -226,7 +228,7 @@ def downloaded_archives(client, verified, names):
 
 
 def extract_artifacts(client, verified, names, destination):
-    archives = downloaded_archives(client, verified, REQUIRED_ARTIFACTS)
+    archives = downloaded_archives(client, verified, names)
     try:
         for name in names:
             archive = archives[name]
@@ -255,7 +257,7 @@ def head_tree():
 def lookup(client, names, destination):
     """(reused run, None), or (None, why nothing is reused). Any failure means no reuse."""
     try:
-        verified = find_verified_run(client, head_tree())
+        verified = find_verified_run(client, head_tree(), names)
         extract_artifacts(client, verified, names, destination)
     except VerifiedTreeRefusal as refusal:
         return None, str(refusal)

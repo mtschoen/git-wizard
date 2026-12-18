@@ -24,9 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      pin_only: ${{ steps.changed-files.outputs.pin_only }}
-      verified_run: ${{ steps.verified.outputs.run_id }}
-      verified_commit: ${{ steps.verified.outputs.commit }}
       coverage_gate_failed: ${{ steps.coverage_gate.outcome == 'failure' }}
 
     steps:
@@ -192,8 +189,6 @@ jobs:
     timeout-minutes: 45
     outputs:
       pin_only: ${{ steps.changed-files.outputs.pin_only }}
-      verified_run: ${{ steps.verified.outputs.run_id }}
-      verified_commit: ${{ steps.verified.outputs.commit }}
       coverage_gate_failed: ${{ steps.coverage_gate.outcome == 'failure' }}
 
     steps:
@@ -460,13 +455,11 @@ jobs:
   # The report carries coverage, which only the nightly run (or a dispatch on main) measures, so main pushes do not publish.
   publish-report:
     needs: [test-linux, test-windows]
-    # The shared pin/report-only early exit also suppresses report-only bot pushes.
     if: >-
       always() && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'schedule' && vars.NIGHTLY_CI != 'off') || github.event_name == 'workflow_dispatch') &&
       (needs.test-linux.result == 'success' || (needs.test-linux.result == 'failure' && needs.test-linux.outputs.coverage_gate_failed == 'true')) &&
-      (needs.test-windows.result == 'success' || needs.test-windows.result == 'skipped' || (needs.test-windows.result == 'failure' && needs.test-windows.outputs.coverage_gate_failed == 'true')) &&
-      needs.test-linux.outputs.pin_only != 'true' && needs.test-windows.outputs.pin_only != 'true'
+      (needs.test-windows.result == 'success' || needs.test-windows.result == 'skipped' || (needs.test-windows.result == 'failure' && needs.test-windows.outputs.coverage_gate_failed == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -507,10 +500,6 @@ jobs:
           SOURCE_COMMIT: ${{ github.sha }}
           WORKFLOW_RUN: ${{ github.run_id }}
           WINDOWS_RESULT: ${{ needs.test-windows.result }}
-          LINUX_VERIFIED_RUN: ${{ needs.test-linux.outputs.verified_run }}
-          LINUX_VERIFIED_COMMIT: ${{ needs.test-linux.outputs.verified_commit }}
-          WINDOWS_VERIFIED_RUN: ${{ needs.test-windows.outputs.verified_run }}
-          WINDOWS_VERIFIED_COMMIT: ${{ needs.test-windows.outputs.verified_commit }}
         run: |
           set -euo pipefail
           git fetch origin main
@@ -541,9 +530,6 @@ jobs:
               exit 1
             fi
             windows_arguments=(--windows-trx "${windows_results[0]}" --windows-cobertura "${windows_coverage[0]}")
-            if [[ -n "$WINDOWS_VERIFIED_RUN" ]]; then
-              windows_arguments+=(--windows-reused-from "$WINDOWS_VERIFIED_RUN" "$WINDOWS_VERIFIED_COMMIT")
-            fi
           fi
           linux_results=("$RUNNER_TEMP"/test-report-linux/**/*.trx)
           coverage_files=()
@@ -556,11 +542,7 @@ jobs:
             echo 'Expected exactly one Linux TRX and one Cobertura XML' >&2
             exit 1
           fi
-          linux_arguments=()
-          if [[ -n "$LINUX_VERIFIED_RUN" ]]; then
-            linux_arguments=(--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT")
-          fi
-          python3 scripts/generate_test_report.py "${windows_arguments[@]}" "${linux_arguments[@]}" \
+          python3 scripts/generate_test_report.py "${windows_arguments[@]}" \
             --linux-trx "${linux_results[0]}" --linux-cobertura "${coverage_files[0]}" \
             --commit "$SOURCE_COMMIT" --run-id "$WORKFLOW_RUN" --generated-at "$timestamp" \
             --output-path "$RUNNER_TEMP/TEST-REPORT.md"

@@ -7,14 +7,13 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
     echo 'Invalid .aislop/fork-commit' >&2
     exit 1
 fi
+if [[ "${1:-}" == validate-pin ]]; then
+    exit 0
+fi
 state=${LOCALAPPDATA:-${XDG_STATE_HOME:-$HOME/.local/state}}
 directory=${AISLOP_TOOL_DIRECTORY:-${RUNNER_TEMP:+$RUNNER_TEMP/aislop}}
 directory=${directory:-$state/git-wizard/aislop}
 receipt="$directory/.git/build-receipt"
-if [[ "${1:-}" == pin ]]; then
-    echo "AISLOP_FORK_COMMIT=$commit" >> "${GITHUB_ENV:?}"
-    exit 0
-fi
 if [[ "${1:-}" == prepare ]]; then
     rm -f "$receipt"
     if [[ ! -d "$directory/.git" ]]; then

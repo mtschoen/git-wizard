@@ -192,7 +192,7 @@ on a pull request whose whole diff qualifies as docs-only, the test jobs skip th
 Measured cost: 13% of pull request runs were docs-only. `ci/checkout.py pin-only` writes `skip_gates`,
 which is `true` for a pin/report-only diff (the `pin_only` rule above) or a docs-only diff, and every
 heavy step in `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
-pass. `pin_only` stays a separate output because `publish-report` and `init-verify` read it.
+pass. The Windows `pin_only` output stays separate because `init-verify` reads it.
 
 A diff is docs-only when the event is `pull_request`, the diff computed successfully and is nonempty, and
 every path (case-folded) matches `DOCS_ONLY_*` in `ci/checkout.py` without matching a contract input:
@@ -221,8 +221,7 @@ in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and 
 200 runs, the newest completed `ci.yml` run whose event is `pull_request` or a push to
 `pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
 completed run of each commit counts. That run is reused only when it concluded `success` with both test
-jobs successful, it has exactly one unexpired `test-results-linux`, `coverage-cobertura`,
-`test-results-windows` and `coverage-cobertura-windows` artifact (pull request and merge-train runs collect coverage), and the newest completed
+jobs successful, each artifact requested with `--download` is present exactly once and unexpired, and the newest completed
 merge-train `aislop.yml` run on the same commit succeeded with its `quality-gate`
 job. Only a push to `pr-crew/merge-train/**` qualifies as full-tier reuse evidence;
 a pull request `aislop.yml` run never qualifies. The lookup searches runs by commit, never
@@ -231,14 +230,15 @@ anywhere, including only `TEST-REPORT.md`, is not a match.
 
 On reuse the test jobs skip build, analyzers, tests,
 the screenshot and the timings, and still succeed; contracts still run, and aislop skips every step
-after the lookup. Every caller validates all four archives before any reuse is allowed. Each test job
-extracts only its platform's test-results artifact from the reused run into `TestResults/verified`
-and uploads it again under the same name in the current run. Main pushes measure no coverage, so the
-coverage steps do not run for them and no coverage artifact is extracted.
+after the lookup. Each caller downloads and zip-tests only its requested archives before any reuse is
+allowed; the aislop caller requests none. Each test job extracts only its platform's test-results
+artifact from the reused run into `TestResults/verified` and uploads it again under the same name in
+the current run. Main pushes measure no coverage, so the coverage steps do not run for them and no
+coverage artifact is requested.
 `init-verify` and the Windows clean-tree step run as on every main push.
 
 Any doubt runs every gate: an API, git, download or archive error, no match, a matched run that failed
-or did not succeed in a required job, a missing, duplicated, expired or content-less artifact, a missing
+or did not succeed in a required job, a missing, duplicated, expired or content-less requested artifact, a missing
 or failed aislop run, or an empty token. The step has `continue-on-error: true`, so a crash also leaves
 its `run_id` output empty. Pull requests, merge-train pushes, nightly runs and manual dispatches never
 call it. The step log names the reused run and commit, or says why nothing was reused.
@@ -295,9 +295,7 @@ The publisher downloads the current run's `test-results-linux` and `coverage-cob
 artifacts with the pinned `ChristopherHX/gitea-download-artifact` action, paired with
 the upload pin. It also downloads `test-results-windows` and `coverage-cobertura-windows` when Windows was not skipped.
 Required artifacts must contain exactly one matching file each. If Windows was skipped,
-the report says Windows CI did not run. When a test job reused a verified run, the downloaded artifacts
-are that run's copies (reuse happens only on main pushes, which do not publish, so a nightly report currently names none) and the report names the reused run and its commit under the platform heading
-(`--linux-reused-from`, `--windows-reused-from`). The publisher runs `scripts/generate_test_report.py`
+the report says Windows CI did not run. The publisher runs `scripts/generate_test_report.py`
 with Python 3.11 or newer. The summary stays below 4096 UTF-8 bytes: per-project TRX Counters totals, passed, failed and
 skipped counts, managed Cobertura line and branch coverage, source commit and workflow
 run id as plain text (no host links), and the run's creation timestamp. Skipped counts

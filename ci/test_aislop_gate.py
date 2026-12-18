@@ -1,6 +1,7 @@
 """Contracts for ci/aislop-gate.sh: pin preparation, stale-build refusal and the scan summary."""
 
 import json
+import os
 import subprocess
 import unittest
 
@@ -33,6 +34,31 @@ def write_scanner_cli(clone, report, exit_code=None):
 
 @unittest.skipUnless(BASH, "bash is required")
 class AislopGateTests(ScratchDirectoryTestCase):
+    def test_validate_pin_checks_the_fork_commit_without_exporting_state(self):
+        script = self.directory / "tool/ci/aislop-gate.sh"
+        script.parent.mkdir(parents=True)
+        script.write_text(
+            (ROOT / "ci/aislop-gate.sh").read_text(encoding="utf-8"),
+            encoding="utf-8",
+            newline="\n",
+        )
+        github_env = self.directory / "github-env"
+        for commit, expected_exit in (("a" * 40, 0), ("not-a-commit", 1)):
+            with self.subTest(commit=commit):
+                (script.parent.parent / ".aislop").mkdir(exist_ok=True)
+                (script.parent.parent / ".aislop/fork-commit").write_text(
+                    commit, encoding="utf-8"
+                )
+                result = subprocess.run(
+                    [BASH, str(script), "validate-pin"],
+                    env={"PATH": os.environ["PATH"], "GITHUB_ENV": str(github_env)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(expected_exit, result.returncode, result.stderr)
+                self.assertFalse(github_env.exists())
+
     def test_aislop_prepare_uses_external_state_and_fetches_pin(self):
         commit = (ROOT / ".aislop/fork-commit").read_text().strip()
         log = self.directory / "commands.log"

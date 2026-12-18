@@ -197,7 +197,7 @@ class VerifiedTreeTests(unittest.TestCase):
 
     def test_missing_expired_or_empty_artifact_is_not_reused(self):
         for change in (
-            lambda forge: forge.artifacts[101].pop(),
+            lambda forge: forge.artifacts[101].pop(1),
             lambda forge: forge.artifacts[101][0].update(expired=True),
             lambda forge: forge.artifacts[101].append(dict(forge.artifacts[101][0])),
             lambda forge: forge.archives.update({1011: archive("other.txt")}),
@@ -208,16 +208,15 @@ class VerifiedTreeTests(unittest.TestCase):
                 change(self.forge)
                 self.assert_no_reuse()
 
-    def test_bad_archive_outside_requested_pair_prevents_reuse(self):
-        for names in (
-            ("test-results-linux", "coverage-cobertura"),
-            (),
+    def test_missing_or_bad_unrequested_archive_allows_reuse_issue_1066(self):
+        for names, change in (
+            (("test-results-linux",), lambda forge: forge.artifacts[101].pop(1)),
+            ((), lambda forge: forge.archives.update({1012: b"not a zip"})),
         ):
             with self.subTest(names=names):
                 self.setUp()
-                self.forge.archives[1012] = b"not a zip"
-                self.assertIsNone(self.lookup(names))
-                self.assertFalse(self.destination.exists())
+                change(self.forge)
+                self.assertIsNotNone(self.lookup(names))
 
     def test_api_or_download_error_is_not_reused(self):
         for failing in (
@@ -339,7 +338,7 @@ class VerifiedTreeTests(unittest.TestCase):
         # workspace steps add a runner.os clause to the same guard.
         aislop_steps = aislop.split("      - name: ")[1:]
         expected_aislop_guards = {
-            "Read aislop fork pin": "steps.verified.outputs.run_id == ''",
+            "Validate aislop fork pin": "steps.verified.outputs.run_id == ''",
             "Put the baked Node on PATH (Linux)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
             "Setup MSBuild (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
             "Select runner-provisioned jb, verify roslynator (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
@@ -390,13 +389,9 @@ class VerifiedTreeTests(unittest.TestCase):
                 "CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}"
             ),
         )
-        self.assertIn(
-            '--linux-reused-from "$LINUX_VERIFIED_RUN" "$LINUX_VERIFIED_COMMIT"', ci
-        )
-        self.assertIn(
-            '--windows-reused-from "$WINDOWS_VERIFIED_RUN" "$WINDOWS_VERIFIED_COMMIT"',
-            ci,
-        )
+        self.assertNotIn("VERIFIED_RUN", ci)
+        self.assertNotIn("VERIFIED_COMMIT", ci)
+        self.assertNotIn("reused-from", ci)
 
 
 if __name__ == "__main__":

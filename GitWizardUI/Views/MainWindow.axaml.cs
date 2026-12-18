@@ -80,11 +80,32 @@ public partial class MainWindow : Window, IAsyncDisposable
         _ = _viewModel.Refresh.RefreshAsync().RunAndLogFaults("Refreshing repositories");
     }
 
-    Task ShowSettingsDialogAsync()
-        => new SettingsWindow(_viewModel.LiveWatch).ShowDialog(this);
+    Task ShowDialogAsync(Func<Window> createDialog)
+    {
+        Window? dialog = null;
+        try
+        {
+            dialog = createDialog();
+            return dialog.ShowDialog(this);
+        }
+        catch (Exception exception)
+        {
+            // Avalonia can throw before it returns the dialog's lifetime task.
+            try
+            {
+                dialog?.Close();
+            }
+            catch (Exception closeException)
+            {
+                return Task.FromException(new AggregateException(exception, closeException));
+            }
+
+            return Task.FromException(exception);
+        }
+    }
 
     void SettingsMenuItem_Click(object? sender, RoutedEventArgs e)
-        => _ = ShowSettingsDialogAsync();
+        => _ = ShowDialogAsync(() => new SettingsWindow(_viewModel.LiveWatch)).RunAndLogFaults("Opening Settings");
 
     void CheckWindowsDefenderMenuItem_Click(object? sender, RoutedEventArgs e)
         => _ = ConfigureWindowsDefenderAsync().RunAndLogFaults("Configuring Windows Defender");
@@ -110,7 +131,7 @@ public partial class MainWindow : Window, IAsyncDisposable
         => _ = _viewModel.IndexCache.ClearAsync().RunAndLogFaults("Clearing the index cache");
 
     void ErrorsMenuItem_Click(object? sender, RoutedEventArgs e)
-        => new ErrorLogWindow(_viewModel.ErrorLog).ShowDialog(this);
+        => _ = ShowDialogAsync(() => new ErrorLogWindow(_viewModel.ErrorLog)).RunAndLogFaults("Opening the error log");
 
     // Each sidebar button carries its enum value in Tag (set in XAML via {x:Static}), so a click
     // routes straight to the matching view model action with no per-button dispatch.

@@ -43,7 +43,8 @@ public static class MftIndexCacheMaintenance
 
         try
         {
-            inventory.AddRange(CacheDirectory.InspectCached(directory));
+            inventory.AddRange(CacheDirectory.InspectCached(directory,
+                rejectedFile: rejection => errors.Add($"{rejection.Path}: {rejection.Message}")));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

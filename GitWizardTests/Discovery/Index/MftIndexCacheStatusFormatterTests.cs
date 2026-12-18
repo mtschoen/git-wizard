@@ -101,7 +101,7 @@ public class MftIndexCacheStatusFormatterTests
         var active = new MftActiveCacheSession(directory,
             [new MftActiveCacheRoot(new MftRootStatus("X", status), 1)]);
         var snapshot = new MftIndexCacheInspection(new FrozenCacheClock(), true,
-            _ => []).Capture(files.DirectoryPath, [active]);
+            (_, _) => []).Capture(files.DirectoryPath, [active]);
         var text = MftIndexCacheStatusFormatter.Format(snapshot);
         Assert.That(text, Does.Contain(refused ? "Open/rescan failure: InUse" : "State: Ready"));
         if (!refused)

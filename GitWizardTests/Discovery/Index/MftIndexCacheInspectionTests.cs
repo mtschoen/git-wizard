@@ -37,6 +37,29 @@ public class MftIndexCacheInspectionTests
         { Producer = ProducerSelection.WalkOnly }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath), CancellationToken.None);
 
     [Test]
+    public void CaptureUnreadableDirectoryRootKeyReportsRejectedFile()
+    {
+        using var files = new PackedIndexFixture(onDisk: true);
+        var cache = MftIndexCachePolicy.GetCacheDirectory(files.DirectoryPath);
+        Directory.CreateDirectory(cache);
+        var rejected = SyntheticBlock.CachedPath(cache, RootKey.FromDirectory(files.TreePath), 1);
+        File.WriteAllText(rejected, "unreadable stored root key");
+
+        var snapshot = Create().Capture(files.DirectoryPath);
+        var text = MftIndexCacheStatusFormatter.Format(snapshot);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(snapshot.Succeeded, Is.False);
+            Assert.That(snapshot.Inventory, Is.Empty);
+            Assert.That(snapshot.Errors, Has.Some.Contains(rejected).And.Contains("Unreadable block root key."));
+            Assert.That(text, Does.Contain(rejected).And.Contains("Unreadable block root key."));
+            Assert.That(text, Does.Not.Contain("No cached blocks in the current policy directory."));
+            Assert.That(File.Exists(rejected), Is.True);
+        }
+    }
+
+    [Test]
     public void MissingInventoryDoesNotCreateCache()
     {
         using var files = new PackedIndexFixture(onDisk: true);
@@ -54,7 +77,7 @@ public class MftIndexCacheInspectionTests
     {
         using var files = new PackedIndexFixture(onDisk: true);
         var service = new MftIndexCacheInspection(new FrozenCacheClock(), false,
-            _ => throw new AssertionException("Non-Windows inspected a Windows cache"));
+            (_, _) => throw new AssertionException("Non-Windows inspected a Windows cache"));
         var snapshot = service.Capture(files.DirectoryPath);
         using (Assert.EnterMultipleScope())
         {
@@ -69,7 +92,7 @@ public class MftIndexCacheInspectionTests
     public void InspectionExceptionsAreVisible(bool denied)
     {
         using var files = new PackedIndexFixture(onDisk: true);
-        var service = new MftIndexCacheInspection(new FrozenCacheClock(), true, _ =>
+        var service = new MftIndexCacheInspection(new FrozenCacheClock(), true, (_, _) =>
         {
             if (denied)
             {

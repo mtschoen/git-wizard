@@ -58,6 +58,26 @@ public class MftIndexCacheMaintenanceTests
     }
 
     [Test]
+    public void ClearUnreadableDirectoryRootKeyReportsRejectedFile()
+    {
+        using var files = new IndexCacheFixture();
+        var rejected = SyntheticBlock.CachedPath(files.Cache, RootKey.FromDirectory(files.Home), 1);
+        File.WriteAllText(rejected, "unreadable stored root key");
+
+        var result = MftIndexCacheMaintenance.Clear(files.Home);
+        var text = result.ToClearText();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.Errors, Has.Some.Contains(rejected).And.Contains("Unreadable block root key."));
+            Assert.That(text, Does.Contain(rejected).And.Contains("Unreadable block root key."));
+            Assert.That(text, Does.Not.Contain("No canonical cached blocks remain"));
+            Assert.That(File.Exists(rejected), Is.True);
+        }
+    }
+
+    [Test]
     public void AbsentCacheDoesNotCreateAnIndexDirectory()
     {
         using var files = new PackedIndexFixture();

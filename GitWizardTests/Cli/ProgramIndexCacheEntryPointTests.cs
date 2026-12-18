@@ -98,7 +98,7 @@ public class ProgramIndexCacheEntryPointTests
             await using var output = new StringWriter();
             await using var error = new StringWriter();
             var snapshot = new MftIndexCacheInspection(new FrozenCacheClock(), true,
-                _ => throw new IOException("unreadable inventory")).Capture(files.DirectoryPath);
+                (_, _) => throw new IOException("unreadable inventory")).Capture(files.DirectoryPath);
             Assert.That(await Program.WriteIndexCacheStatusAsync(snapshot, output, error), Is.EqualTo(1));
             using (Assert.EnterMultipleScope())
             {

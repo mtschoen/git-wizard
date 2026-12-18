@@ -6,13 +6,13 @@ public sealed class MftIndexCacheInspection
 {
     readonly TimeProvider _clock;
     readonly bool _isWindows;
-    readonly Func<string, IReadOnlyList<CachedBlockStatus>> _inspect;
+    readonly Func<string, Action<CachedBlockRejection>, IReadOnlyList<CachedBlockStatus>> _inspect;
 
     public MftIndexCacheInspection(TimeProvider? clock = null)
         : this(clock ?? TimeProvider.System, OperatingSystem.IsWindows(), InspectDirectory) { }
 
     internal MftIndexCacheInspection(TimeProvider clock, bool isWindows,
-        Func<string, IReadOnlyList<CachedBlockStatus>> inspect)
+        Func<string, Action<CachedBlockRejection>, IReadOnlyList<CachedBlockStatus>> inspect)
     {
         _clock = clock;
         _isWindows = isWindows;
@@ -29,7 +29,9 @@ public sealed class MftIndexCacheInspection
         {
             try
             {
-                inventory = [.. _inspect(directory).OrderBy(row => row.File.Root).ThenBy(row => row.File.VolumeSerial)];
+                inventory = [.. _inspect(directory,
+                        rejection => errors.Add($"{rejection.Path}: {rejection.Message}"))
+                    .OrderBy(row => row.File.Root).ThenBy(row => row.File.VolumeSerial)];
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -53,7 +55,8 @@ public sealed class MftIndexCacheInspection
         };
     }
 
-    internal static IReadOnlyList<CachedBlockStatus> InspectDirectory(string directory)
+    internal static IReadOnlyList<CachedBlockStatus> InspectDirectory(string directory,
+        Action<CachedBlockRejection>? rejectedFile = null)
     {
         FileAttributes attributes;
         try { attributes = File.GetAttributes(directory); }
@@ -61,7 +64,7 @@ public sealed class MftIndexCacheInspection
         catch (FileNotFoundException) { return []; }
         return (attributes & FileAttributes.Directory) == 0
             ? throw new IOException($"Cache path is not a directory: {directory}")
-            : CacheDirectory.InspectCached(directory);
+            : CacheDirectory.InspectCached(directory, rejectedFile: rejectedFile);
     }
 
     static bool SameDirectory(string left, string right) => string.Equals(

@@ -152,20 +152,47 @@ public class GitWizardSubmodulePendingChangesTests
         Assert.That(repo.HasPendingChanges, Is.False);
     }
 
-    [Test]
-    public void Refresh_GitlinkWithoutGitmodulesDeclaration_IsNeitherReportedNorEnumerated()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Issue1070_UndeclaredGitlink_ReportsConfigurationIssue(bool hasGitmodules)
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddGitlinkWithoutGitmodules("orphan/lib");
+        if (hasGitmodules)
+        {
+            fixture.AddOrphanedGitmodulesEntry("other", "other/lib");
+        }
 
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(repo.HasSubmoduleIssues, Is.False);
-            Assert.That(repo.SubmoduleHealth, Is.Empty);
-            Assert.That(repo.Submodules, Is.Null);
+            Assert.That(repo.HasSubmoduleIssues, Is.True);
+            Assert.That(repo.SubmoduleHealth["orphan/lib"].Status, Is.EqualTo(SubmoduleHealthStatus.MissingFromGitmodules));
+            Assert.That(repo.SubmoduleHealth["orphan/lib"].Issues, Has.One.Contains("orphan/lib"));
+            if (!hasGitmodules)
+            {
+                Assert.That(repo.Submodules, Is.Null);
+            }
+        }
+    }
+
+    [Test]
+    public void Issue1070_UndeclaredGitlink_IndexVersion4_ReportsConfigurationIssue()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--index-version", "4");
+        fixture.AddGitlinkWithoutGitmodules("nested/orphan/lib");
+
+        var repo = new GitWizardRepository(fixture.Path);
+        repo.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repo.HasSubmoduleIssues, Is.True);
+            Assert.That(repo.SubmoduleHealth["nested/orphan/lib"].Status, Is.EqualTo(SubmoduleHealthStatus.MissingFromGitmodules));
+            Assert.That(repo.SubmoduleHealth["nested/orphan/lib"].Issues, Has.One.Contains("nested/orphan/lib"));
         }
     }
 
@@ -398,7 +425,7 @@ public class GitWizardSubmodulePendingChangesTests
             Assert.That(repo.HasPendingChanges, Is.False);
             Assert.That(repo.NumberOfPendingChanges, Is.Zero);
             Assert.That(repo.Submodules, Is.Null.Or.Empty);
-            Assert.That(repo.SubmoduleHealth, Is.Empty);
+            Assert.That(repo.SubmoduleHealth[SubmodulePath].Status, Is.EqualTo(SubmoduleHealthStatus.MissingFromGitmodules));
         }
     }
 

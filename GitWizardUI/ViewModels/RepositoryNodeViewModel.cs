@@ -363,7 +363,8 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
 
     bool HasSubmoduleConfigIssues()
     {
-        return Repository.SubmoduleHealth.Values.Any(health => health.Status == SubmoduleHealthStatus.MissingFromIndex)
+        return Repository.SubmoduleHealth.Values.Any(health => health.Status is SubmoduleHealthStatus.MissingFromIndex
+                or SubmoduleHealthStatus.MissingFromGitmodules)
             || Children.Any(c => c.HasSubmoduleConfigIssues());
     }
 

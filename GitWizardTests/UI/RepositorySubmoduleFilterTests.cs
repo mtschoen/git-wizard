@@ -122,6 +122,40 @@ public class RepositorySubmoduleFilterTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Issue1070_ConfigFilter_ShowsUndeclaredGitlink(bool hasGitmodules)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddGitlinkWithoutGitmodules("orphan/lib");
+        if (hasGitmodules)
+        {
+            fixture.AddOrphanedGitmodulesEntry("other", "other/lib");
+        }
+
+        await LocalFiles.SaveCachedRepositoryPathsAsync([fixture.Path]);
+        var viewModel = TestViewModels.Create();
+        try
+        {
+            await viewModel.Refresh.RefreshAsync();
+            var node = viewModel.RepositoryList.AllRepositories.Single();
+
+            viewModel.RepositoryList.ToggleFilter(FilterType.SubmoduleConfigIssue);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(node.Repository.SubmoduleHealth["orphan/lib"].Status,
+                    Is.EqualTo(SubmoduleHealthStatus.MissingFromGitmodules));
+                Assert.That(viewModel.RepositoryList.Repositories, Does.Contain(node));
+            }
+        }
+        finally
+        {
+            await viewModel.DisposeAsync();
+        }
+    }
+
     [Test]
     public async Task Issue1047_CheckoutFilter_ShowsCachedRowWithWrongRefHealth()
     {

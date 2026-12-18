@@ -227,7 +227,8 @@ Use structured recovery/checkpoint data, not text/retry guesses. Version-check
 publication; reconcile markers before CaughtUp. No recovery polling. SourceDied
 fires once when no usable/recovering drive remains. Detach/stop before disposal.
 
-Started/green is pump startup, not caught-up. Ready fires once after startup batches
+Started/green is RepositoryWatchService.PumpAsync startup, not catch-up; Ready
+fires once after startup batches, source PumpStarted (Linux PumpEventsAsync),
 and settled readiness with a caught-up volume; terminal/cancel wins races. Broker
 existence is not readiness. Keep CLI ready grammar/verbose timestamps and separate
 desktop readiness/history: reserved line, tooltip/cache detail, 64 entries/30 seconds,

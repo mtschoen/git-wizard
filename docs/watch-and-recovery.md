@@ -203,7 +203,7 @@ The CLI dispatches the elevated broker child before normal startup and runs `--w
 
 ## Readiness
 
-`Started` and green Live describe pump startup, not catch-up completion. `IVolumeReadiness` exposes immutable per-volume `CatchingUp`/`CaughtUp`/`Excluded` state and backing origin. Windows readiness follows version-checked library watch observations and catch-up waits; all views on a volume must catch up before that volume is ready. Linux marks report `CaughtUp` when installed, with no historical backlog. `RepositoryWatchService.Ready` fires once after startup batches are delivered and readiness settles with a caught-up volume; terminal/cancellation state wins publication races.
+`Started` and green Live describe `RepositoryWatchService.PumpAsync` startup, not catch-up completion or the source's own reader loop. `IVolumeReadiness` exposes immutable per-volume `CatchingUp`/`CaughtUp`/`Excluded` state and backing origin. Windows readiness follows version-checked library watch observations and catch-up waits; all views on a volume must catch up before that volume is ready. Linux marks report `CaughtUp` when installed, with no historical backlog. `RepositoryWatchService.Ready` fires once after startup batches are delivered, the source's reader loop is active (`IPumpLifecycle.PumpStarted` when implemented: already complete after arming on Windows, and completing later on Linux once `FanotifyVolumeChangeSource.PumpEventsAsync` begins running on its pool thread, forwarded as `pumpStarted` by the elevated helper), and readiness settles with a caught-up volume; terminal/cancellation state wins publication races.
 
 ### Startup progress and buffer reconciliation
 

@@ -4,7 +4,7 @@ using GitWizardTests.TestSupport;
 namespace GitWizardTests;
 
 [TestFixture, NonParallelizable]
-public class LocalFilesTests
+public partial class LocalFilesTests
 {
     LocalFilesSandbox? _sandbox;
     bool _previousVerbose;
@@ -69,6 +69,65 @@ public class LocalFilesTests
             Assert.That(Directory.Exists(localPath), Is.True);
             Assert.That(File.Exists(LocalFiles.GetCachedRepositoryListPath()), Is.True);
         }
+    }
+
+    [Test]
+    public async Task SaveCachedRepositoryPaths_ReplacesFile_SoAnExistingLinkKeepsThePreviousList()
+    {
+        var path = LocalFiles.GetCachedRepositoryListPath();
+        var alias = path + ".alias";
+        await LocalFiles.SaveCachedRepositoryPathsAsync(["/old/one", "/old/two"]);
+        Assume.That(TryCreateHardLink(path, alias), Is.True, "hard links are unavailable on this volume");
+
+        // A hard link shares the file's data: an in-place write changes it, an atomic replacement does not.
+        await LocalFiles.SaveCachedRepositoryPathsAsync(["/new/one"]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await File.ReadAllTextAsync(alias, TestContext.CurrentContext.CancellationToken),
+                Does.Contain("/old/two"));
+            Assert.That(await LocalFiles.GetCachedRepositoryPathsAsync(TestContext.CurrentContext.CancellationToken),
+                Is.EqualTo(["/new/one"]));
+        }
+    }
+
+    [Test]
+    public async Task SaveCachedRepositoryPaths_WhenCancelledBeforeWriting_KeepsListAndLeavesNoTemporaryFile()
+    {
+        var path = LocalFiles.GetCachedRepositoryListPath();
+        await LocalFiles.SaveCachedRepositoryPathsAsync(["/old/one"]);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        Assert.CatchAsync<OperationCanceledException>(
+            async () => await LocalFiles.SaveCachedRepositoryPathsAsync(["/new/one"], cancellation.Token));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await LocalFiles.GetCachedRepositoryPathsAsync(TestContext.CurrentContext.CancellationToken),
+                Is.EqualTo(["/old/one"]));
+            Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!, "repositories.txt*"), Has.Length.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task SaveCachedRepositoryPaths_CreatingOrReplacingTheList_InvokesOwnershipRepairEachTime()
+    {
+        LocalFiles.EnsureLocalFolderExists();
+        var previous = LocalFiles.LocalEntryCreated;
+        var repairs = 0;
+        LocalFiles.LocalEntryCreated = () => repairs++;
+        try
+        {
+            await LocalFiles.SaveCachedRepositoryPathsAsync(["/new/one"]);
+            await LocalFiles.SaveCachedRepositoryPathsAsync(["/new/two"]);
+        }
+        finally
+        {
+            LocalFiles.LocalEntryCreated = previous;
+        }
+
+        Assert.That(repairs, Is.EqualTo(2));
     }
 
     [Test]
@@ -176,4 +235,20 @@ public class LocalFilesTests
             }
         }
     }
+
+    static bool TryCreateHardLink(string existingPath, string linkPath)
+    {
+        return OperatingSystem.IsWindows()
+            ? CreateHardLinkWindows(linkPath, existingPath, IntPtr.Zero)
+            : CreateHardLinkPosix(existingPath, linkPath) == 0;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint = "CreateHardLinkW", SetLastError = true,
+        StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf16)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool CreateHardLinkWindows(string linkPath, string existingPath, IntPtr securityAttributes);
+
+    [System.Runtime.InteropServices.LibraryImport("libc", EntryPoint = "link", SetLastError = true,
+        StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf8)]
+    private static partial int CreateHardLinkPosix(string existingPath, string linkPath);
 }

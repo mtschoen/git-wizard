@@ -108,13 +108,12 @@ public static partial class LocalFiles
         EnsureLocalFolderExists();
         var path = GetCachedRepositoryListPath();
         var content = string.Join(Environment.NewLine, paths);
-        var repair = LocalEntryCreated;
-        var created = repair is not null && !File.Exists(path);
-        await File.WriteAllTextAsync(path, content, cancellationToken).ConfigureAwait(false);
-        if (created)
-        {
-            repair?.Invoke();
-        }
+        await GitWizardReport.WriteAtomicAsync(path,
+            (stream, token) => stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(content), token).AsTask(),
+            cancellationToken).ConfigureAwait(false);
+        // Atomic replacement publishes a new file entry on every write, so ownership repair applies
+        // to overwrites as well as initial creation.
+        LocalEntryCreated?.Invoke();
     }
 
     /// <summary>

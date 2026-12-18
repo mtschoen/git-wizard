@@ -6,22 +6,20 @@ namespace GitWizard.CLI;
 public static partial class Program
 {
     // Drains service.RunAsync, printing one line per RepositoryChangeEvent kind plus one line
-    // per new or changed drive failure, and reports whether the underlying source died mid-run.
+    // per new or changed drive failure, and reports whether the watch ended in failure (a
+    // failed broker spawn or mid-run source death) so RunWatchAsync can return exit code 1.
     // Internal (rather than folded into RunWatchAsync) so GitWizardTests can drive it with a
-    // fake-source-backed RepositoryWatchService, a capturing sink, and a fake exit, without
-    // touching the real Environment.Exit or a real elevated broker. The exit callback (defaulted
-    // to Environment.Exit by the production caller) fires the non-zero exit for a failed broker
-    // spawn - the one terminal condition that must exit before any events flow.
+    // fake-source-backed RepositoryWatchService and a capturing sink without a real elevated broker.
     internal static Task<bool> RunWatchLoopAsync(
-        RepositoryWatchService service, Action<string> writeLine, Action<int> exit,
+        RepositoryWatchService service, Action<string> writeLine,
         CancellationToken cancellationToken,
         bool verbose = false,
         TimeProvider? clock = null) =>
-        RunWatchLoopAsync(service, writeLine, exit,
+        RunWatchLoopAsync(service, writeLine,
             new WatchLineWriter(writeLine, verbose, clock ?? TimeProvider.System), cancellationToken);
 
     internal static async Task<bool> RunWatchLoopAsync(
-        RepositoryWatchService service, Action<string> writeLine, Action<int> exit,
+        RepositoryWatchService service, Action<string> writeLine,
         WatchLineWriter writer, CancellationToken cancellationToken)
     {
         var stopped = false;
@@ -83,7 +81,7 @@ public static partial class Program
         service.VolumeReadinessChanged += OnVolumeReadinessChanged;
         try
         {
-            return await RunWatchEventsAsync(service, writer, exit, () => stopped, cancellationToken)
+            return await RunWatchEventsAsync(service, writer, () => stopped, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally

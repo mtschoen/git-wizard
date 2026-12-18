@@ -89,14 +89,7 @@ public static partial class Program
         }
 
         var service = new RepositoryWatchService(startup);
-        int? capturedExit = null;
-        var stopped = await RunWatchLoopAsync(service, stdout.WriteLine, exitCode => capturedExit = exitCode, writer, token).ConfigureAwait(false);
-
-        if (capturedExit is { } exitVal)
-        {
-            return exitVal;
-        }
-
+        var stopped = await RunWatchLoopAsync(service, stdout.WriteLine, writer, token).ConfigureAwait(false);
         return stopped ? 1 : 0;
     }
 
@@ -251,7 +244,7 @@ public static partial class Program
     }
 
     static async Task<bool> RunWatchEventsAsync(
-        RepositoryWatchService service, WatchLineWriter writer, Action<int> exit,
+        RepositoryWatchService service, WatchLineWriter writer,
         Func<bool> isStopped, CancellationToken cancellationToken)
     {
         await using var enumerator = service.RunAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
@@ -266,7 +259,6 @@ public static partial class Program
             // A declined or failed broker connection surfaces from the initial index arming.
             // Report a clean startup failure rather than an unhandled stack trace.
             writer.Write($"Could not start the journal broker: {exception.Message}");
-            exit(1);
             return true;
         }
 

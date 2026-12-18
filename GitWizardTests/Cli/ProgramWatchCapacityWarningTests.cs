@@ -22,7 +22,7 @@ public class ProgramWatchCapacityWarningTests
         {
             lines.Enqueue(line);
             observed.Add(line);
-        }, _ => { }, cancellation.Token);
+        }, cancellation.Token);
         await source.Started;
 
         var warning = new CapacityWarning { DriveLetter = "C", Detail = "the name region is at its clamp" };

@@ -56,7 +56,7 @@ public class ProgramWatchOutputFormattingTests
             }
 
             observed.Add(line);
-        }, _ => { }, cancellation.Token,
+        }, cancellation.Token,
             verbose: true, clock: new FrozenCacheClock());
         await source.Started.WaitAsync(TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
@@ -116,7 +116,7 @@ public class ProgramWatchOutputFormattingTests
             }
 
             observed.Add(line);
-        }, _ => { }, cancellation.Token);
+        }, cancellation.Token);
         await observed.WhenAsync(line => line == "ready: mode=journal caught-up=X excluded=-");
         source.Publish(new VolumeChangeBatch("X", [new VolumeChangeEntry(@"X:\repo\file", VolumeEntryKind.Modified)]));
         await observed.WhenAsync(line => line == @"changed: X:\repo");
@@ -142,7 +142,7 @@ public class ProgramWatchOutputFormattingTests
             {
                 lines.Add(line);
             }
-        }, _ => { }, cancellation.Token);
+        }, cancellation.Token);
         await source.Started.WaitAsync(TestContext.CurrentContext.CancellationToken);
         source.SetVolume(VolumeWatchStatus.CatchingUp("X", VolumeBlockOrigin.Warm));
         source.KillThenSettle("broker died", VolumeWatchStatus.CaughtUp("X", VolumeBlockOrigin.Warm));

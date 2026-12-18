@@ -11,7 +11,7 @@ namespace GitWizardTests;
 // Exercises Program.RunWatchLoopAsync - the testable core of the --watch CLI command - through
 // a fake IVolumeChangeSource-backed RepositoryWatchService and a capturing sink, so the printed
 // line format for each event kind, scan errors, and broker death can be asserted without a real
-// elevated broker or Environment.Exit.
+// elevated broker.
 [TestFixture]
 public class ProgramWatchLoopTests
 {
@@ -37,7 +37,7 @@ public class ProgramWatchLoopTests
             {
                 changed.TrySetResult();
             }
-        }, _ => { }, cancellation.Token);
+        }, cancellation.Token);
 
         await changed.Task.WaitAsync(cancellation.Token);
         await cancellation.CancelAsync();
@@ -62,7 +62,7 @@ public class ProgramWatchLoopTests
             {
                 changed.TrySetResult();
             }
-        }, NoExit, cancellation.Token);
+        }, cancellation.Token);
         await source.Started;
         try
         {
@@ -119,7 +119,7 @@ public class ProgramWatchLoopTests
             {
                 changed.TrySetResult();
             }
-        }, NoExit, cancellation.Token, verbose: true, new FixedTimeProvider());
+        }, cancellation.Token, verbose: true, new FixedTimeProvider());
         await source.Started;
         try
         {
@@ -174,7 +174,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         using var cts = new CancellationTokenSource();
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         using (Assert.EnterMultipleScope())
         {
@@ -189,9 +189,6 @@ public class ProgramWatchLoopTests
         ]));
         }
     }
-
-    // A no-op exit for the tests that never hit the terminal broker-spawn-failure path.
-    static void NoExit(int code) { }
 
     [Test]
     public async Task RunWatchLoopAsync_NoScanErrors_PrintsNoScanErrorLine()
@@ -211,7 +208,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         using var cts = new CancellationTokenSource();
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         using (Assert.EnterMultipleScope())
         {
@@ -232,7 +229,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         using var cts = new CancellationTokenSource();
-        var loopTask = Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var loopTask = Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         source.KillSource("volume unmounted");
         var stopped = await loopTask;
@@ -245,7 +242,7 @@ public class ProgramWatchLoopTests
     }
 
     [Test]
-    public async Task RunWatchLoopAsync_BrokerSpawnFailure_PrintsMessageAndExitsOne()
+    public async Task RunWatchLoopAsync_BrokerSpawnFailure_PrintsMessageAndReturnsTrue()
     {
         var source = new ScriptedVolumeChangeSource { ArmFailure = new InvalidOperationException("The operation was canceled by the user.") };
         var service = new RepositoryWatchService(
@@ -255,16 +252,15 @@ public class ProgramWatchLoopTests
             debounce: TimeSpan.FromMilliseconds(10));
 
         var lines = new List<string>();
-        var exitCodes = new List<int>();
         using var cts = new CancellationTokenSource();
 
-        await Program.RunWatchLoopAsync(service, lines.Add, exitCodes.Add, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(lines, Does.Contain(
                     "Could not start the journal broker: The operation was canceled by the user."));
-            Assert.That(exitCodes, Is.EqualTo([1]));
+            Assert.That(stopped, Is.True);
         }
     }
 
@@ -291,7 +287,7 @@ public class ProgramWatchLoopTests
             {
                 changedWritten.TrySetResult();
             }
-        }, NoExit, TestContext.CurrentContext.CancellationToken);
+        }, TestContext.CurrentContext.CancellationToken);
 
         Assert.That(stopped, Is.True);
         using (Assert.EnterMultipleScope())
@@ -321,7 +317,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         using var cts = new CancellationTokenSource();
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         using (Assert.EnterMultipleScope())
         {
@@ -340,7 +336,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"X:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var cancellation = new CancellationTokenSource();
-        var running = Program.RunWatchLoopAsync(service, lines.Enqueue, NoExit, cancellation.Token);
+        var running = Program.RunWatchLoopAsync(service, lines.Enqueue, cancellation.Token);
         await source.Started;
 
         // With no usable drive the real source reports death as soon as the watch starts.
@@ -373,7 +369,7 @@ public class ProgramWatchLoopTests
             {
                 liveHintPrinted.TrySetResult();
             }
-        }, NoExit, cancellation.Token);
+        }, cancellation.Token);
         await source.Started;
 
         var liveLoss = FakeJournalSettingsSource.TrimmedLoss('C', 30L * 1024 * 1024, 60L * 1024 * 1024,
@@ -403,7 +399,7 @@ public class ProgramWatchLoopTests
             {
                 printed.Writer.TryWrite(line);
             }
-        }, NoExit, cancellation.Token);
+        }, cancellation.Token);
         await source.Started;
 
         // One retained loss: the hint follows the state, including a second recovery.
@@ -439,7 +435,7 @@ public class ProgramWatchLoopTests
         var service = new RepositoryWatchService(source, [@"C:\repo"], [], TimeSpan.Zero);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var cancellation = new CancellationTokenSource();
-        var running = Program.RunWatchLoopAsync(service, lines.Enqueue, NoExit, cancellation.Token);
+        var running = Program.RunWatchLoopAsync(service, lines.Enqueue, cancellation.Token);
         await source.Started;
         source.Complete();
         await running;
@@ -471,7 +467,7 @@ public class ProgramWatchLoopTests
 
         var lines = new List<string>();
         using var cts = new CancellationTokenSource();
-        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, NoExit, cts.Token);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, cts.Token);
 
         using (Assert.EnterMultipleScope())
         {

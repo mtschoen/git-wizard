@@ -338,9 +338,10 @@ public class JournalSettingsIntegrationTests
         await using var source = new FakeJournalSettingsSource { CompleteAfterArm = true };
         var service = new RepositoryWatchService(source, [@"C:\repository", @"D:\repository"], []);
         var lines = new List<string>();
-        await Program.RunWatchLoopAsync(service, lines.Add, _ => Assert.Fail("Unexpected exit"), CancellationToken.None);
+        var stopped = await Program.RunWatchLoopAsync(service, lines.Add, CancellationToken.None);
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(stopped, Is.False);
             Assert.That(lines.Count(line => line.StartsWith("Hint on C:", StringComparison.Ordinal)), Is.EqualTo(1));
             Assert.That(lines.Count(line => line.StartsWith("Hint on D:", StringComparison.Ordinal)), Is.EqualTo(1));
             Assert.That(lines, Has.Some.Contains("130 MB"));

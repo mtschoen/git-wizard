@@ -65,6 +65,43 @@ public class ProgramWatchHandoffTests
         Assert.That(lines.Count(line => line.Contains("drive: X state=caught-up", StringComparison.Ordinal)), Is.EqualTo(1), stdout.ToString());
     }
 
+    [Test]
+    public async Task RunWatchAsync_BrokerSpawnFailure_PrintsMessageAndReturnsExitCodeOne()
+    {
+        using var temporaryRoot = new TempDirectory("watch-exit-");
+        var repoPath = Path.Combine(temporaryRoot.Path, "repo");
+        Directory.CreateDirectory(Path.Combine(repoPath, ".git"));
+        var source = new DiagnosticVolumeChangeSource();
+        source.Fail(new InvalidOperationException("The operation was canceled by the user."));
+        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = false,
+            IsLinux = true,
+            CrawlRootAsync = (_, _, _) => Task.FromResult(new RecursiveDiscovery([repoPath], [], new Dictionary<string, string>())),
+            OpenIndexAsync = (_, _, _, _) => throw new PlatformNotSupportedException(),
+            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
+            CandidateExists = (path, _) => Directory.Exists(path),
+            CreateLinuxSource = () => source
+        });
+        var configuration = new GitWizardConfiguration
+        {
+            SearchPaths = { temporaryRoot.Path },
+            IncludeTempDirectories = true
+        };
+        var runConfiguration = CliParser.Parse(["--watch"]);
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunWatchAsync(runConfiguration, configuration, coordinator, stdout, stderr, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            Assert.That(stdout.ToString(), Does.Contain("Could not start the journal broker: The operation was canceled by the user."));
+        }
+    }
+
     sealed class ReadySignalWriter : StringWriter
     {
         readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);

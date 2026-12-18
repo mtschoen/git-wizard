@@ -42,8 +42,8 @@ public partial class GitWizardReport
             .ConfigureAwait(false);
 
         // Read the existing report as a JSON DOM rather than deserializing into GitWizardReport:
-        // deserialize-then-reserialize would drop every `private set` field (e.g. CurrentBranch) on the
-        // untouched entries, defeating the "leave other entries intact" contract.
+        // DOM-level upsert preserves the JSON values of untouched entries, including unknown
+        // fields and stored URLs, without applying the typed report's load-time normalization.
         var root = await ReadJsonObjectFromFileAsync(savePath, cancellationToken).ConfigureAwait(false)
                    ?? new JsonObject();
         var jsonText = ApplyRefreshedEntries(root, refreshed, repositoryPaths);

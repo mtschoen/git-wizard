@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 using JetBrains.Annotations;
 using LibGit2Sharp;
 
@@ -34,6 +36,20 @@ public class SubmoduleHealthInfo
 
 public partial class GitWizardRepository
 {
+    [JsonInclude]
+    [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
+    public SortedDictionary<string, GitWizardRepository?>? Submodules { get; internal set; }
+
+    [JsonInclude] public bool HasSubmoduleIssues { get; internal set; }
+    [JsonInclude]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    [AllowNull]
+    public SortedDictionary<string, SubmoduleHealthInfo> SubmoduleHealth
+    {
+        get;
+        private set => field = value ?? new(StringComparer.OrdinalIgnoreCase);
+    } = new(StringComparer.OrdinalIgnoreCase);
+
     HashSet<string> RefreshSubmodules(IUpdateHandler? updateHandler, Repository repository, string workingDirectory, CancellationToken cancellationToken)
     {
         var refreshedKeys = new HashSet<string>(StringComparer.Ordinal);

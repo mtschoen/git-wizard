@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using LibGit2Sharp;
 
@@ -16,33 +17,33 @@ public partial class GitWizardRepository
     const int AuthorEmailCommitLimit = 200;
     const int RecentCommitLimit = 10;
 
-    public string? WorkingDirectory { get; private set; }
-    public string? CurrentBranch { get; internal set; }
-    public bool IsDetachedHead { get; private set; }
-    public bool HasPendingChanges { get; internal set; }
-    public int NumberOfPendingChanges { get; private set; }
-    public bool IsWorktree { get; internal set; }
-    [JsonInclude]
-    [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
-    public SortedDictionary<string, GitWizardRepository?>? Submodules { get; internal set; }
-
+    [JsonInclude] public string? WorkingDirectory { get; private set; }
+    [JsonInclude] public string? CurrentBranch { get; internal set; }
+    [JsonInclude] public bool IsDetachedHead { get; private set; }
+    [JsonInclude] public bool HasPendingChanges { get; internal set; }
+    [JsonInclude] public int NumberOfPendingChanges { get; private set; }
+    [JsonInclude] public bool IsWorktree { get; internal set; }
     [JsonInclude]
     [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
     public SortedDictionary<string, GitWizardRepository?>? Worktrees { get; private set; }
 
-    public bool HasSubmoduleIssues { get; internal set; }
-    public SortedDictionary<string, SubmoduleHealthInfo> SubmoduleHealth { get; private set; } =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    public bool IsRefreshing { get; private set; }
-    public bool LocalOnlyCommits { get; internal set; }
-    public int LocalCommitCount { get; private set; }
-    public List<string> RemoteUrls { get; private set; } = [];
+    [JsonIgnore] public bool IsRefreshing { get; private set; }
+    [JsonInclude] public bool LocalOnlyCommits { get; internal set; }
+    [JsonInclude] public int LocalCommitCount { get; private set; }
+    // Older reports can contain raw URLs. Apply the same display redaction as a fresh refresh.
+    [JsonInclude]
+    [AllowNull]
+    public List<string> RemoteUrls
+    {
+        get;
+        private set => field = value is null ? [] : [.. value.Where(url => !string.IsNullOrEmpty(url))
+            .Select(RemoteUrlDisplay.WithoutUserInfo)];
+    } = [];
     // SSH rename comparisons need the account and original path spelling even when the display URLs coincide.
     [JsonIgnore]
     [field: NonSerialized]
     public IReadOnlyList<(string DisplayUrl, (string Account, string Path)? SshTarget)> RenameRemotes { get; private set; } = [];
-    public DateTimeOffset? LastCommitDate { get; internal set; }
+    [JsonInclude] public DateTimeOffset? LastCommitDate { get; internal set; }
     public double RefreshTimeSeconds { get; set; }
     public double StatusTimeSeconds { get; set; }
     public bool UseCliStatus { get; set; }
@@ -53,11 +54,18 @@ public partial class GitWizardRepository
     /// later refresh begins succeeding, so this never reports a stale failure past a successful
     /// refresh.</summary>
     public string? RefreshError { get; set; }
-    public HashSet<string>? AuthorEmails { get; internal set; }
-    public List<GitWizardCommitInfo>? RecentCommits { get; private set; }
-    public int? DaysSinceLastCommit { get; internal set; }
-    public string? MatchingBranchName { get; private set; }
-    public string? DefaultBranch { get; private set; }
+    [JsonInclude]
+    public HashSet<string>? AuthorEmails
+    {
+        get;
+        internal set => field = value is not null && !value.Comparer.Equals(StringComparer.OrdinalIgnoreCase)
+            ? new HashSet<string>(value, StringComparer.OrdinalIgnoreCase)
+            : value;
+    }
+    [JsonInclude] public List<GitWizardCommitInfo>? RecentCommits { get; private set; }
+    [JsonInclude] public int? DaysSinceLastCommit { get; internal set; }
+    [JsonInclude] public string? MatchingBranchName { get; private set; }
+    [JsonInclude] public string? DefaultBranch { get; private set; }
     public List<BranchInfo>? Branches { get; set; }
 
     /// <summary>Number of stashes. Always 0 on a linked worktree, whose stashes belong to the main checkout's row.</summary>
@@ -83,13 +91,13 @@ public partial class GitWizardRepository
     HashSet<string>? _localOnlyTipShas;
 
     /// <summary>Commits on the current branch's upstream not reachable from the current branch - i.e. how far behind the remote this checkout is. 0 when there is no upstream. See <see cref="BranchInfo.BehindDefault"/> for the unrelated local-default comparison.</summary>
-    public int BehindRemoteCount { get; internal set; }
+    [JsonInclude] public int BehindRemoteCount { get; internal set; }
 
     /// <summary>Commits on the current branch not reachable from its upstream - i.e. unpushed commits on the checked-out branch. 0 when there is no upstream.</summary>
-    public int AheadOfRemoteCount { get; private set; }
+    [JsonInclude] public int AheadOfRemoteCount { get; private set; }
 
     /// <summary>When the last successful <c>fetchRemotes</c> refresh completed; null if this repository has never been fetched by GitWizard. Shown beside <see cref="BehindRemoteCount"/> so a stale comparison is visible.</summary>
-    public DateTimeOffset? LastFetchTime { get; internal set; }
+    [JsonInclude] public DateTimeOffset? LastFetchTime { get; internal set; }
 
     /// <summary>
     /// True when this checkout is safe to publish from: no pending changes, not behind its
@@ -184,6 +192,7 @@ public partial class GitWizardRepository
     internal TimeProvider RefreshClock { get; set; } = TimeProvider.System;
     RepositoryRefreshOutcome _refreshOutcome;
 
+    [JsonConstructor]
     internal GitWizardRepository() { }
 
     public GitWizardRepository(string workingDirectory)

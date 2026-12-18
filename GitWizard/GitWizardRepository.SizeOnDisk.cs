@@ -7,6 +7,7 @@ public partial class GitWizardRepository
     long? _sizeOnDisk;
 
     /// <summary>Total file bytes from the last size measurement; zero until first computed.</summary>
+    [JsonInclude]
     public long SizeOnDisk
     {
         get => _sizeOnDisk.GetValueOrDefault();

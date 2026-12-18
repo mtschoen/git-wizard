@@ -59,11 +59,10 @@ public partial class GitWizardReport
     /// </summary>
     static GitWizardReport BuildMergeResult(string jsonText, GitWizardReport refreshed, GitWizardConfiguration configuration)
     {
-        // Build the returned view: deserialize the merged DOM (gives every entry; non-[JsonInclude]
-        // private-set fields like CurrentBranch on UNTOUCHED entries still read back null, while
-        // Submodules and Worktrees round-trip with StringComparer.Ordinal), then overlay the
-        // freshly-refreshed repos so the RETURNED target entries carry their full in-memory state.
-        // The ON-DISK file preserves untouched fields.
+        // Deserialize the merged DOM so untouched entries carry their persisted state and
+        // Submodules/Worktrees keep StringComparer.Ordinal, then overlay the freshly-refreshed
+        // repos so the returned target entries keep their full in-memory state. The on-disk
+        // merge preserves untouched JSON values, including unknown properties.
         var result = JsonSerializer.Deserialize<GitWizardReport>(jsonText)
                      ?? new GitWizardReport(configuration);
         foreach (var kvp in refreshed.Repositories)

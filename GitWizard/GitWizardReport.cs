@@ -63,6 +63,7 @@ public partial class GitWizardReport : IAsyncDisposable
 
     [JsonConverter(typeof(OrdinalSortedDictionaryConverter<GitWizardRepository>))]
     public SortedDictionary<string, GitWizardRepository> Repositories { get; set; } = new(StringComparer.Ordinal);
+    [JsonInclude]
     public HashSet<string> DeletedPaths { get; private set; } = [];
 
     /// <summary>
@@ -71,6 +72,7 @@ public partial class GitWizardReport : IAsyncDisposable
     /// from <see cref="Repositories"/>, distinct from <see cref="DeletedPaths"/> (missing
     /// directory, which may just be a transiently-unmounted drive).
     /// </summary>
+    [JsonInclude]
     public HashSet<string> NonRepositoryPaths { get; private set; } = [];
 
     /// <summary>Non-repository probe outcomes retained by normalized full path and directory write time.</summary>

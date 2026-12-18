@@ -89,6 +89,8 @@ public class JournalSettingsWindowTests
         {
             await source.Started;
             Dispatcher.UIThread.RunJobs();
+            await main.LiveWatch.JournalWarningEnrichment;
+            Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
             Dispatcher.UIThread.RunJobs();
@@ -127,6 +129,8 @@ public class JournalSettingsWindowTests
         try
         {
             await source.Started;
+            Dispatcher.UIThread.RunJobs();
+            await main.LiveWatch.JournalWarningEnrichment;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -188,6 +192,8 @@ public class JournalSettingsWindowTests
         try
         {
             await source.Started;
+            Dispatcher.UIThread.RunJobs();
+            await main.LiveWatch.JournalWarningEnrichment;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();
@@ -280,6 +286,8 @@ public class JournalSettingsWindowTests
         try
         {
             await source.Started;
+            Dispatcher.UIThread.RunJobs();
+            await main.LiveWatch.JournalWarningEnrichment;
             Dispatcher.UIThread.RunJobs();
             window = new SettingsWindow(main.LiveWatch);
             window.Show();

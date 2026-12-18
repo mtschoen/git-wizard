@@ -171,6 +171,7 @@ public sealed partial class LiveWatchViewModel
         JournalWarnings.Clear();
         var configuration = GitWizardConfiguration.GetGlobalConfiguration();
         var grower = controller.Source as IUsnJournalGrower;
+        List<(JournalWarningViewModel Row, JournalWarning Baseline)>? pending = null;
         foreach (var warning in controller.ScanWarnings.OrderBy(warning => warning.DriveLetter, StringComparer.OrdinalIgnoreCase))
         {
             if (configuration.IsJournalWarningIgnored(warning.VolumeSerial))
@@ -183,7 +184,14 @@ public sealed partial class LiveWatchViewModel
             {
                 if (!keptRow.IsResolved)
                 {
-                    keptRow.ApplyLoss(EnrichWarning(warning, grower, keptRow.Warning));
+                    var baseline = warning with
+                    {
+                        MaximumRecommendedSize = warning.MaximumRecommendedSize ?? keptRow.Warning.MaximumRecommendedSize,
+                        CurrentMaximumSize = warning.CurrentMaximumSize ?? keptRow.Warning.CurrentMaximumSize,
+                        LastGrowthOutcome = warning.LastGrowthOutcome ?? keptRow.Warning.LastGrowthOutcome
+                    };
+                    keptRow.ApplyLoss(baseline);
+                    (pending ??= []).Add((keptRow, baseline));
                 }
 
                 resolvedRows.Remove(keptRow);
@@ -191,7 +199,9 @@ public sealed partial class LiveWatchViewModel
                 continue;
             }
 
-            JournalWarnings.Add(new JournalWarningViewModel(EnrichWarning(warning, grower)));
+            var row = new JournalWarningViewModel(warning);
+            JournalWarnings.Add(row);
+            (pending ??= []).Add((row, warning));
         }
         foreach (var keptRow in resolvedRows)
         {
@@ -200,11 +210,45 @@ public sealed partial class LiveWatchViewModel
 
         SurfaceCapacityWarnings(controller);
         UpdateJournalWarningHeader();
+        if (grower is not null && pending is not null)
+        {
+            JournalWarningEnrichment = Task.WhenAll(JournalWarningEnrichment, EnrichJournalWarningsAsync(grower, pending));
+        }
     }
 
-    static JournalWarning EnrichWarning(JournalWarning warning, IUsnJournalGrower? grower, JournalWarning? previous = null)
+    // Completes when every batch of volume queries so far has been applied or discarded; tests await it.
+    internal Task JournalWarningEnrichment { get; private set; } = Task.CompletedTask;
+
+    // The volume queries run off the UI thread. A result is applied only while its row is still listed and
+    // still shows the warning it was queried for, so a rebuild, an enlarge, a removal or a stop discards it.
+    async Task EnrichJournalWarningsAsync(
+        IUsnJournalGrower grower,
+        List<(JournalWarningViewModel Row, JournalWarning Baseline)> pending)
     {
-        if (grower is null || warning.DriveLetter.Length == 0)
+        try
+        {
+            foreach (var (row, baseline) in pending)
+            {
+                var enriched = await Task.Run(() => EnrichWarning(baseline, grower)).ConfigureAwait(false);
+                await _ui.InvokeAsync(() =>
+                {
+                    if (JournalWarnings.Contains(row) && ReferenceEquals(row.Warning, baseline))
+                    {
+                        row.ApplyLoss(enriched);
+                        UpdateJournalWarningHeader();
+                    }
+                }).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
+        {
+            GitWizardLog.LogException(exception, "Enriching Live journal warnings failed.");
+        }
+    }
+
+    static JournalWarning EnrichWarning(JournalWarning warning, IUsnJournalGrower grower)
+    {
+        if (warning.DriveLetter.Length == 0)
         {
             return warning;
         }
@@ -230,12 +274,10 @@ public sealed partial class LiveWatchViewModel
             GitWizardLog.LogException(exception, $"Querying the current journal settings on {warning.DriveLetter} failed.");
         }
 
-        var lastGrowthOutcome = warning.LastGrowthOutcome ?? previous?.LastGrowthOutcome;
         return warning with
         {
             MaximumRecommendedSize = maximumRecommendedSize,
-            CurrentMaximumSize = currentMaximumSize,
-            LastGrowthOutcome = lastGrowthOutcome
+            CurrentMaximumSize = currentMaximumSize
         };
     }
 

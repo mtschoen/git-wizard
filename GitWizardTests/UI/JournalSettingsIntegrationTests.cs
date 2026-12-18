@@ -35,8 +35,15 @@ public class JournalSettingsIntegrationTests
         _main.LiveWatch.IsElevated = () => false;
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         _settings = TestViewModels.CreateSettings(liveWatch: _main.LiveWatch, dispatcher: _dispatcher);
+    }
+
+    async Task DrainWithEnrichmentAsync()
+    {
+        _dispatcher.Drain();
+        await _main.LiveWatch.JournalWarningEnrichment;
+        _dispatcher.Drain();
     }
 
     [TearDown]
@@ -124,7 +131,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('D', 16L * 1024 * 1024, 48L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         using (Assert.EnterMultipleScope())
         {
@@ -149,7 +156,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(_main.StatusHeader.HeaderText, Is.EqualTo("Live watch active"));
@@ -230,7 +237,7 @@ public class JournalSettingsIntegrationTests
         _source.VolumeSerials['D'] = 'C';
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         using (Assert.EnterMultipleScope())
         {
@@ -351,7 +358,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.RecreatedLoss('C', 64L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         Assert.That(_settings.JournalWarnings[0].HasGrowAction, Is.False);
         await _settings.EnlargeJournalAsync(_settings.JournalWarnings[0]);
@@ -374,7 +381,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.RecreatedLoss('C', 64L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         var warning = _settings.JournalWarnings[0];
         await _settings.EnlargeJournalAsync(warning);
         using (Assert.EnterMultipleScope())
@@ -396,7 +403,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(SyntheticNotifications.CreateJournalCheckpointLoss('C', JournalCheckpointLossCause.CheckpointTrimmed, JournalCheckpointLossDetection.RootOpening, new UsnJournalSettings { MaximumSize = 32L * 1024 * 1024, AllocationDelta = missingSize ? 8 * 1024 * 1024 : 0 }) with { BytesBehind = 32L * 1024 * 1024, SizeThatWouldHaveRetained = missingSize ? null : 64L * 1024 * 1024 });
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         var warning = _settings.JournalWarnings[0];
         Assert.That(warning.HasGrowAction, Is.False);
         await _settings.EnlargeJournalAsync(warning);
@@ -417,7 +424,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Clear();
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(_main.LiveWatch.JournalWarnings, Is.Empty);
@@ -436,7 +443,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 128L * 1024 * 1024, 128L * 1024 * 1024));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         Assert.That(_settings.JournalWarnings, Has.Count.EqualTo(1));
         Assert.That(_settings.JournalWarnings[0].HasGrowAction, Is.False);
         await _settings.EnlargeJournalAsync(_settings.JournalWarnings[0]);
@@ -460,7 +467,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, tenGigabytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
 
         var warning = _settings.JournalWarnings.Single();
         using (Assert.EnterMultipleScope())
@@ -553,7 +560,7 @@ public class JournalSettingsIntegrationTests
         {
             _running = _main.LiveWatch.ToggleLiveAsync();
             await _source.Started;
-            _dispatcher.Drain();
+            await DrainWithEnrichmentAsync();
 
             using (Assert.EnterMultipleScope())
             {
@@ -576,7 +583,7 @@ public class JournalSettingsIntegrationTests
                 Loss = updatedLoss,
                 WatchState = WatchState.CaughtUp
             });
-            _dispatcher.Drain();
+            await DrainWithEnrichmentAsync();
 
             var warning = _settings.JournalWarnings[0];
             using (Assert.EnterMultipleScope())
@@ -630,7 +637,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(dLoss);
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
 
         await _settings.EnlargeJournalAsync(_settings.JournalWarnings.Single(row => row.DriveLetter == "C"));
         await _settings.EnlargeJournalAsync(_settings.JournalWarnings.Single(row => row.DriveLetter == "D"));
@@ -642,7 +649,7 @@ public class JournalSettingsIntegrationTests
             Loss = cLoss,
             WatchState = WatchState.CaughtUp
         });
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
 
         var rebuiltC = _settings.JournalWarnings.Single(row => row.DriveLetter == "C");
         var rebuiltD = _settings.JournalWarnings.Single(row => row.DriveLetter == "D");
@@ -698,7 +705,7 @@ public class JournalSettingsIntegrationTests
             Assert.That(_source.Settings['C'], Is.EqualTo(before));
             Assert.That(staleRow.StatusMessage, Does.StartWith("Failed:").And.Contain("Review its current journal warning"));
         }
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         Assert.That(_settings.JournalWarnings.Single(row => row.DriveLetter == "C").Warning.Loss,
             Is.EqualTo(replacement.Loss));
     }
@@ -719,7 +726,7 @@ public class JournalSettingsIntegrationTests
             Loss = originalRow.Warning.Loss with { Cause = cause, SizeThatWouldHaveRetained = neededSize }
         };
         _source.RaiseJournalWarning(replacement);
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         var replacementRow = _settings.JournalWarnings.Single(row => row.DriveLetter == "C");
         var replacementWarningBeforeCompletion = replacementRow.Warning;
 
@@ -789,7 +796,7 @@ public class JournalSettingsIntegrationTests
         _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, requestedBytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
 
         var warning = _settings.JournalWarnings.Single();
         await _settings.EnlargeJournalAsync(warning);
@@ -902,7 +909,7 @@ public class JournalSettingsIntegrationTests
         {
             Loss = otherDrive.Warning.Loss with { SizeThatWouldHaveRetained = 160L * 1024 * 1024 }
         });
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         _source.GrowRelease.SetResult();
         await growTask;
 
@@ -935,7 +942,7 @@ public class JournalSettingsIntegrationTests
         {
             Loss = otherDrive.Warning.Loss with { SizeThatWouldHaveRetained = 160L * 1024 * 1024 }
         });
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
         var unresolved = _settings.JournalWarnings.Single(row => row.DriveLetter == "D");
         _settings.CloseJournalWarnings();
         _source.GrowRelease.SetResult();
@@ -962,7 +969,7 @@ public class JournalSettingsIntegrationTests
         {
             Loss = otherDrive.Warning.Loss with { SizeThatWouldHaveRetained = 160L * 1024 * 1024 }
         });
-        _dispatcher.Drain();
+        await DrainWithEnrichmentAsync();
 
         using (Assert.EnterMultipleScope())
         {

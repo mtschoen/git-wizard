@@ -31,6 +31,8 @@ sealed class FakeJournalSettingsSource : IVolumeChangeSource, IVolumeChangeDiagn
     public Exception? GrowFailure { get; set; }
     public Exception? QueryMaximumRecommendedSizeFailure { get; set; }
     public char? QueryMaximumRecommendedSizeFailureDrive { get; set; }
+    public Action<VolumeKey>? OnQueryMaximumRecommendedSize { get; set; }
+    public Action<VolumeKey>? OnQueryUsnJournalSettings { get; set; }
     public int GrowCalls { get; private set; }
     public UsnJournalSettings? RequestedGrowthTarget { get; private set; }
     public bool? LastAllowAboveMaximumRecommendedSize { get; private set; }
@@ -85,19 +87,28 @@ sealed class FakeJournalSettingsSource : IVolumeChangeSource, IVolumeChangeDiagn
     }
 
     public IAsyncEnumerable<VolumeChangeBatch> WatchAsync(CancellationToken ct) => _changes.WatchAsync(ct);
-    public UsnJournalSettings QueryUsnJournalSettings(VolumeKey volume) => Settings[volume.Letter];
+    public UsnJournalSettings QueryUsnJournalSettings(VolumeKey volume)
+    {
+        var settings = Settings[volume.Letter];
+        OnQueryUsnJournalSettings?.Invoke(volume);
+        return settings;
+    }
+
     public long QueryMaximumRecommendedSize(VolumeKey volume)
     {
         if (QueryMaximumRecommendedSizeFailure is { } failure &&
             (QueryMaximumRecommendedSizeFailureDrive is null ||
              QueryMaximumRecommendedSizeFailureDrive == volume.Letter))
         {
+            OnQueryMaximumRecommendedSize?.Invoke(volume);
             throw failure;
         }
 
-        return MaximumRecommendedSizes.TryGetValue(volume.Letter, out var maximumRecommended)
-            ? maximumRecommended
+        var maximumRecommended = MaximumRecommendedSizes.TryGetValue(volume.Letter, out var configuredMaximum)
+            ? configuredMaximum
             : DefaultMaximumRecommendedSize;
+        OnQueryMaximumRecommendedSize?.Invoke(volume);
+        return maximumRecommended;
     }
 
     public async Task<UsnJournalGrowthResult> GrowUsnJournalAsync(

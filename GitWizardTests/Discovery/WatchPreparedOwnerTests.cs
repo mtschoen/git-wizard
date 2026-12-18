@@ -1,4 +1,5 @@
 using GitWizard;
+using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Discovery;
@@ -57,6 +58,124 @@ public class WatchPreparedOwnerTests
         {
             Assert.That(fixture.Owner.IsDisposed, Is.True);
             Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    static RepositoryDiscoveryCoordinator CreateWindowsCoordinator(
+        Func<CancellationToken, Task<string[]?>>? readListAsync = null) =>
+        new(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows watch must not crawl."),
+            OpenIndexAsync = (_, _, _, _) => throw new AssertionException("Unexpected index open."),
+            ReadListAsync = readListAsync ?? (_ => Task.FromResult<string[]?>([])),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = (_, _) => false,
+            CreateLinuxSource = () => throw new AssertionException("Windows watch must not create a Linux source.")
+        });
+
+    [Test]
+    public async Task PrepareWatchAsync_OnWindowsWhenReadListIsCancelled_DisposesPreparedOwner()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        var coordinator = CreateWindowsCoordinator(token => Task.FromCanceled<string[]?>(token));
+
+        Assert.CatchAsync<OperationCanceledException>(async () =>
+            await coordinator.PrepareWatchAsync(CreateRequest(), fixture.Owner, cancellation.Token));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(fixture.Owner.IsDisposed, Is.True);
+            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task PrepareWatchAsync_OnWindowsWhenReadListThrowsIoException_DisposesPreparedOwner()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+
+        var coordinator = CreateWindowsCoordinator(_ =>
+            Task.FromException<string[]?>(new IOException("Simulated repositories.txt read failure.")));
+
+        Assert.ThrowsAsync<IOException>(() =>
+            coordinator.PrepareWatchAsync(CreateRequest(), fixture.Owner, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(fixture.Owner.IsDisposed, Is.True);
+            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task PrepareWatchAsync_OnWindowsWhenRequestIsNull_DisposesPreparedOwner()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+
+        Assert.ThrowsAsync<ArgumentNullException>(() =>
+            CreateWindowsCoordinator().PrepareWatchAsync(null!, fixture.Owner, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(fixture.Owner.IsDisposed, Is.True);
+            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task PrepareWatchAsync_OnWindowsWhenScopeCreationThrows_DisposesPreparedOwner()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+        var configuration = new GitWizardConfiguration { SearchPaths = { null! } };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, []);
+
+        Assert.ThrowsAsync<ArgumentNullException>(() =>
+            CreateWindowsCoordinator().PrepareWatchAsync(request, fixture.Owner, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(fixture.Owner.IsDisposed, Is.True);
+            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task PrepareWatchAsync_OnWindowsWhenOpeningProgressThrows_DisposesPreparedOwner()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+        var retainedRoot = Path.Combine(Path.GetTempPath(), "git-wizard-watch-prepared-owner-opening");
+        var request = new DiscoveryRequest(
+            new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, [retainedRoot]);
+        var progress = new ThrowingProgress(WatchStartupPhase.Opening);
+
+        Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateWindowsCoordinator().PrepareWatchAsync(request, fixture.Owner, progress, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(fixture.Owner.IsDisposed, Is.True);
+            Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    sealed class ThrowingProgress(WatchStartupPhase failingPhase) : IProgress<WatchStartupProgress>
+    {
+        public void Report(WatchStartupProgress value)
+        {
+            if (value.Phase == failingPhase)
+            {
+                throw new InvalidOperationException($"Simulated progress failure at {failingPhase}.");
+            }
         }
     }
 }

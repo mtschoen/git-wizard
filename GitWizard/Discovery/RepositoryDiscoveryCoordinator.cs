@@ -173,21 +173,32 @@ public partial class RepositoryDiscoveryCoordinator
             return null;
         }
 
-        // A root whose MFT was unavailable for elevation (declined or never connected) is not rescanned by a
-        // later pass, so reusing its session would fail the user's next action without asking; open afresh.
-        if (!prepared.IsDisposed && !prepared.IsFaulted && !HasElevationUnavailableRoot(prepared))
+        try
         {
-            var available = RootKeyProjection.ParseRootKeys(prepared.Drives).ToHashSet();
-            var requested = RootKeyProjection.ParseRootKeys(scope.IndexRoots);
-            if (requested.Length == scope.IndexRoots.Count && requested.All(available.Contains) &&
-                (!requireExactRoots || available.SetEquals(requested)))
+            // A root whose MFT was unavailable for elevation (declined or never connected) is not rescanned by a
+            // later pass, so reusing its session would fail the user's next action without asking; open afresh.
+            if (!prepared.IsDisposed && !prepared.IsFaulted && !HasElevationUnavailableRoot(prepared))
             {
-                return prepared;
+                var available = RootKeyProjection.ParseRootKeys(prepared.Drives).ToHashSet();
+                var requested = RootKeyProjection.ParseRootKeys(scope.IndexRoots);
+                if (requested.Length == scope.IndexRoots.Count && requested.All(available.Contains) &&
+                    (!requireExactRoots || available.SetEquals(requested)))
+                {
+                    var reused = prepared;
+                    prepared = null;
+                    return reused;
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (prepared is not null)
+            {
+                await prepared.DisposeAsync().ConfigureAwait(false);
             }
         }
-
-        await prepared.DisposeAsync().ConfigureAwait(false);
-        return null;
     }
 
     static bool HasElevationUnavailableRoot(MftIndexSession session) =>

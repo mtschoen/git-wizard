@@ -20,26 +20,40 @@ public partial class RepositoryDiscoveryCoordinator
         IProgress<WatchStartupProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var dependencies = Dependencies;
-        if (!dependencies.IsWindows && prepared is not null)
+        try
         {
-            await prepared.DisposeAsync().ConfigureAwait(false);
+            var dependencies = Dependencies;
+            if (!dependencies.IsWindows && prepared is not null)
+            {
+                var unadoptable = prepared;
+                prepared = null;
+                await unadoptable.DisposeAsync().ConfigureAwait(false);
+            }
+
+            ArgumentNullException.ThrowIfNull(request);
+            var scope = DiscoveryScope.Create(request);
+
+            if (dependencies.IsWindows)
+            {
+                var ownedPrepared = prepared;
+                prepared = null;
+                return await PrepareWindowsWatchAsync(scope, ownedPrepared, progress, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (dependencies.IsLinux)
+            {
+                return await PrepareLinuxWatchAsync(request, scope, progress, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new PlatformNotSupportedException("Watch mode currently requires Windows or Linux.");
         }
-
-        ArgumentNullException.ThrowIfNull(request);
-        var scope = DiscoveryScope.Create(request);
-
-        if (dependencies.IsWindows)
+        finally
         {
-            return await PrepareWindowsWatchAsync(scope, prepared, progress, cancellationToken).ConfigureAwait(false);
+            if (prepared is not null)
+            {
+                await prepared.DisposeAsync().ConfigureAwait(false);
+            }
         }
-
-        if (dependencies.IsLinux)
-        {
-            return await PrepareLinuxWatchAsync(request, scope, progress, cancellationToken).ConfigureAwait(false);
-        }
-
-        throw new PlatformNotSupportedException("Watch mode currently requires Windows or Linux.");
     }
 
     async Task<WatchStartupResult> PrepareWindowsWatchAsync(
@@ -48,13 +62,17 @@ public partial class RepositoryDiscoveryCoordinator
         IProgress<WatchStartupProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var dependencies = Dependencies;
-        var previousList = await dependencies.ReadListAsync(cancellationToken).ConfigureAwait(false) ?? [];
-        var accumulator = new DiscoveryAccumulator(scope, new HashSet<string>(WatchPath.StringComparer));
-        var (source, armResult) = await ArmWindowsWatchSourceAsync(scope, prepared, accumulator, progress, cancellationToken).ConfigureAwait(false);
-
+        IndexVolumeChangeSource? source = null;
         try
         {
+            var dependencies = Dependencies;
+            var previousList = await dependencies.ReadListAsync(cancellationToken).ConfigureAwait(false) ?? [];
+            var accumulator = new DiscoveryAccumulator(scope, new HashSet<string>(WatchPath.StringComparer));
+            var ownedPrepared = prepared;
+            prepared = null;
+            VolumeArmResult armResult;
+            (source, armResult) = await ArmWindowsWatchSourceAsync(scope, ownedPrepared, accumulator, progress, cancellationToken).ConfigureAwait(false);
+
             cancellationToken.ThrowIfCancellationRequested();
 
             if (source?.Session is { } session)
@@ -95,6 +113,11 @@ public partial class RepositoryDiscoveryCoordinator
         }
         finally
         {
+            if (prepared is not null)
+            {
+                await prepared.DisposeAsync().ConfigureAwait(false);
+            }
+
             if (source is not null)
             {
                 await source.DisposeAsync().ConfigureAwait(false);
@@ -109,18 +132,27 @@ public partial class RepositoryDiscoveryCoordinator
         IProgress<WatchStartupProgress>? progress,
         CancellationToken cancellationToken)
     {
-        if (scope.IndexRoots.Count == 0)
+        IndexVolumeChangeSource? source;
+        Action? detachBroker;
+        try
+        {
+            if (scope.IndexRoots.Count == 0)
+            {
+                return (null, new VolumeArmResult(accumulator.Errors, []));
+            }
+
+            progress?.Report(new WatchStartupProgress(WatchStartupPhase.Opening));
+            var ownedPrepared = prepared;
+            prepared = null;
+            (source, detachBroker) = await OpenPreparedWatchSourceAsync(scope, ownedPrepared, accumulator, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
         {
             if (prepared is not null)
             {
                 await prepared.DisposeAsync().ConfigureAwait(false);
             }
-
-            return (null, new VolumeArmResult(accumulator.Errors, []));
         }
-
-        progress?.Report(new WatchStartupProgress(WatchStartupPhase.Opening));
-        var (source, detachBroker) = await OpenPreparedWatchSourceAsync(scope, prepared, accumulator, progress, cancellationToken).ConfigureAwait(false);
         var armResult = new VolumeArmResult(accumulator.Errors, []);
         if (source is null)
         {
@@ -194,9 +226,9 @@ public partial class RepositoryDiscoveryCoordinator
             }
         }
 
-        session.LaunchGate?.BeginPass();
         try
         {
+            session.LaunchGate?.BeginPass();
             cancellationToken.ThrowIfCancellationRequested();
             void OnConnecting() => progress?.Report(new WatchStartupProgress(WatchStartupPhase.RequestingElevation));
             void OnConnected() => progress?.Report(new WatchStartupProgress(WatchStartupPhase.BrokerConnected));

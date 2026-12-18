@@ -26,7 +26,8 @@ global naming configuration. The `coverage` gate never fails on a low figure; `-
 applies this platform's tracked threshold, and a missing or unreadable report fails it.
 Linux explicitly skips Windows InspectCode. In CI, aislop replaces both the separate Linux format
 step and the Windows InspectCode step ([issue 817](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/817)),
-while local Windows preflight retains `inspect`.
+while local Windows preflight runs `format`, `inspect` and `aislop` (`GATES` in `ci/preflight.py`).
+The local runs are kept because they are not equivalent to the scanner's: the pull-request tier skips the scanner's InspectCode, and the standalone `inspect` gate selects a .NET 10 runtime view.
 Neither host proves the other host's platform-specific tests. macOS is
 refused because there is no matching CI job. Missing required tools fail their gate.
 In full scope (`CONTRACT_SCOPE=all`, used by local preflight, the nightly and a manual `workflow_dispatch` replay of it), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests (and reports an explicit skip for the PyYAML workflow contract when PyYAML is absent), and Linux requires PyYAML for the workflow contract (and reports an explicit PowerShell skip when pwsh is absent).

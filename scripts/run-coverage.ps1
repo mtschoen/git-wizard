@@ -66,6 +66,7 @@ try {
 
         $adminLog = Join-Path $repoRoot "admin-test-output.log"
         $adminScript = Join-Path $repoRoot "admin-test-runner.ps1"
+        $adminResultsDir = Join-Path $resultsDir "admin"
         Remove-Item $adminLog -ErrorAction SilentlyContinue
         Remove-Item $adminScript -ErrorAction SilentlyContinue
 
@@ -88,7 +89,7 @@ try {
         $template.Replace("REPO_ROOT", $repoRoot).
                   Replace("TEST_PROJECT", $testProject).
                   Replace("CONFIGURATION", $Configuration).
-                  Replace("RESULTS_DIR", $resultsDir).
+                  Replace("RESULTS_DIR", $adminResultsDir).
                   Replace("LOG_FILE", $adminLog) |
             Set-Content $adminScript
 
@@ -110,7 +111,12 @@ try {
             Remove-Item $adminLog -ErrorAction SilentlyContinue
         }
 
-        if (-not (Get-ChildItem -Path $resultsDir -Recurse -Filter "coverage.cobertura.xml" -ErrorAction SilentlyContinue)) {
+        if ($adminProcess.ExitCode -ne 0) {
+            Write-Host "Elevated tests failed with exit code $($adminProcess.ExitCode)." -ForegroundColor Red
+            exit 1
+        }
+
+        if (-not (Get-ChildItem -Path $adminResultsDir -Recurse -Filter "coverage.cobertura.xml" -ErrorAction SilentlyContinue)) {
             Write-Host "No coverage file found. UAC prompt may have been declined." -ForegroundColor Red
             exit 1
         }

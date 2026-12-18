@@ -175,7 +175,20 @@ public partial class GitWizardReport
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(tempPath, path, overwrite: true);
+            try
+            {
+                File.Move(tempPath, path, overwrite: true);
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                // The replace failure from the OS names neither file; the caller shows only the message.
+                throw new UnauthorizedAccessException($"Cannot replace '{path}': {exception.Message}", exception);
+            }
+            catch (IOException exception) when (!exception.Message.Contains(path, StringComparison.Ordinal))
+            {
+                throw new IOException($"Cannot replace '{path}': {exception.Message}", exception);
+            }
+
             published = true;
         }
         finally

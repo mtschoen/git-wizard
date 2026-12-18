@@ -105,6 +105,35 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
+    public async Task WriteAtomicAsync_WhenDestinationIsReadOnly_ThrowsNamingTheDestinationAndKeepsIt()
+    {
+        Assume.That(OperatingSystem.IsWindows(), "Only Windows refuses to replace a read-only file.");
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "report.json");
+        await File.WriteAllTextAsync(path, OldContent);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+
+        try
+        {
+            var failure = Assert.ThrowsAsync<UnauthorizedAccessException>(
+                async () => await GitWizardReport.WriteAtomicAsync(path,
+                    (stream, token) => stream.WriteAsync(Encoding.UTF8.GetBytes(NewContent), token).AsTask(),
+                    CancellationToken.None));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(failure.Message, Does.Contain(path));
+                Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+                Assert.That(Directory.GetFiles(directory.Path), Has.Length.EqualTo(1));
+            }
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
+    [Test]
     public async Task WriteAtomicAsync_WhenCancelledWhileWriting_ThrowsAndKeepsExistingFile()
     {
         using var directory = new TempDirectory();

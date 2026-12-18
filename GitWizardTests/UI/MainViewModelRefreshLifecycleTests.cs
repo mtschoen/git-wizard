@@ -275,15 +275,18 @@ public class MainViewModelRefreshLifecycleTests
 
         try
         {
-            File.SetAttributes(listPath, FileAttributes.ReadOnly);
+            // A directory in the list file's place makes the atomic replace fail on every platform and
+            // for every user; a read-only attribute would not stop a rename on Linux.
+            File.Delete(listPath);
+            Directory.CreateDirectory(listPath);
             try
             {
                 Assert.That(async () => await vm.Refresh.HardRefreshAsync(),
-                    Throws.InstanceOf<UnauthorizedAccessException>());
+                    Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
             }
             finally
             {
-                File.SetAttributes(listPath, FileAttributes.Normal);
+                Directory.Delete(listPath);
             }
 
             vm.RepositoryList.ApplyFilterAndGrouping();
@@ -310,11 +313,6 @@ public class MainViewModelRefreshLifecycleTests
         }
         finally
         {
-            if (File.Exists(listPath))
-            {
-                File.SetAttributes(listPath, FileAttributes.Normal);
-            }
-
             await vm.DisposeAsync();
         }
     }

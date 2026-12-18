@@ -6,9 +6,9 @@ namespace GitWizard.Watch;
 /// <summary>
 /// Result of <see cref="RepositoryChangeFilter.Classify"/>: tracked roots with modified
 /// content, new repository roots discovered under a search root, tracked roots whose
-/// repository was deleted, and untracked directories renamed into a search root
-/// (<see cref="MovedInCandidates"/>, left for the service layer to probe for a .git entry -
-/// this filter never touches the filesystem).
+/// repository was deleted, and untracked directories renamed into a search root or bare-layout
+/// entries created in one (<see cref="MovedInCandidates"/>, left for the service layer to probe
+/// for a repository - this filter never touches the filesystem).
 /// </summary>
 public readonly record struct FilterResult(
     IReadOnlyCollection<string> Changed, IReadOnlyCollection<string> Created,
@@ -95,8 +95,13 @@ public sealed partial class RepositoryChangeFilter
     /// entry that names a candidate for a new repository root (rather than a change under an
     /// already-tracked one) is not classified here - see <see cref="TryClassifyMovedInCandidate"/>.
     /// </summary>
-    public (RepositoryChangeKind Kind, string Root)? ClassifyEntry(VolumeChangeEntry entry)
+    public (RepositoryChangeKind Kind, string Root)? ClassifyEntry(VolumeChangeEntry entry) =>
+        ClassifyEntry(entry, out _);
+
+    internal (RepositoryChangeKind Kind, string Root)? ClassifyEntry(
+        VolumeChangeEntry entry, out string? createdBareCandidate)
     {
+        createdBareCandidate = null;
         var path = WatchPath.Parse(entry.FullPath);
         if (IsIgnored(path) || IsGitDirectoryLockFile(path))
         {
@@ -123,6 +128,7 @@ public sealed partial class RepositoryChangeFilter
                         return (RepositoryChangeKind.Created, parent.Original);
                     }
 
+                    TryClassifyCreatedBareCandidate(path, out createdBareCandidate);
                     return null;
                 }
             case VolumeEntryKind.Deleted:
@@ -230,7 +236,13 @@ public sealed partial class RepositoryChangeFilter
                 continue;
             }
 
-            var classification = ClassifyEntry(entry);
+            var classification = ClassifyEntry(entry, out var createdBareCandidate);
+            if (createdBareCandidate is not null)
+            {
+                movedInCandidates.Add(createdBareCandidate);
+                continue;
+            }
+
             if (classification is null)
             {
                 continue;

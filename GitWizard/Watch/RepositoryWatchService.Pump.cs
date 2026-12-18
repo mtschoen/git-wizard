@@ -206,7 +206,14 @@ public sealed partial class RepositoryWatchService
                 }
             }
 
-            var classification = filter.ClassifyEntry(entry);
+            var classification = filter.ClassifyEntry(entry, out var createdBareCandidate);
+            if (createdBareCandidate is not null)
+            {
+                hasRelevantChanges = true;
+                pending.AddMovedInCandidate(createdBareCandidate, filter);
+                continue;
+            }
+
             if (classification is null)
             {
                 continue;
@@ -259,7 +266,7 @@ public sealed partial class RepositoryWatchService
         return true;
     }
 
-    static async Task FlushAsync(
+    async Task FlushAsync(
         PendingChanges pending,
         ChannelWriter<RepositoryChangeEvent> writer, CancellationToken ct)
     {
@@ -288,7 +295,7 @@ public sealed partial class RepositoryWatchService
         // Candidates flush after the window's regular events, so a same-window rename delivers
         // Deleted(old) before the probe-emitted Created(new) - the UI's pending-delete rename
         // correlation depends on that order. Path-only exclusions ran in RepositoryChangeFilter;
-        // once .git is confirmed on disk, Windows Hidden-attribute admission runs here too.
+        // once a repository is confirmed on disk, Windows Hidden-attribute admission runs here too.
         foreach (var (candidate, filter) in pending.DrainMovedInCandidates())
         {
             if (createdRoots.Contains(candidate) ||
@@ -316,8 +323,8 @@ public sealed partial class RepositoryWatchService
         return filter.AdmitsWithinSearchRoot(candidate, DiskHiddenAncestors.For(candidate));
     }
 
-    static bool LooksLikeRepository(string path) =>
-        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.Ordinary) ||
-        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.GitFile) ||
-        RepositoryCandidateProbe.Exists(path, RepositoryCandidateKind.Bare);
+    bool LooksLikeRepository(string path) =>
+        CandidateExists(path, RepositoryCandidateKind.Ordinary) ||
+        CandidateExists(path, RepositoryCandidateKind.GitFile) ||
+        CandidateExists(path, RepositoryCandidateKind.Bare);
 }

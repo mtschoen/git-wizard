@@ -11,10 +11,24 @@ namespace GitWizard.Watch;
 // rules to them exactly as it does to live journal changes.
 public sealed partial class IndexVolumeChangeSource
 {
-    // By drive: the repository marker paths of the block a recovery replaces. Guarded by
+    readonly record struct RecoveryMarker(string Path, bool IsBare)
+    {
+        public static IEqualityComparer<RecoveryMarker> Comparer { get; } = new MarkerComparer();
+
+        sealed class MarkerComparer : IEqualityComparer<RecoveryMarker>
+        {
+            public bool Equals(RecoveryMarker x, RecoveryMarker y) =>
+                x.IsBare == y.IsBare && WatchPath.StringComparer.Equals(x.Path, y.Path);
+
+            public int GetHashCode(RecoveryMarker obj) =>
+                HashCode.Combine(obj.IsBare, WatchPath.StringComparer.GetHashCode(obj.Path));
+        }
+    }
+
+    // By drive: the repository markers of the block a recovery replaces. Guarded by
     // _watchStateLock; the first fault of a recovery episode records it, and the episode's
     // reconciliation or the drive's exclusion consumes it.
-    readonly Dictionary<char, HashSet<string>> _recoveryBaselines = [];
+    readonly Dictionary<char, HashSet<RecoveryMarker>> _recoveryBaselines = [];
 
     // Held by OnChanged for each delivery and by a reconciliation from reading the recovered
     // block to queuing its batch, so a live change applied after that read is always delivered
@@ -51,11 +65,11 @@ public sealed partial class IndexVolumeChangeSource
 
     // False when the drive's block could not be read (a newer recovery replaced it under the
     // read), in which case nothing was delivered.
-    bool DeliverRecoveryReconciliation(char drive, HashSet<string> baseline)
+    bool DeliverRecoveryReconciliation(char drive, HashSet<RecoveryMarker> baseline)
     {
         lock (_deliveryLock)
         {
-            HashSet<string>? current;
+            HashSet<RecoveryMarker>? current;
             try
             {
                 current = CaptureRepositoryMarkers(drive);
@@ -86,21 +100,27 @@ public sealed partial class IndexVolumeChangeSource
     /// disappeared is Deleted, a new one is Created, and a surviving one is Modified so its
     /// repository is refreshed, since its own changes during the gap were never observed.
     /// </summary>
-    static VolumeChangeBatch? BuildRecoveryReconciliation(char drive, HashSet<string> baseline, HashSet<string> current)
+    static VolumeChangeBatch? BuildRecoveryReconciliation(
+        char drive, HashSet<RecoveryMarker> baseline, HashSet<RecoveryMarker> current)
     {
         var entries = baseline.Where(marker => !current.Contains(marker))
-            .Select(marker => new VolumeChangeEntry(marker, VolumeEntryKind.Deleted))
+            .Select(marker => new VolumeChangeEntry(DeletedMarkerPath(marker), VolumeEntryKind.Deleted))
             .Concat(current.Where(marker => !baseline.Contains(marker))
-                .Select(marker => new VolumeChangeEntry(marker, VolumeEntryKind.Created)))
+                .Select(marker => new VolumeChangeEntry(marker.Path, VolumeEntryKind.Created)))
             .Concat(current.Where(baseline.Contains)
-                .Select(marker => new VolumeChangeEntry(marker, VolumeEntryKind.Modified)))
+                .Select(marker => new VolumeChangeEntry(marker.Path, VolumeEntryKind.Modified)))
             .ToArray();
         return entries.Length == 0 ? null : new VolumeChangeBatch(drive.ToString(), entries);
     }
 
+    static string DeletedMarkerPath(RecoveryMarker marker) =>
+        marker.IsBare && WatchPath.Parse(marker.Path).TryGetBareRepositoryCandidate(out var root)
+            ? root.Original
+            : marker.Path;
+
     // Marker paths in the drive-letter form every batch carries. Entries are read into strings
     // at once, so no borrowed handle outlives the block it came from.
-    HashSet<string>? CaptureRepositoryMarkers(char drive)
+    HashSet<RecoveryMarker>? CaptureRepositoryMarkers(char drive)
     {
         var owner = Session;
         if (owner is null)
@@ -109,8 +129,8 @@ public sealed partial class IndexVolumeChangeSource
         }
 
         _driveRealRoots.TryGetValue(drive, out var realRoot);
-        var markers = new HashSet<string>(WatchPath.StringComparer);
-        foreach (var entry in IndexCandidateSelector.SelectGitEntries(owner.IndexSet, includeGitFiles: true))
+        var markers = new HashSet<RecoveryMarker>(RecoveryMarker.Comparer);
+        foreach (var (entry, isBare) in IndexCandidateSelector.SelectRecoveryMarkers(owner.IndexSet))
         {
             if (!owner.TryGetVolume(entry.Root, out var volume) || volume.Letter != drive)
             {
@@ -134,7 +154,8 @@ public sealed partial class IndexVolumeChangeSource
                 continue;
             }
 
-            markers.Add(realRoot is null ? path : RewriteToDriveLetterRoot(path, realRoot, drive));
+            var resolved = realRoot is null ? path : RewriteToDriveLetterRoot(path, realRoot, drive);
+            markers.Add(new RecoveryMarker(resolved, isBare));
         }
 
         return markers;

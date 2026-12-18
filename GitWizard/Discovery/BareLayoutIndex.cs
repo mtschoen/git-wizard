@@ -34,7 +34,7 @@ sealed class BareLayoutIndex
                     parents.Add(parent);
                 }
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
             {
                 // A newer file reused this row slot between the scan and the read, so the entry is gone.
             }

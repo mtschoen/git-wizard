@@ -123,6 +123,82 @@ public class RepositoryWatchServiceMembershipTests
     }
 
     [Test]
+    public async Task BareRepositoryCreatedInPlace_EmitsCreatedAndTracksLaterChanges()
+    {
+        using var temporaryRoot = new TempDirectory("watch-bare-create-");
+        var searchRoot = temporaryRoot.Path;
+        var repositoryPath = Path.Combine(searchRoot, "bare");
+        Directory.CreateDirectory(Path.Combine(repositoryPath, "objects"));
+        Directory.CreateDirectory(Path.Combine(repositoryPath, "refs"));
+        await File.WriteAllTextAsync(Path.Combine(repositoryPath, "HEAD"), "ref: refs/heads/main");
+        var volume = WatchPath.Parse(repositoryPath).Volume!;
+        var batches = new[]
+        {
+            (Batch: new VolumeChangeBatch(volume, [
+                new VolumeChangeEntry(Path.Combine(repositoryPath, "HEAD"), VolumeEntryKind.Created),
+                new VolumeChangeEntry(Path.Combine(repositoryPath, "objects"), VolumeEntryKind.Created),
+                new VolumeChangeEntry(Path.Combine(repositoryPath, "refs"), VolumeEntryKind.Created)
+            ]), EventCount: 1),
+            (Batch: new VolumeChangeBatch(volume, [
+                new VolumeChangeEntry(Path.Combine(repositoryPath, "config"), VolumeEntryKind.Modified)
+            ]), EventCount: 1)
+        };
+        var clock = new TimerSignalingClock();
+        var source = new PacedVolumeChangeSource();
+        var service = new RepositoryWatchService(
+            source,
+            trackedRoots: [],
+            searchRoots: [searchRoot],
+            debounce: TimeSpan.FromMilliseconds(10))
+        {
+            DebounceClock = clock
+        };
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        var events = await source.DeliverEachInItsOwnWindowAsync(
+            clock, service.RunAsync(token), batches, token);
+
+        Assert.That(events, Is.EqualTo([
+            new RepositoryChangeEvent(repositoryPath, RepositoryChangeKind.Created),
+            new RepositoryChangeEvent(repositoryPath, RepositoryChangeKind.Changed)
+        ]));
+    }
+
+    [Test]
+    public async Task OrdinaryCreatedEntries_QueueNoRepositoryProbes()
+    {
+        var batches = new[]
+        {
+            new VolumeChangeBatch("C", [
+                new VolumeChangeEntry(@"C:\repo\plain\readme.txt", VolumeEntryKind.Created),
+                new VolumeChangeEntry(@"C:\repo\plain\src", VolumeEntryKind.Created),
+                new VolumeChangeEntry(@"C:\repo\plain\image.png", VolumeEntryKind.Created)
+            ])
+        };
+        var probeCount = 0;
+        var service = new RepositoryWatchService(
+            new ScriptedVolumeChangeSource(batches),
+            trackedRoots: [],
+            searchRoots: [@"C:\repo"],
+            debounce: TimeSpan.Zero)
+        {
+            CandidateExists = (_, _) =>
+            {
+                probeCount++;
+                return false;
+            }
+        };
+
+        var events = await DrainAsync(service);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(events, Is.Empty);
+            Assert.That(probeCount, Is.Zero);
+        }
+    }
+
+    [Test]
     public async Task TrackedRootDeletedThenRecreated_EmitsDeletedThenCreatedAgain()
     {
         var batches = new[]

@@ -34,7 +34,7 @@ public sealed partial class IndexVolumeChangeSource
 
     void CompleteCaughtUp(char drive, long version)
     {
-        HashSet<string>? baseline;
+        HashSet<RecoveryMarker>? baseline;
         var owner = Session;
         if (owner is null)
         {

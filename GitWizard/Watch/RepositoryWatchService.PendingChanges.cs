@@ -150,7 +150,7 @@ public sealed partial class RepositoryWatchService
             return events;
         }
 
-        // Drained after DrainEvents; the flush probes these paths for a .git entry before
+        // Drained after DrainEvents; the flush probes these paths for a repository before
         // turning them into Created events.
         public KeyValuePair<string, RepositoryChangeFilter>[] DrainMovedInCandidates()
         {

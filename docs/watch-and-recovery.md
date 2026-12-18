@@ -19,11 +19,11 @@ contracts are defined in the linked MFTLib documentation.
 
 Equal and older versions are ignored. Recovery reconciliation runs off the library callback thread and publishes CaughtUp only if its version is still current. WatchFaulted remains the source of fault diagnostics and terminal-drive policy; recoverable Faulted then Recovering transitions do not exclude the drive. No recovery timer or status polling is used.
 
-The source records the drive's `.git` marker paths when recovery starts and, once
+The source records the drive's `.git` and bare `HEAD` marker paths when recovery starts and, once
 the recovered watch has caught up and before it publishes `CaughtUp`, delivers
 the difference as ordinary change entries
 (`IndexVolumeChangeSource.RecoveryReconciliation.cs`): a vanished marker as
-`Deleted`, a new one as `Created`, and a surviving one as `Modified` so its
+`Deleted` (emitting the bare repository root for a vanished bare `HEAD` marker), a new one as `Created`, and a surviving one as `Modified` so its
 repository is refreshed. `RepositoryWatchService` applies its usual membership,
 scope and refresh rules to them.
 
@@ -153,7 +153,7 @@ on arrival.
 `RepositoryWatchService` is the platform-agnostic layer on top that groups tracked roots by volume, classifies change batches, and debounces events per window.
 
 - It maps change batches through `GitWizard.Watch.RepositoryChangeFilter.ClassifyEntry`/`TryClassifyMovedInCandidate`, and dedupes/debounces per window.
-- The filter set is live: a repository whose `.git` creation classifies under a search root (or is probed from a moved-in candidate) is adopted into that volume's running filter after passing Windows `FileAttributes.Hidden` admission when `skipHiddenDirectories` is enabled, and a deleted repository's root is dropped, so repositories created while Live runs are tracked for changes without restarting Live.
+- The filter set is live: a repository whose `.git` creation classifies under a search root (or whose ordinary, gitfile, or bare layout is probed from a moved-in candidate or created bare `HEAD`, `objects`, or `refs` entry) is adopted into that volume's running filter after passing Windows `FileAttributes.Hidden` admission when `skipHiddenDirectories` is enabled, and a deleted repository's root is dropped, so repositories created while Live runs are tracked for changes without restarting Live.
 - Directory renames arrive as `Deleted` + `MovedIn` (see `IndexChangeMapping`): a `MovedIn` path under a tracked root classifies as `Changed`.
 - An untracked `MovedIn` path under a search root (or a same-window replacement of a deleted tracked root that still passes its containing search root's admission policy) is probed once at flush time via `RepositoryCandidateProbe` (ordinary `.git` directory, gitfile, or bare layout, excluding paths inside `.git`), checked for Windows `FileAttributes.Hidden` ancestors when `skipHiddenDirectories` is enabled, and surfaces as `Created` on a hit.
 - Probe-emitted `Created` events flush after the window's `Deleted` events so the UI's pending-delete rename correlation sees the old root first.

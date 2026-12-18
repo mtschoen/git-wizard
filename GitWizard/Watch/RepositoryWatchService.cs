@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using GitWizard.Discovery;
 using JetBrains.Annotations;
 
 namespace GitWizard.Watch;
@@ -16,8 +17,8 @@ namespace GitWizard.Watch;
 /// (matching a <see cref="RepositoryChangeKind.Deleted"/> against a
 /// <see cref="RepositoryChangeKind.Created"/>) is deliberately left to the consumer - this
 /// service never inspects git remotes. Directory renames arrive as Deleted + MovedIn: an
-/// untracked MovedIn path under a search root is probed once at flush time for a .git entry
-/// (directory or gitfile) and surfaces as Created on a hit.
+/// untracked MovedIn path or created bare-layout marker under a search root is probed once at
+/// flush time for an ordinary, gitfile, or bare repository and surfaces as Created on a hit.
 /// </summary>
 public sealed partial class RepositoryWatchService
 {
@@ -31,6 +32,8 @@ public sealed partial class RepositoryWatchService
     /// tests set a FakeTimeProvider and advance it.
     /// </summary>
     internal TimeProvider DebounceClock { get; init; } = TimeProvider.System;
+
+    internal Func<string, RepositoryCandidateKind, bool> CandidateExists { get; init; } = RepositoryCandidateProbe.Exists;
 
     readonly Lock _errorsLock = new();
     FrozenDictionary<string, string> _scanErrors = FrozenDictionary<string, string>.Empty;

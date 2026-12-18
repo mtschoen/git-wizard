@@ -13,6 +13,63 @@ public static class IndexCandidateSelector
             .Where(entry => !entry.IsDeleted && (includeGitFiles || (TryReadIsDirectory(entry, out var isDirectory) && isDirectory)))];
     }
 
+    internal readonly record struct RecoveryMarkerEntry(FileEntry Entry, bool IsBare);
+
+    internal static IReadOnlyList<RecoveryMarkerEntry> SelectRecoveryMarkers(FileIndexSet index)
+    {
+        var found = ScanByNames(index, null, CancellationToken.None);
+        var layouts = new Lazy<BareLayoutIndex>(() => BareLayoutIndex.Build(found[2], found[3]));
+        var markers = new List<RecoveryMarkerEntry>(found[0].Count);
+        foreach (var entry in found[0])
+        {
+            if (!entry.IsDeleted)
+            {
+                markers.Add(new RecoveryMarkerEntry(entry, IsBare: false));
+            }
+        }
+
+        foreach (var entry in found[1])
+        {
+            if (entry.IsDeleted || !TryReadIsDirectory(entry, out var isDirectory) || isDirectory)
+            {
+                continue;
+            }
+
+            FileEntry? parent = null;
+            string parentPath;
+            try
+            {
+                if (entry.Parent is not { IsDirectory: true } entryParent)
+                {
+                    continue;
+                }
+
+                parent = entryParent;
+                if (!layouts.Value.Contains(entryParent))
+                {
+                    continue;
+                }
+
+                parentPath = entryParent.Path;
+            }
+            catch (InvalidOperationException exception) when (
+                exception is not ObjectDisposedException &&
+                (entry.IsDeleted || parent is { IsDeleted: true }))
+            {
+                continue;
+            }
+
+            if (RepositoryCandidateProbe.IsInsideGitDirectory(parentPath))
+            {
+                continue;
+            }
+
+            markers.Add(new RecoveryMarkerEntry(entry, IsBare: true));
+        }
+
+        return markers;
+    }
+
     /// <summary>
     /// Selects ordinary, gitfile, and bare repository candidates from the index matching the discovery scope.
     /// </summary>
@@ -162,7 +219,7 @@ public static class IndexCandidateSelector
             isDirectory = entry.IsDirectory;
             return true;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
         {
             isDirectory = false;
             return false;

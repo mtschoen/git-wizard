@@ -106,6 +106,14 @@ sealed class PackedIndexFixture : IDisposable
         return path;
     }
 
+    public void AddBareRepository(string repository)
+    {
+        var path = Path.Combine(TreePath, repository);
+        Directory.CreateDirectory(Path.Combine(path, "objects"));
+        Directory.CreateDirectory(Path.Combine(path, "refs"));
+        File.WriteAllText(Path.Combine(path, "HEAD"), "ref: refs/heads/main");
+    }
+
     /// <summary>Opens one enumeration-backed index over the fixture tree for <paramref name="drive" />.</summary>
     public Task<FileIndex> OpenIndexAsync(char drive = 'X', RootKey? root = null) => FileIndex.OpenAsync(ConfigureOptions(new FileIndexOptions
     {

@@ -10,12 +10,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from xml.etree import ElementTree
 
 try:
-    from . import bash_resolution
+    from . import bash_resolution, fake_executables
 except ImportError:
     import bash_resolution
+    import fake_executables
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = ("GitWizard", "git-wizard", "GitWizardUI", "GitWizardUI.Screenshot", "GitWizardTests")
@@ -175,6 +177,71 @@ internal static class WallClockProbe
         gates = (ROOT / "ci/gates.sh").read_text(encoding="utf-8")
         self.assertIn("-p:RestoreLockedMode=true", gates)
 
+    def _run_linux_gate(self, gate, scratch, log_file):
+        bash = bash_resolution.resolve_bash()
+        env = fake_executables.install(
+            scratch / "bin",
+            {
+                "uname": "#!/usr/bin/env sh\necho Linux\n",
+                "dotnet": "#!/usr/bin/env sh\n"
+                "{\n"
+                '  printf "CALL"\n'
+                '  for arg in "$@"; do\n'
+                '    printf "\\t%s" "$arg"\n'
+                "  done\n"
+                '  printf "\\n"\n'
+                '} >> "$DOTNET_CALL_LOG"\n',
+            },
+            bash=bash,
+            ceiling=scratch,
+            base={**os.environ, "DOTNET_CALL_LOG": str(log_file)},
+        )
+        return subprocess.run(
+            [bash, "ci/gates.sh", gate],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_shadowed_dotnet_fails_closed_before_gate_runs_issue_1063(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            shadow_bin = scratch / "shadow"
+            shadow_bin.mkdir()
+            marker = scratch / "shadow-ran"
+            shadow_dotnet = shadow_bin / "dotnet"
+            shadow_dotnet.write_text(
+                f"#!/usr/bin/env sh\ntouch {shlex.quote(str(marker))}\nexit 97\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            shadow_dotnet.chmod(0o755)
+            launcher = scratch / ("bash-launcher.cmd" if os.name == "nt" else "bash-launcher")
+            real_bash = bash_resolution.resolve_bash()
+            if os.name == "nt":
+                launcher_source = (
+                    f'@echo off\nset "PATH={shadow_bin};%PATH%"\n'
+                    f'"{real_bash}" %*\n'
+                )
+            else:
+                launcher_source = (
+                    "#!/usr/bin/env bash\n"
+                    f"export PATH={shlex.quote(str(shadow_bin))}:\"$PATH\"\n"
+                    f"exec {shlex.quote(real_bash)} \"$@\"\n"
+                )
+            launcher.write_text(launcher_source, encoding="utf-8", newline="\n")
+            launcher.chmod(0o755)
+
+            with (
+                mock.patch.object(bash_resolution, "resolve_bash", return_value=str(launcher)),
+                self.assertRaisesRegex(AssertionError, r"shadow/dotnet.*not the fake"),
+            ):
+                self._run_linux_gate("restore", scratch, scratch / "dotnet-calls.log")
+
+            self.assertFalse(marker.exists(), "the shadow dotnet must never run")
+
     def test_linux_restore_and_build_gates_invoke_dotnet_once_on_solution(self):
         cases = (
             ("restore", ["restore", "git-wizard.slnx", "-p:RestoreLockedMode=true"]),
@@ -183,37 +250,8 @@ internal static class WallClockProbe
         for gate, expected_args in cases:
             with self.subTest(gate=gate), tempfile.TemporaryDirectory() as directory:
                 scratch = Path(directory)
-                stub_bin = scratch / "bin"
-                stub_bin.mkdir()
                 log_file = scratch / "dotnet-calls.log"
-                uname_stub = stub_bin / "uname"
-                uname_stub.write_text("#!/usr/bin/env sh\necho Linux\n", encoding="utf-8", newline="\n")
-                uname_stub.chmod(0o755)
-                dotnet_stub = stub_bin / "dotnet"
-                dotnet_stub.write_text(
-                    "#!/usr/bin/env sh\n"
-                    "{\n"
-                    '  printf "CALL"\n'
-                    '  for arg in "$@"; do\n'
-                    '    printf "\\t%s" "$arg"\n'
-                    "  done\n"
-                    '  printf "\\n"\n'
-                    '} >> "$DOTNET_CALL_LOG"\n',
-                    encoding="utf-8",
-                    newline="\n",
-                )
-                dotnet_stub.chmod(0o755)
-                env = os.environ.copy()
-                env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
-                env["DOTNET_CALL_LOG"] = str(log_file)
-                result = subprocess.run(
-                    [bash_resolution.resolve_bash(), "ci/gates.sh", gate],
-                    cwd=ROOT,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
+                result = self._run_linux_gate(gate, scratch, log_file)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 calls = [
                     line.split("\t")[1:]

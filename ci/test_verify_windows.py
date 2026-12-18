@@ -2,13 +2,15 @@
 
 import os
 import re
+import shlex
 import shutil
-import stat
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import fake_executables
 from bash_resolution import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,16 +22,66 @@ except FileNotFoundError:
 PWSH = shutil.which("pwsh")
 
 
-def write_stub(path, body):
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8", newline="\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-
-
 @unittest.skipUnless(BASH, "bash is required")
 class VerifyWindowsTests(unittest.TestCase):
     def test_script_parses(self):
         result = subprocess.run([BASH, "-n", str(SCRIPT)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def _run_verify_windows(self, stub_path, scripts, *, extra_env=None, strip_env=(), ref="abcdef1"):
+        base = dict(os.environ)
+        if extra_env:
+            base.update(extra_env)
+        for key in strip_env:
+            base.pop(key, None)
+        environment = fake_executables.install(
+            stub_path,
+            scripts,
+            bash=BASH,
+            ceiling=stub_path,
+            base=base,
+        )
+        return subprocess.run(
+            [BASH, str(SCRIPT), ref],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environment,
+        )
+
+    def test_shadowed_ssh_fails_closed_before_script_runs_issue_1063(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            shadow_path = scratch / "shadow"
+            shadow_path.mkdir()
+            marker = scratch / "shadow-ran"
+            shadow_ssh = shadow_path / "ssh"
+            shadow_ssh.write_text(
+                "#!/usr/bin/env bash\n"
+                f"touch {shlex.quote(str(marker))}\nexit 97\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            shadow_ssh.chmod(0o755)
+            launcher = scratch / ("bash-launcher.cmd" if os.name == "nt" else "bash-launcher")
+            if os.name == "nt":
+                launcher_source = f'@echo off\nset "PATH={shadow_path};%PATH%"\n"{BASH}" %*\n'
+            else:
+                launcher_source = (
+                    "#!/usr/bin/env bash\n"
+                    f"export PATH={shlex.quote(str(shadow_path))}:\"$PATH\"\n"
+                    f"exec {shlex.quote(BASH)} \"$@\"\n"
+                )
+            launcher.write_text(launcher_source, encoding="utf-8", newline="\n")
+            launcher.chmod(0o755)
+
+            with (
+                mock.patch(f"{__name__}.BASH", str(launcher)),
+                self.assertRaisesRegex(AssertionError, r"shadow/ssh.*not the fake"),
+            ):
+                self.capture_bootstrap_command()
+
+            self.assertFalse(marker.exists(), "the shadow ssh must never run")
 
     def test_missing_reference_prints_usage_and_fails(self):
         result = subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, check=False)
@@ -57,27 +109,20 @@ class VerifyWindowsTests(unittest.TestCase):
             capture_path = stub_path / "captured.ps1"
             log_path = stub_path / "ssh.log"
             scp_log_path = stub_path / "scp.log"
-            # scp stub: records any invocation; the script must never use it.
-            write_stub(stub_path / "scp", f'echo scp "$@" >> "{scp_log_path.as_posix()}"\n')
-            # ssh stub: log the remote command (last argument), save stdin, and fail the step.
-            write_stub(
-                stub_path / "ssh",
-                f'printf "%s\\n" "${{@: -1}}" >> "{log_path.as_posix()}"\n'
-                f'cat > "{capture_path.as_posix()}"\necho remote-failed >&2\nexit 1\n',
-            )
-            environment = {
-                **os.environ,
-                "PATH": stub_path.as_posix() + os.pathsep + os.environ["PATH"],
-                "HOST": "operator@example",
-                "REMOTE": "C:/it's/checkout",
-                "MFTLIB_URL": "git@example:o'brien/MFTLib.git",
-            }
-            result = subprocess.run(
-                [BASH, str(SCRIPT), "abcdef1"],
-                capture_output=True,
-                text=True,
-                check=False,
-                env=environment,
+            result = self._run_verify_windows(
+                stub_path,
+                {
+                    "scp": "#!/usr/bin/env bash\n"
+                    f'echo scp "$@" >> "{scp_log_path.as_posix()}"\n',
+                    "ssh": "#!/usr/bin/env bash\n"
+                    f'printf "%s\\n" "${{@: -1}}" >> "{log_path.as_posix()}"\n'
+                    f'cat > "{capture_path.as_posix()}"\necho remote-failed >&2\nexit 1\n',
+                },
+                extra_env={
+                    "HOST": "operator@example",
+                    "REMOTE": "C:/it's/checkout",
+                    "MFTLIB_URL": "git@example:o'brien/MFTLib.git",
+                },
             )
 
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -114,20 +159,17 @@ class VerifyWindowsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as stub_directory:
             stub_path = Path(stub_directory)
             counter_path = stub_path / "counter"
-            # ssh stub: save each step's stdin as its own numbered file and report success.
-            write_stub(
-                stub_path / "ssh",
-                f'count=$(( $(cat "{counter_path.as_posix()}" 2>/dev/null || echo 0) + 1 ))\n'
-                f'echo $count > "{counter_path.as_posix()}"\n'
-                f'cat > "{stub_path.as_posix()}/step-$count.ps1"\necho Passed!\nexit 0\n',
+            self._run_verify_windows(
+                stub_path,
+                {
+                    "ssh": "#!/usr/bin/env bash\n"
+                    f'count=$(( $(cat "{counter_path.as_posix()}" 2>/dev/null || echo 0) + 1 ))\n'
+                    f'echo $count > "{counter_path.as_posix()}"\n'
+                    f'cat > "{stub_path.as_posix()}/step-$count.ps1"\necho Passed!\nexit 0\n'
+                },
+                extra_env={"HOST": "operator@example"},
+                strip_env=("DOTNET_GENERATE_ASPNET_CERTIFICATE",),
             )
-            environment = {
-                **os.environ,
-                "PATH": stub_path.as_posix() + os.pathsep + os.environ["PATH"],
-                "HOST": "operator@example",
-            }
-            environment.pop("DOTNET_GENERATE_ASPNET_CERTIFICATE", None)
-            subprocess.run([BASH, str(SCRIPT), "abcdef1"], capture_output=True, text=True, check=False, env=environment)
             steps = [path.read_text(encoding="utf-8") for path in sorted(stub_path.glob("step-*.ps1"))]
         first_sdk_call = re.compile(r"^dotnet ", re.MULTILINE)
         sdk_steps = [step for step in steps if first_sdk_call.search(step)]
@@ -140,11 +182,14 @@ class VerifyWindowsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as stub_directory:
             stub_path = Path(stub_directory)
             log_path = stub_path / "ssh.log"
-            write_stub(
-                stub_path / "ssh", f'printf "%s\\n" "${{@: -1}}" >> "{log_path.as_posix()}"\ncat >/dev/null\nexit 1\n'
+            self._run_verify_windows(
+                stub_path,
+                {
+                    "ssh": "#!/usr/bin/env bash\n"
+                    f'printf "%s\\n" "${{@: -1}}" >> "{log_path.as_posix()}"\ncat >/dev/null\nexit 1\n'
+                },
+                extra_env={"HOST": "o@e"},
             )
-            environment = {**os.environ, "PATH": stub_path.as_posix() + os.pathsep + os.environ["PATH"], "HOST": "o@e"}
-            subprocess.run([BASH, str(SCRIPT), "abcdef1"], capture_output=True, text=True, check=False, env=environment)
             command = log_path.read_text(encoding="utf-8").splitlines()[0]
         prefix = 'powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "'
         return command[len(prefix) : -1]
@@ -186,19 +231,16 @@ class VerifyWindowsTests(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as stub_directory:
                     stub_path = Path(stub_directory)
                     capture_path = stub_path / "captured.ps1"
-                    write_stub(stub_path / "ssh", f'cat > "{capture_path.as_posix()}"\nexit 1\n')
-                    environment = {
-                        **os.environ,
-                        "PATH": stub_path.as_posix() + os.pathsep + os.environ["PATH"],
-                        "HOST": "operator@example",
-                        "REMOTE": remote_value,
-                    }
-                    subprocess.run(
-                        [BASH, str(SCRIPT), "abcdef1"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                        env=environment,
+                    self._run_verify_windows(
+                        stub_path,
+                        {
+                            "ssh": "#!/usr/bin/env bash\n"
+                            f'cat > "{capture_path.as_posix()}"\nexit 1\n'
+                        },
+                        extra_env={
+                            "HOST": "operator@example",
+                            "REMOTE": remote_value,
+                        },
                     )
                     script = capture_path.read_bytes().decode("utf-8")
                     self.assertIn(expected_assignment, script)

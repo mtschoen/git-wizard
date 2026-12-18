@@ -1,19 +1,18 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace GitWizard.Watch.Linux;
 
 /// <summary>
 /// Decides which filesystem-wide entries can affect the armed roots: an entry at a root, under one,
-/// or directly beside one (a root renamed or replaced within its parent). Lookups are hash-set
-/// membership over the entry's path components, so an unrelated entry costs its path depth and not
-/// the number of armed roots.
+/// or directly beside one (a root renamed or replaced within its parent). The path and root-parent
+/// checks are hash-set membership over the entry's path components, so an unrelated entry costs its
+/// path depth and not the number of armed roots. A deleted entry is also relevant when it is a strict
+/// ancestor of a root; that check is a binary search over the sorted roots, so retained memory stays
+/// linear in the roots' bytes however deep they are.
 /// </summary>
 sealed class LinuxWatchHelperRootFilter
 {
     readonly HashSet<string> _roots;
     readonly HashSet<string> _rootParents;
-    readonly AncestorTrie _posixAncestors = new(StringComparer.Ordinal);
-    readonly AncestorTrie _windowsAncestors = new(StringComparer.OrdinalIgnoreCase);
+    readonly string[] _sortedPosixRoots;
 
     public LinuxWatchHelperRootFilter(IReadOnlyList<string> roots)
     {
@@ -21,10 +20,14 @@ sealed class LinuxWatchHelperRootFilter
         // never distinguish two spellings of one path.
         _roots = new HashSet<string>(roots, WatchPath.StringComparer);
         _rootParents = new HashSet<string>(roots.Select(Path.GetDirectoryName).OfType<string>(), WatchPath.StringComparer);
-        foreach (var rawRoot in roots)
-        {
-            AddStrictAncestors(WatchPath.Parse(rawRoot));
-        }
+        _sortedPosixRoots =
+        [
+            .. roots.Select(WatchPath.Parse)
+                .Where(root => !root.IsWindows && root.Comparison.StartsWith('/'))
+                .Select(root => CollapseSeparators(root.Comparison))
+                .Distinct()
+                .Order(StringComparer.Ordinal)
+        ];
     }
 
     public bool IsRelevant(VolumeChangeEntry entry) =>
@@ -34,100 +37,28 @@ sealed class LinuxWatchHelperRootFilter
         IsAtOrUnderRoot(WatchPath.Parse(fullPath)) ||
         (Path.GetDirectoryName(fullPath) is { } directory && _rootParents.Contains(directory));
 
-    void AddStrictAncestors(WatchPath root)
-    {
-        if (root.IsWindows)
-        {
-            var isUnc = root.Comparison.StartsWith("//", StringComparison.Ordinal);
-            var segments = (isUnc ? root.Comparison[2..] : root.Comparison).Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length <= 1)
-            {
-                return;
-            }
-
-            var node = isUnc ? _windowsAncestors.GetOrAdd("//") : _windowsAncestors;
-            foreach (var segment in segments.AsSpan(..^1))
-            {
-                node = node.GetOrAdd(segment);
-                node.IsStrictAncestor = true;
-            }
-
-            return;
-        }
-
-        if (!root.Comparison.StartsWith('/'))
-        {
-            return;
-        }
-
-        var posixSegments = root.Comparison[1..].Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (posixSegments.Length == 0)
-        {
-            return;
-        }
-
-        var posixNode = _posixAncestors;
-        posixNode.IsStrictAncestor = true;
-        foreach (var segment in posixSegments.AsSpan(..^1))
-        {
-            posixNode = posixNode.GetOrAdd(segment);
-            posixNode.IsStrictAncestor = true;
-        }
-    }
-
+    // Roots that share a directory prefix sort next to each other, so the first root at or after
+    // "<candidate>/" is the only one that can start with it. The helper runs on Linux, where every
+    // armed root and every reported path is POSIX.
     bool IsStrictAncestor(WatchPath candidate)
     {
-        if (candidate.IsWindows)
-        {
-            var isUnc = candidate.Comparison.StartsWith("//", StringComparison.Ordinal);
-            var segments = (isUnc ? candidate.Comparison[2..] : candidate.Comparison).Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length == 0)
-            {
-                return false;
-            }
-
-            var node = _windowsAncestors;
-            if (isUnc)
-            {
-                if (!node.TryGetChild("//", out var uncNode))
-                {
-                    return false;
-                }
-
-                node = uncNode;
-            }
-
-            foreach (var segment in segments)
-            {
-                if (!node.TryGetChild(segment, out var next))
-                {
-                    return false;
-                }
-
-                node = next;
-            }
-
-            return node.IsStrictAncestor;
-        }
-
-        if (!candidate.Comparison.StartsWith('/'))
+        if (candidate.IsWindows || !candidate.Comparison.StartsWith('/'))
         {
             return false;
         }
 
-        var posixNode = _posixAncestors;
-        foreach (var segment in candidate.Comparison[1..].Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!posixNode.TryGetChild(segment, out var next))
-            {
-                return false;
-            }
-
-            posixNode = next;
-        }
-
-        return posixNode.IsStrictAncestor;
+        var collapsed = CollapseSeparators(candidate.Comparison);
+        var prefix = collapsed.EndsWith('/') ? collapsed : collapsed + "/";
+        var index = Array.BinarySearch(_sortedPosixRoots, prefix, StringComparer.Ordinal);
+        index = index < 0 ? ~index : index + 1;
+        return index < _sortedPosixRoots.Length && _sortedPosixRoots[index].StartsWith(prefix, StringComparison.Ordinal);
     }
+
+    // Repeated separators name one component boundary; paths without them are returned unchanged.
+    static string CollapseSeparators(string path) =>
+        path.Contains("//", StringComparison.Ordinal)
+            ? "/" + string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            : path;
 
     // Walks up by path component, never by string prefix, so /x/Repos2 is not under /x/Repos.
     bool IsAtOrUnderRoot(WatchPath path)
@@ -170,36 +101,5 @@ sealed class LinuxWatchHelperRootFilter
 
         parent = candidate[..parentLength];
         return true;
-    }
-
-    // Component trie keeps strict-ancestor storage linear in input bytes rather than quadratic in path depth.
-    sealed class AncestorTrie(StringComparer comparer)
-    {
-        Dictionary<string, AncestorTrie>? _children;
-
-        public bool IsStrictAncestor { get; set; }
-
-        public AncestorTrie GetOrAdd(string segment)
-        {
-            _children ??= new Dictionary<string, AncestorTrie>(comparer);
-            if (!_children.TryGetValue(segment, out var child))
-            {
-                child = new AncestorTrie(comparer);
-                _children[segment] = child;
-            }
-
-            return child;
-        }
-
-        public bool TryGetChild(string segment, [NotNullWhen(true)] out AncestorTrie? child)
-        {
-            if (_children is not null && _children.TryGetValue(segment, out child))
-            {
-                return true;
-            }
-
-            child = null;
-            return false;
-        }
     }
 }

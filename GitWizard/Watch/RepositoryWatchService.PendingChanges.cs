@@ -18,14 +18,13 @@ public sealed partial class RepositoryWatchService
         readonly Dictionary<string, RootPendingState> _stateByRoot = new(WatchPath.StringComparer);
         readonly Dictionary<string, RepositoryChangeFilter> _movedInCandidates = new(WatchPath.StringComparer);
         readonly Dictionary<string, RepositoryChangeFilter> _movedDescendants = new(WatchPath.StringComparer);
-        readonly Dictionary<string, HashSet<string>> _windowsPendingByAncestor = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, HashSet<string>> _posixPendingByAncestor = new(StringComparer.Ordinal);
+        readonly AncestorPathIndex _pendingByAncestor = new();
 
         public void AddMovedInCandidate(string candidate, RepositoryChangeFilter filter)
         {
             if (_movedInCandidates.TryAdd(candidate, filter))
             {
-                IndexPendingAncestors(WatchPath.Parse(candidate), add: true);
+                ReplacePendingRoot(WatchPath.Parse(candidate));
             }
         }
 
@@ -39,17 +38,12 @@ public sealed partial class RepositoryWatchService
             var previous = WatchPath.Parse(previousPath);
             var current = WatchPath.Parse(currentPath);
             var returnsToSamePath = previous.IsEqualTo(current);
-            var index = previous.IsWindows ? _windowsPendingByAncestor : _posixPendingByAncestor;
-            var prefix = previous.Comparison.EndsWith('/') ? previous.Comparison : previous.Comparison + "/";
             var matches = new List<WatchPath>();
-            if (index.TryGetValue(prefix, out var indexed))
+            foreach (var candidate in _pendingByAncestor.Descendants(previous))
             {
-                foreach (var candidate in indexed)
+                if (IsActivePendingRoot(candidate, filter))
                 {
-                    if (IsActivePendingRoot(candidate, filter))
-                    {
-                        matches.Add(WatchPath.Parse(candidate));
-                    }
+                    matches.Add(WatchPath.Parse(candidate));
                 }
             }
 
@@ -73,7 +67,7 @@ public sealed partial class RepositoryWatchService
                 _movedDescendants.Remove(root.Original);
                 if (!HasDeletedRoot(root))
                 {
-                    IndexPendingAncestors(root, add: false);
+                    _pendingByAncestor.Remove(root, root.Original);
                 }
 
                 WatchPath currentRoot;
@@ -89,7 +83,7 @@ public sealed partial class RepositoryWatchService
                 }
 
                 _movedDescendants[currentRoot.Original] = filter;
-                IndexPendingAncestors(currentRoot, add: true);
+                ReplacePendingRoot(currentRoot);
                 if (filter.AdmitsMovedDescendant(currentRoot, returnsToSamePath))
                 {
                     AddMovedInCandidate(currentRoot.Original, filter);
@@ -105,37 +99,10 @@ public sealed partial class RepositoryWatchService
             (_movedInCandidates.TryGetValue(path, out var candidateFilter) && candidateFilter == filter) ||
             (_movedDescendants.TryGetValue(path, out var movedFilter) && movedFilter == filter);
 
-        void IndexPendingAncestors(WatchPath root, bool add)
+        void ReplacePendingRoot(WatchPath root)
         {
-            var index = root.IsWindows ? _windowsPendingByAncestor : _posixPendingByAncestor;
-            var comparison = root.Comparison;
-            for (var offset = 0; offset < comparison.Length - 1; offset++)
-            {
-                if (comparison[offset] != '/')
-                {
-                    continue;
-                }
-
-                var prefix = comparison[..(offset + 1)];
-                if (add)
-                {
-                    if (!index.TryGetValue(prefix, out var paths))
-                    {
-                        index[prefix] = paths = new HashSet<string>(WatchPath.StringComparer);
-                    }
-
-                    paths.Remove(root.Original);
-                    paths.Add(root.Original);
-                }
-                else if (index.TryGetValue(prefix, out var paths))
-                {
-                    paths.Remove(root.Original);
-                    if (paths.Count == 0)
-                    {
-                        index.Remove(prefix);
-                    }
-                }
-            }
+            _pendingByAncestor.Remove(root, root.Original);
+            _pendingByAncestor.Add(root, root.Original);
         }
 
         // Returns true when the call queued a new event rather than coalescing into a queued one.
@@ -168,7 +135,7 @@ public sealed partial class RepositoryWatchService
             state.HasChangedSinceLifecycle = false;
             if (kind == RepositoryChangeKind.Deleted)
             {
-                IndexPendingAncestors(WatchPath.Parse(root), add: true);
+                ReplacePendingRoot(WatchPath.Parse(root));
             }
 
             _events.Add(new RepositoryChangeEvent(root, kind));
@@ -190,8 +157,7 @@ public sealed partial class RepositoryWatchService
             var candidates = _movedInCandidates.ToArray();
             _movedInCandidates.Clear();
             _movedDescendants.Clear();
-            _windowsPendingByAncestor.Clear();
-            _posixPendingByAncestor.Clear();
+            _pendingByAncestor.Clear();
             return candidates;
         }
     }

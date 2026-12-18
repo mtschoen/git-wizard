@@ -129,6 +129,39 @@ public class LinuxWatchHelperHostTests
         }
     }
 
+    [TestCase("/a//b/c", "/a/b", true)]
+    [TestCase("/a//b/c", "/a//b", true)]
+    [TestCase("/a//b/c", "//a", true)]
+    [TestCase("/a/b/c", "/a//b", true)]
+    [TestCase("/a/b/c", "/a/b/", true)]
+    [TestCase("/a/b/c/", "/a/b", true)]
+    [TestCase("/a/b/c", "/a/b//", true)]
+    [TestCase("/a/b/c", "/a/b/c", true)]
+    [TestCase("/a/b/c", "/a/b/c/", true)]
+    [TestCase("/a/./b", "/a/.", true)]
+    [TestCase("/a/./b", "/a", true)]
+    [TestCase("/a/./b", "/a/b", false)]
+    [TestCase("/a/../b", "/a/..", true)]
+    [TestCase("/a/../b", "/a", true)]
+    [TestCase("/a/b", "", false)]
+    [TestCase("/a/b", ".", false)]
+    [TestCase("/a/b", "a", false)]
+    [TestCase("/", "/", true)]
+    [TestCase("/a", "/", true)]
+    [TestCase("/a/b", "/", true)]
+    [TestCase("//a", "/", true)]
+    [TestCase("//a/b/c", "/a/b", true)]
+    [TestCase("//a/b/c", "/a/b2", false)]
+    [TestCase("/a/b", "//", false)]
+    [TestCase("/a//b", "///a", true)]
+    [TestCase("/a/b", "/a/b/.", true)]
+    public void RootFilter_DeletedEntry_ComparesPathsByComponentWhateverTheSeparatorSpelling(string root, string deletedPath, bool expected)
+    {
+        var filter = new LinuxWatchHelperRootFilter([root]);
+
+        Assert.That(filter.IsRelevant(new VolumeChangeEntry(deletedPath, VolumeEntryKind.Deleted)), Is.EqualTo(expected));
+    }
+
     [Test]
     public void TryRun_WithoutTheFlag_LeavesNormalStartupAlone()
     {

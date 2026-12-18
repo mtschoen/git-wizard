@@ -292,25 +292,13 @@ public sealed partial class RefreshCoordinator
         switch (command.Type)
         {
             case RepositoryUICommandType.RepositoryCreated:
-                if (command.Repository != null)
-                {
-                    IsScanning = false;
-                    _repositoryList.AddRepository(command.Repository, streaming: IsRefreshing);
-                }
-
+            case RepositoryUICommandType.WorktreeCreated:
+                // Non-null creates are batched in DrainUICommands; null creates are no-ops.
                 break;
             case RepositoryUICommandType.SubmoduleCreated:
                 if (command.ParentRepository != null && command.Repository != null)
                 {
                     _repositoryList.AddSubmodule(command.ParentRepository, command.Repository);
-                }
-
-                break;
-            case RepositoryUICommandType.WorktreeCreated:
-                if (command.Repository != null)
-                {
-                    IsScanning = false;
-                    _repositoryList.AddRepository(command.Repository, streaming: IsRefreshing);
                 }
 
                 break;

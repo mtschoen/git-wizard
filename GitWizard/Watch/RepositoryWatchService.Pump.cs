@@ -82,6 +82,10 @@ public sealed partial class RepositoryWatchService
             while (true)
             {
                 var winner = await Task.WhenAny(nextBatch, idle).ConfigureAwait(false);
+                if (flushScheduled && idle.IsCompleted)
+                {
+                    winner = idle;
+                }
                 if (winner == nextBatch)
                 {
                     if (!await nextBatch.ConfigureAwait(false))

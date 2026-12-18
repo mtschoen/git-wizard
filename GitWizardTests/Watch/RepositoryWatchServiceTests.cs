@@ -197,6 +197,66 @@ public class RepositoryWatchServiceTests
     }
 
     [Test]
+    public async Task ReadyBacklog_DoesNotPostponeExpiredDebounceWindow()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var clock = new TimerSignalingClock();
+        var batch1 = new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\repo\a\one.txt", VolumeEntryKind.Modified)]);
+        var batch2 = new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\repo\a\two.txt", VolumeEntryKind.Modified)]);
+        var backlogBatch = new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\repo\b\backlog.txt", VolumeEntryKind.Modified)]);
+        var noiseBatch = new VolumeChangeBatch("C",
+            [new VolumeChangeEntry(@"C:\unrelated\noise.tmp", VolumeEntryKind.Modified)]);
+        var source = new ReadyBacklogVolumeChangeSource(clock, batch1, batch2, backlogBatch, noiseBatch);
+        var svc = new RepositoryWatchService(
+            source,
+            trackedRoots: [@"C:\repo\a", @"C:\repo\b"],
+            searchRoots: [@"C:\repo"],
+            debounce: TimeSpan.FromMilliseconds(20))
+        {
+            DebounceClock = clock
+        };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await using var enumerator = svc.RunAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        var nextEvent = enumerator.MoveNextAsync().AsTask();
+
+        // Batch 1 arms the first debounce window; Batch 2 advances the clock inside MoveNextAsync
+        // for Batch 3 so both the expired timer and the ready backlog batch are already completed
+        // before PumpLoopAsync reaches Task.WhenAny.
+        var firstWindow = await clock.NextTimerAsync(token);
+        source.ReleaseBatch2(firstWindow);
+        await source.BacklogApplied;
+
+        // With timer priority, Window 1 flushes only repo a before Batch 3 starts Window 2.
+        // Without it, Batch 3 is folded into Window 1 and no second timer is created.
+        Assert.That(clock.CreatedTimerCount, Is.EqualTo(2),
+            "The pump folded the ready backlog into the expired debounce window instead of flushing first.");
+        var secondWindow = await clock.NextTimerAsync(token);
+        var hasFirstEvent = await nextEvent;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(hasFirstEvent, Is.True, "The expired debounce window did not flush.");
+            Assert.That(enumerator.Current, Is.EqualTo(
+                new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));
+        }
+
+        var secondEvent = enumerator.MoveNextAsync().AsTask();
+        Assert.That(secondEvent.IsCompleted, Is.False,
+            "The backlog batch flushed before its own debounce window expired.");
+        clock.Advance(secondWindow);
+        var hasSecondEvent = await secondEvent;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(hasSecondEvent, Is.True, "The second debounce window did not flush.");
+            Assert.That(enumerator.Current, Is.EqualTo(
+                new RepositoryChangeEvent(@"C:\repo\b", RepositoryChangeKind.Changed)));
+        }
+        await cts.CancelAsync();
+    }
+
+    [Test]
     public async Task BatchesAcrossDebounceWindow_EmitSeparateChangedEvents()
     {
         var batches = new[]
@@ -252,5 +312,95 @@ public class RepositoryWatchServiceTests
             new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));
         Assert.That(events, Does.Contain(
             new RepositoryChangeEvent(@"C:\repo\b\newrepo", RepositoryChangeKind.Created)));
+    }
+
+    sealed class ReadyBacklogVolumeChangeSource(
+        TimerSignalingClock clock,
+        VolumeChangeBatch batch1,
+        VolumeChangeBatch batch2,
+        VolumeChangeBatch backlogBatch,
+        VolumeChangeBatch noiseBatch) : IVolumeChangeSource
+    {
+        readonly TimerSignalingClock _clock = clock;
+        readonly VolumeChangeBatch _batch1 = batch1;
+        readonly VolumeChangeBatch _batch2 = batch2;
+        readonly VolumeChangeBatch _backlogBatch = backlogBatch;
+        readonly VolumeChangeBatch _noiseBatch = noiseBatch;
+        readonly TaskCompletionSource<TimeSpan> _releaseBatch2 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly TaskCompletionSource _backlogApplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task BacklogApplied => _backlogApplied.Task;
+
+        public void ReleaseBatch2(TimeSpan firstWindow) => _releaseBatch2.TrySetResult(firstWindow);
+
+        // Explicit, empty-bodied implementation: this double never dies, so it never raises the
+        // event, but a plain field-like `event` declaration that's never invoked triggers CS0067.
+        event Action<string>? IVolumeChangeSource.SourceDied
+        {
+            add { }
+            remove { }
+        }
+
+        public Task<VolumeArmResult> ArmAndCatchUpAsync(
+            IReadOnlyCollection<string> volumes, CancellationToken ct) =>
+            Task.FromResult(new VolumeArmResult(
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), []));
+
+        public IAsyncEnumerable<VolumeChangeBatch> WatchAsync(CancellationToken ct) =>
+            new WatchEnumerable(this, ct);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        sealed class WatchEnumerable(ReadyBacklogVolumeChangeSource owner, CancellationToken ct)
+            : IAsyncEnumerable<VolumeChangeBatch>
+        {
+            public IAsyncEnumerator<VolumeChangeBatch> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+                new WatchEnumerator(owner, ct);
+        }
+
+        sealed class WatchEnumerator(ReadyBacklogVolumeChangeSource owner, CancellationToken ct)
+            : IAsyncEnumerator<VolumeChangeBatch>
+        {
+            int _step;
+            TimeSpan _firstWindow;
+
+            public VolumeChangeBatch Current { get; private set; } = null!;
+
+            public ValueTask<bool> MoveNextAsync()
+            {
+                ct.ThrowIfCancellationRequested();
+                switch (_step++)
+                {
+                    case 0:
+                        Current = owner._batch1;
+                        return new ValueTask<bool>(true);
+                    case 1:
+                        return WaitForBatch2Async();
+                    case 2:
+                        owner._clock.Advance(_firstWindow);
+                        Current = owner._backlogBatch;
+                        return new ValueTask<bool>(true);
+                    case 3:
+                        Current = owner._noiseBatch;
+                        return new ValueTask<bool>(true);
+                    default:
+                        owner._backlogApplied.TrySetResult();
+                        return WaitUntilCancelledAsync();
+                }
+            }
+
+            async ValueTask<bool> WaitForBatch2Async()
+            {
+                _firstWindow = await owner._releaseBatch2.Task.WaitAsync(ct).ConfigureAwait(false);
+                Current = owner._batch2;
+                return true;
+            }
+
+            ValueTask<bool> WaitUntilCancelledAsync() =>
+                new(new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+                    .Task.WaitAsync(ct));
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }

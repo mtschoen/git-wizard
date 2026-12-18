@@ -14,6 +14,7 @@ public class MainViewModelRefreshLifecycleTests
     Action<string?> _originalLogMethod = null!;
     Action<string?, GitWizardLog.LogType>? _originalTypedLogMethod;
     bool _originalSilentMode;
+    string? _originalNoMft;
 
     [SetUp]
     public void SetUp()
@@ -21,6 +22,8 @@ public class MainViewModelRefreshLifecycleTests
         _originalLogMethod = GitWizardLog.LogMethod;
         _originalTypedLogMethod = GitWizardLog.TypedLogMethod;
         _originalSilentMode = GitWizardLog.SilentMode;
+        _originalNoMft = Environment.GetEnvironmentVariable("GITWIZARD_NO_MFT");
+        Environment.SetEnvironmentVariable("GITWIZARD_NO_MFT", "1");
     }
 
     [TearDown]
@@ -29,6 +32,7 @@ public class MainViewModelRefreshLifecycleTests
         GitWizardLog.LogMethod = _originalLogMethod;
         GitWizardLog.TypedLogMethod = _originalTypedLogMethod;
         GitWizardLog.SilentMode = _originalSilentMode;
+        Environment.SetEnvironmentVariable("GITWIZARD_NO_MFT", _originalNoMft);
     }
 
     static MainViewModel CreateViewModel() => TestViewModels.Create();
@@ -191,6 +195,127 @@ public class MainViewModelRefreshLifecycleTests
             Assert.That(crawled, Is.False, "A refresh that disposal cancelled must not discover.");
             Assert.That(vm.Refresh.IsRefreshing, Is.True, "An abandoned refresh never reaches CompleteRefresh.");
             Assert.That(errors, Is.Empty, "Disposal cancelling a cached read must not be logged as an error.");
+        }
+    }
+
+    [Test]
+    public async Task RefreshAsync_CacheReadFailure_ResetsStateAndAllowsRecovery()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var repoFixture = TempRepoFixture.CreateWithInitialCommit();
+        var listPath = LocalFiles.GetCachedRepositoryListPath();
+        await LocalFiles.SaveCachedRepositoryPathsAsync([repoFixture.Path]);
+        var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync();
+        configuration.SearchPaths.Clear();
+        configuration.SearchPaths.Add(Path.GetDirectoryName(repoFixture.Path)!);
+        configuration.IncludeTempDirectories = true;
+
+        var vm = CreateViewModel();
+        var prepareWatchCalls = 0;
+        vm.LiveWatch.PrepareWatchAsync = (request, _, _, _) =>
+        {
+            prepareWatchCalls++;
+            return Task.FromResult(FakeLiveStartup.Unusable(request, "T:", "test sentinel"));
+        };
+
+        try
+        {
+            await using (new FileStream(listPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.That(async () => await vm.Refresh.RefreshAsync(), Throws.InstanceOf<IOException>());
+            }
+
+            vm.RepositoryList.ApplyFilterAndGrouping();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(vm.Refresh.IsRefreshing, Is.False);
+                Assert.That(vm.Refresh.IsScanning, Is.False);
+                Assert.That(vm.Refresh.IsProgressVisible, Is.False);
+                Assert.That(vm.Refresh.CanRefresh, Is.True);
+                Assert.That(vm.LiveWatch.CanToggleLive, Is.True);
+                Assert.That(vm.StatusHeader.HeaderText, Does.StartWith("Refresh failed:"));
+                Assert.That(vm.ErrorLog.Entries, Has.One.With.Message.Contains("repositories.txt"));
+            }
+
+            await vm.Refresh.RefreshAsync();
+            await vm.LiveWatch.ToggleLiveAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(vm.RepositoryList.AllRepositories, Has.Count.EqualTo(1));
+                Assert.That(prepareWatchCalls, Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            await vm.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task HardRefreshAsync_CacheWriteFailure_ResetsStateAndAllowsRecovery()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var repoFixture = TempRepoFixture.CreateWithInitialCommit();
+        var listPath = LocalFiles.GetCachedRepositoryListPath();
+        await LocalFiles.SaveCachedRepositoryPathsAsync([repoFixture.Path]);
+        var configuration = await GitWizardConfiguration.GetGlobalConfigurationAsync();
+        configuration.SearchPaths.Clear();
+        configuration.SearchPaths.Add(Path.GetDirectoryName(repoFixture.Path)!);
+        configuration.IncludeTempDirectories = true;
+
+        var vm = CreateViewModel();
+        var prepareWatchCalls = 0;
+        vm.LiveWatch.PrepareWatchAsync = (request, _, _, _) =>
+        {
+            prepareWatchCalls++;
+            return Task.FromResult(FakeLiveStartup.Unusable(request, "T:", "test sentinel"));
+        };
+
+        try
+        {
+            File.SetAttributes(listPath, FileAttributes.ReadOnly);
+            try
+            {
+                Assert.That(async () => await vm.Refresh.HardRefreshAsync(),
+                    Throws.InstanceOf<UnauthorizedAccessException>());
+            }
+            finally
+            {
+                File.SetAttributes(listPath, FileAttributes.Normal);
+            }
+
+            vm.RepositoryList.ApplyFilterAndGrouping();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(vm.Refresh.IsRefreshing, Is.False);
+                Assert.That(vm.Refresh.IsScanning, Is.False);
+                Assert.That(vm.Refresh.IsProgressVisible, Is.False);
+                Assert.That(vm.Refresh.CanRefresh, Is.True);
+                Assert.That(vm.LiveWatch.CanToggleLive, Is.True);
+                Assert.That(vm.StatusHeader.HeaderText, Does.StartWith("Refresh failed:"));
+                Assert.That(vm.ErrorLog.Entries, Has.One.With.Message.Contains("repositories.txt"));
+            }
+
+            await vm.Refresh.RefreshAsync();
+            await vm.LiveWatch.ToggleLiveAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(vm.RepositoryList.AllRepositories, Has.Count.EqualTo(1));
+                Assert.That(prepareWatchCalls, Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            if (File.Exists(listPath))
+            {
+                File.SetAttributes(listPath, FileAttributes.Normal);
+            }
+
+            await vm.DisposeAsync();
         }
     }
 

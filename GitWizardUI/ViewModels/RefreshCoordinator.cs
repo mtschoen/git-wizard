@@ -148,6 +148,28 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         IsScanning = true;
         _statusHeader.ShowRefreshMessage(fetchRemotes ? "Fetching remotes and refreshing..." : "Refreshing...");
 
+        try
+        {
+            await RefreshCoreAsync(fetchRemotes, rebuild).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !_uiDrainShutdown.IsCancellationRequested)
+        {
+            _progressActive = false;
+            var message = $"Refresh failed: {exception.Message}";
+            _statusHeader.LastRefreshMessage = message;
+            CompleteRefresh();
+            _ui.Post(() =>
+            {
+                IsProgressVisible = false;
+                _statusHeader.ShowRefreshMessage(message);
+            });
+            _errorLog.PostError(_ui, message);
+            throw;
+        }
+    }
+
+    async Task RefreshCoreAsync(bool fetchRemotes, bool rebuild)
+    {
         _repositoryList.CurrentUserEmail ??= await GitWizardConfiguration.ReadGlobalUserEmailAsync();
 
         // Read cached repo paths and config first (lightweight file I/O).

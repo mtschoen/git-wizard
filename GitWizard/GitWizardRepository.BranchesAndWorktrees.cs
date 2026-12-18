@@ -19,10 +19,9 @@ public partial class GitWizardRepository
         }
     }
 
-    // Returns true when the fetch process ran to completion (regardless of exit code - a non-zero
-    // exit can still mean some remotes were fetched successfully), so callers can record a
-    // trustworthy LastFetchTime. Returns false when the fetch never completed (failed to start or
-    // timed out), so a stale timestamp is left in place rather than overwritten.
+    // Returns true only when the fetch process exits successfully, so callers can record a
+    // trustworthy LastFetchTime. Returns false when the fetch fails, never starts or times out,
+    // so a stale timestamp is left in place rather than overwritten.
     internal static bool FetchAllRemotes(string workingDirectory)
     {
         try
@@ -63,7 +62,7 @@ public partial class GitWizardRepository
             GitWizardLog.Log($"git fetch --all failed with exit code {process.ExitCode} for {workingDirectory}",
                 GitWizardLog.LogType.Warning);
 
-            return true;
+            return false;
         }
         catch (Exception exception)
         {

@@ -650,6 +650,6 @@ public class GitWizardRepositoryRefreshTests
 
         using var nonGitDir = new TempDirectory("gw-nongit-");
         var resultNonGit = GitWizardRepository.FetchAllRemotes(nonGitDir.Path);
-        Assert.That(resultNonGit, Is.True);
+        Assert.That(resultNonGit, Is.False);
     }
 }

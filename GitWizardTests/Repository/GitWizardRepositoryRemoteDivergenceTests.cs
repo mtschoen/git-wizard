@@ -62,6 +62,30 @@ public class GitWizardRepositoryRemoteDivergenceTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Refresh_FetchFailure_PreservesLastFetchTime(bool hadPreviousFetch)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        using (var git = new LibGit2Sharp.Repository(fixture.Path))
+        {
+            git.Network.Remotes.Add("origin", Path.Combine(fixture.Path, "missing-origin"));
+        }
+
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var previousFetchTime = hadPreviousFetch ? clock.GetLocalNow() : (DateTimeOffset?)null;
+        var repo = new GitWizardRepository(fixture.Path)
+        {
+            LastFetchTime = previousFetchTime,
+            RefreshClock = clock
+        };
+        clock.Advance(TimeSpan.FromHours(1));
+
+        repo.Refresh(fetchRemotes: true);
+
+        Assert.That(repo.LastFetchTime, Is.EqualTo(previousFetchTime));
+    }
+
     [Test]
     public void Refresh_WithFetch_DetectsBehindRemote_AndRecordsLastFetchTime()
     {

@@ -158,7 +158,7 @@ public class RemoteUrlCredentialsTests
         {
             Environment.SetEnvironmentVariable("GIT_ALLOW_PROTOCOL", "file");
             GitWizardLog.TypedLogMethod = (message, _) => messages.Add(message);
-            Assert.That(GitWizardRepository.FetchAllRemotes(fixture.Path), Is.True);
+            Assert.That(GitWizardRepository.FetchAllRemotes(fixture.Path), Is.False);
         }
         finally
         {

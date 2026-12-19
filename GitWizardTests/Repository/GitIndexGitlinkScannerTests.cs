@@ -212,6 +212,19 @@ public class GitIndexGitlinkScannerTests
         Assert.That(gitlinks, Is.EqualTo(["dep"]));
     }
 
+    [Test]
+    public void FindIndexGitlinks_SplitIndex_ReturnsSubmodulePath()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddInitializedSubmodule("external/dep");
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+        using var repository = new Repository(fixture.Path);
+
+        var gitlinks = GitWizardRepository.FindIndexGitlinks(repository);
+
+        Assert.That(gitlinks, Is.EqualTo(["external/dep"]));
+    }
+
     static IEnumerable<TestCaseData> CorruptIndexes()
     {
         var missingTerminator = BuildV2OrV3Index(2, [(GitLinkMode, "sub/mod", false)]);

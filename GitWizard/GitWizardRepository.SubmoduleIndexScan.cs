@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.RegularExpressions;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -16,18 +17,35 @@ public partial class GitWizardRepository
     const ushort IndexNameLengthMask = 0x0FFF;
     const int IndexReadBufferSize = 65536;
 
+    // git ls-files --stage -z: mode, object ID, stage, then a tab and the verbatim path.
+    [GeneratedRegex(@"(?:\A|\x00)160000 [0-9a-f]+ [0-3]\t([^\x00]+)(?=\x00)")]
+    private static partial Regex SplitIndexGitlinkPathPattern();
+
     /// <summary>
     /// Return every gitlink path (mode <c>0160000</c>) recorded in <paramref name="repository"/>'s
     /// index. Reads the binary <c>.git/index</c> file directly with a pooled 64 KB buffer so large
     /// repositories avoid LibGit2Sharp's per-entry P/Invoke and managed allocation overhead, falling
-    /// back to <see cref="Repository.Index"/> only when the file uses an unsupported layout (such as
-    /// split-index) or cannot be read.
+    /// back to <see cref="Repository.Index"/> for unreadable or unsupported layouts it can open.
+    /// Git handles the split-index layout that LibGit2Sharp cannot open.
     /// </summary>
     internal static List<string> FindIndexGitlinks(Repository repository)
     {
-        if (repository.Index.Count == 0)
+        try
         {
-            return [];
+            if (repository.Index.Count == 0)
+            {
+                return [];
+            }
+        }
+        catch (LibGit2SharpException exception) when (exception.Message == "unsupported mandatory extension: 'link'")
+        {
+            var result = GitCli.RunStatus(repository, "--no-optional-locks", "ls-files", "--stage", "-z");
+            if (!result.Succeeded)
+            {
+                throw;
+            }
+
+            return [.. SplitIndexGitlinkPathPattern().Matches(result.Output).Select(match => match.Groups[1].Value)];
         }
 
         var indexPath = Path.Combine(repository.Info.Path, "index");
@@ -296,7 +314,7 @@ public partial class GitWizardRepository
             }
 
             var extHeader = reader.PeekSpan(8);
-            // Split-index ("link") stores shared entries in a separate file; fall back to libgit2.
+            // Split-index ("link") stores shared entries in a separate file.
             if (extHeader[0] == (byte)'l' && extHeader[1] == (byte)'i' &&
                 extHeader[2] == (byte)'n' && extHeader[3] == (byte)'k')
             {

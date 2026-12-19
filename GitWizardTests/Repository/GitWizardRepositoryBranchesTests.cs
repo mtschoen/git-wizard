@@ -1,4 +1,5 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
 using LibGit2Sharp;
 
 namespace GitWizardTests;
@@ -63,6 +64,51 @@ public class GitWizardRepositoryBranchesTests
         if (modifyFile)
         {
             Assert.That(repo.HasPendingChanges, Is.True);
+        }
+    }
+
+    [Test]
+    [Category("Slow")]
+    public void Refresh_DeepRefreshUpdatesIndexWithManyModifiedFiles_Issue1116()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        // Long names make git's "needs update" output exceed a typical 64 KiB pipe.
+        var fileNames = Enumerable.Range(0, 1_000)
+            .Select(number => $"tracked-file-with-a-long-name-for-the-index-refresh-output-{number:D4}.txt")
+            .ToArray();
+        foreach (var fileName in fileNames)
+        {
+            File.WriteAllText(Path.Combine(fixture.Path, fileName), "initial");
+        }
+
+        TempRepoFixture.RunGit(fixture.Path, "add", "--all");
+        string indexPath;
+        using (var library = new Repository(fixture.Path))
+        {
+            var signature = new Signature("Test", "test@example.com", FixedTime.Offset);
+            library.Commit("Add tracked files", signature, signature);
+            indexPath = Path.Combine(library.Info.Path, "index");
+        }
+
+        foreach (var fileName in fileNames)
+        {
+            File.WriteAllText(Path.Combine(fixture.Path, fileName), "modified content");
+        }
+
+        var staleTime = FixedTime.Utc.AddDays(-1);
+        File.SetLastWriteTimeUtc(indexPath, staleTime);
+        File.SetLastWriteTimeUtc(Path.Combine(fixture.Path, "README.md"), staleTime);
+        var staleIndexTimestamp = File.GetLastWriteTimeUtc(indexPath);
+        var repo = new GitWizardRepository(fixture.Path);
+
+        repo.Refresh(deepRefresh: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(File.GetLastWriteTimeUtc(indexPath), Is.Not.EqualTo(staleIndexTimestamp),
+                "Deep refresh must persist the refreshed index even when many paths need updating.");
+            Assert.That(repo.NumberOfPendingChanges, Is.EqualTo(fileNames.Length));
+            Assert.That(repo.RefreshError, Is.Null);
         }
     }
 

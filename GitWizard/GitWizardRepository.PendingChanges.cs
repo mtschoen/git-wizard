@@ -26,7 +26,7 @@ public partial class GitWizardRepository
                 // Only run during deep refresh to keep auto-refresh fast.
                 if (deepRefresh)
                 {
-                    RefreshIndex(repository);
+                    GitCli.RunIndexRefresh(repository);
                 }
 
                 var routeBySize = repository.Index.Count >= trackedFileThreshold;

@@ -53,7 +53,10 @@ internal static class GitCli
     /// logging any failure with the command line and git's stderr.
     /// </summary>
     public static GitCliResult Run(Repository repository, params string[] arguments) =>
-        RunCore(repository, logNonZeroExit: true, arguments);
+        RunAsync(repository, null, arguments).GetAwaiter().GetResult();
+
+    internal static Task<GitCliResult> RunAsync(Repository repository, TimeProvider? timeProvider, params string[] arguments) =>
+        RunCoreAsync(repository, logNonZeroExit: true, arguments, timeProvider: timeProvider);
 
     /// <summary>
     /// Run git like <see cref="Run"/>, but do not log a warning when git exits non-zero.
@@ -87,11 +90,12 @@ internal static class GitCli
         bool statusOutput = false, bool indexRefresh = false)
     {
         // Synchronous refresh owns the process until exit. The async runner does not capture the caller's context.
-        return RunCoreAsync(repository, logNonZeroExit, arguments, statusOutput, indexRefresh).GetAwaiter().GetResult();
+        return RunCoreAsync(repository, logNonZeroExit, arguments, (statusOutput, indexRefresh)).GetAwaiter().GetResult();
     }
 
     static async Task<GitCliResult> RunCoreAsync(Repository? repository, bool logNonZeroExit, string[] arguments,
-        bool statusOutput = false, bool indexRefresh = false, string? gitDirectoryOverride = null)
+        (bool Status, bool IndexRefresh) outputMode = default, string? gitDirectoryOverride = null,
+        TimeProvider? timeProvider = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -134,11 +138,12 @@ internal static class GitCli
 
         try
         {
-            return await RunProcess(startInfo, commandLine, logNonZeroExit, statusOutput, indexRefresh).ConfigureAwait(false);
+            return await RunProcess(startInfo, commandLine, logNonZeroExit, outputMode.Status, outputMode.IndexRefresh,
+                timeProvider ?? TimeProvider.System).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            if (!statusOutput)
+            if (!outputMode.Status)
             {
                 GitWizardLog.LogException(exception, $"Exception running {commandLine}");
             }
@@ -147,7 +152,7 @@ internal static class GitCli
     }
 
     static async Task<GitCliResult> RunProcess(ProcessStartInfo startInfo, string commandLine, bool logNonZeroExit,
-        bool statusOutput, bool indexRefresh)
+        bool statusOutput, bool indexRefresh, TimeProvider timeProvider)
     {
         using var process = Process.Start(startInfo);
         if (process == null)
@@ -161,7 +166,7 @@ internal static class GitCli
 
         // Drain both pipes while git runs so a large output cannot block it until the timeout.
         var outputBuilder = new StringBuilder();
-        using var timeout = new CancellationTokenSource(TimeoutMilliseconds);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(TimeoutMilliseconds), timeProvider);
         var errorOutput = process.StandardError.ReadToEndAsync(timeout.Token);
         Task<string>? rawOutput = null;
         if (statusOutput)

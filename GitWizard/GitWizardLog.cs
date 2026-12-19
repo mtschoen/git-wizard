@@ -367,8 +367,8 @@ public static class GitWizardLog
     }
 
     /// <summary>
-    /// Writes a pre-formatted message to the log file via the async channel.
-    /// Non-blocking: if the channel is full, the oldest message is dropped.
+    /// Queues a formatted message without blocking. A full channel evicts the oldest record;
+    /// a completed channel rejects the new record and triggers a rate-limited warning.
     /// </summary>
     static void LogToFile(string formattedMessage)
     {
@@ -377,8 +377,6 @@ public static class GitWizardLog
             return;
         }
 
-        // Channel is full - message was dropped.
-        // Rate-limit the warning to avoid console spam under load.
         if (Interlocked.Increment(ref _dropWarningCount) % 100 != 0)
         {
             return;
@@ -386,7 +384,7 @@ public static class GitWizardLog
 
         try
         {
-            Console.Error.WriteLine("[GitWizardLog] Log channel full, message dropped.");
+            Console.Error.WriteLine("[GitWizardLog] Log channel closed, message dropped.");
         }
         catch
         {

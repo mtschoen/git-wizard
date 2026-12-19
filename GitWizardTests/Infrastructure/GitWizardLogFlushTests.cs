@@ -117,11 +117,54 @@ public class GitWizardLogFlushTests
         }
     }
 
-    sealed class ThrowingErrorWriter : TextWriter
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Log_WhenChannelIsCompleted_WarnsOncePerHundredRejectedWrites_Issue1131(bool stderrThrows)
+    {
+        var warning = $"[GitWizardLog] Log channel closed, message dropped.{Environment.NewLine}";
+        var originalChannel = GitWizardLog._logChannel;
+        var originalError = Console.Error;
+        using var stderr = new StringWriter();
+        var completedChannel = System.Threading.Channels.Channel.CreateBounded<string>(1);
+        completedChannel.Writer.Complete();
+        GitWizardLog._logChannel = completedChannel;
+        using var throwingError = new ThrowingErrorWriter(stderr);
+        Console.SetError(stderrThrows ? throwingError : stderr);
+        try
+        {
+            // Align to a warning without resetting the process-wide counter.
+            for (var index = 0; index < 100 && stderr.GetStringBuilder().Length == 0; index++)
+            {
+                GitWizardLog.Log("rejected log record");
+            }
+            Assert.That(stderr.ToString(), Is.EqualTo(warning));
+            stderr.GetStringBuilder().Clear();
+
+            for (var index = 0; index < 99; index++)
+            {
+                GitWizardLog.Log("rejected log record");
+            }
+            Assert.That(stderr.ToString(), Is.Empty);
+
+            GitWizardLog.Log("rejected log record");
+            Assert.That(stderr.ToString(), Is.EqualTo(warning));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            GitWizardLog._logChannel = originalChannel;
+        }
+    }
+
+    sealed class ThrowingErrorWriter(TextWriter? output = null) : TextWriter
     {
         public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
 
-        public override void WriteLine(string? value) => throw new IOException("stderr unavailable");
+        public override void WriteLine(string? value)
+        {
+            output?.WriteLine(value);
+            throw new IOException("stderr unavailable");
+        }
     }
 
     [Test]

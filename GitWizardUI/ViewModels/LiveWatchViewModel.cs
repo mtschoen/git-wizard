@@ -29,7 +29,8 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     readonly Dictionary<string, (GitWizardRepository Repository, CancellationTokenSource ExpireCts, long SequenceNumber)> _pendingDeletedRepos = new();
     readonly Dictionary<string, long> _pendingCreateSequenceNumbers = new();
     readonly ScanErrorChangeFilter _reportedLiveScanErrors = new();
-    readonly HashSet<string> _inFlightLiveRefreshes = new(WatchPath.StringComparer);
+    readonly HashSet<string> _inFlightWindowsRefreshes = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _inFlightPosixRefreshes = new(StringComparer.Ordinal);
     long _liveEventSequenceNumber;
     long _liveRunSequenceNumber;
 
@@ -190,10 +191,13 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
 
     async Task ApplyLiveChangedAsync(string repoRoot)
     {
+        var path = WatchPath.Parse(repoRoot);
+        var inFlightRefreshes = path.IsWindows ? _inFlightWindowsRefreshes : _inFlightPosixRefreshes;
+        var key = path.Comparison;
         GitWizardRepository? repository = null;
         await _ui.InvokeAsync(() =>
         {
-            if (!_inFlightLiveRefreshes.Add(repoRoot))
+            if (!inFlightRefreshes.Add(key))
             {
                 return;
             }
@@ -204,7 +208,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
             }
             else
             {
-                _inFlightLiveRefreshes.Remove(repoRoot);
+                inFlightRefreshes.Remove(key);
             }
         }).ConfigureAwait(false);
 
@@ -219,7 +223,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
         }
         finally
         {
-            _ui.Post(() => _inFlightLiveRefreshes.Remove(repoRoot));
+            _ui.Post(() => inFlightRefreshes.Remove(key));
         }
 
         _ui.Post(() => _repositoryList.UpdateCompletedRepository(repository, streaming: _refresh.IsRefreshing));

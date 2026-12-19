@@ -89,6 +89,131 @@ public class LiveWatchControllerTests
             onStopped,
             isElevated);
     [Test]
+    public async Task Start_AfterStopOrCancellation_DoesNotCreateSource()
+    {
+        var creations = 0;
+        var controller = NewController(
+            () => { creations++; return new ScriptedVolumeChangeSource(); },
+            [], [], _ => { }, _ => { }, () => true);
+
+        await controller.StopAsync();
+        using var stoppedCancellation = new CancellationTokenSource();
+        await controller.StartAsync(stoppedCancellation.Token);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var otherController = NewController(
+            () => { creations++; return new ScriptedVolumeChangeSource(); },
+            [], [], _ => { }, _ => { }, () => true);
+        await otherController.StartAsync(cancelled.Token);
+
+        Assert.That(creations, Is.Zero);
+    }
+
+    [Test]
+    public async Task Start_NullSourceStartup_ReportsUnavailable()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, []);
+        var controller = new LiveWatchController(
+            (_, _) => Task.FromResult(FakeLiveStartup.Unusable(request, "X", "not watchable")),
+            _ => { }, _ => { }, () => true);
+        DiscoveryInventory? unavailable = null;
+        controller.StartupUnavailable += inventory => unavailable = inventory;
+
+        await controller.StartAsync(CancellationToken.None);
+
+        Assert.That(unavailable, Is.Not.Null);
+        Assert.That(unavailable!.Errors, Does.ContainKey("X").WithValue("not watchable"));
+    }
+
+    [Test]
+    public async Task Start_NullSourceStartupStoppedBeforeReturn_DoesNotReportUnavailable()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, []);
+        var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStartup = new TaskCompletionSource<WatchStartupResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var controller = new LiveWatchController(async (_, _) =>
+        {
+            startupEntered.TrySetResult();
+            return await releaseStartup.Task;
+        }, _ => { }, _ => { }, () => true);
+        DiscoveryInventory? unavailable = null;
+        controller.StartupUnavailable += inventory => unavailable = inventory;
+
+        var running = controller.StartAsync(CancellationToken.None);
+        await startupEntered.Task;
+        await controller.StopAsync();
+        releaseStartup.SetResult(FakeLiveStartup.Unusable(request, "X", "not watchable"));
+        await running;
+
+        Assert.That(unavailable, Is.Null);
+    }
+
+    [Test]
+    public async Task SourceDies_ElevatedCancelledDuringRespawnBackoff_StopsWithoutRespawning()
+    {
+        using var cts = new CancellationTokenSource();
+        var source = new ScriptedVolumeChangeSource
+        {
+            KeepWatching = true,
+            ReplayDeathToLateSubscribers = true,
+            OnDispose = cts.Cancel
+        };
+        var sourceFactoryCallCount = 0;
+        var stoppedReasons = new List<string>();
+        var controller = NewController(
+            () =>
+            {
+                sourceFactoryCallCount++;
+                return source;
+            },
+            trackedRoots: [],
+            searchRoots: [],
+            onEvent: _ => { },
+            onStopped: stoppedReasons.Add,
+            isElevated: () => true);
+
+        var startTask = controller.StartAsync(cts.Token);
+        await source.Armed;
+        source.KillSource("volume unmounted");
+        await startTask;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sourceFactoryCallCount, Is.EqualTo(1));
+            Assert.That(stoppedReasons, Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Stop_DuringStartupAcquisition_DisposesTheAbandonedStartup()
+    {
+        var source = new ScriptedVolumeChangeSource { KeepWatching = true };
+        var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStartup = new TaskCompletionSource<WatchStartupResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        WatchStartupResult? preparedStartup = null;
+        var controller = new LiveWatchController(async (_, cancellationToken) =>
+        {
+            preparedStartup = await FakeLiveStartup.FromSourceArmedAsync(source,
+                new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, []), cancellationToken);
+            startupEntered.TrySetResult();
+            return await releaseStartup.Task;
+        }, _ => { }, _ => { }, () => true);
+        using var cancellation = new CancellationTokenSource();
+        var running = controller.StartAsync(cancellation.Token);
+        await startupEntered.Task;
+
+        await controller.StopAsync();
+        releaseStartup.SetResult(preparedStartup!);
+        await running;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(source.DisposeCount, Is.EqualTo(1));
+            Assert.That(source.WatchStarted.IsCompleted, Is.False);
+        }
+    }
+
+    [Test]
     public async Task Start_ForwardsEventsInOrder()
     {
         // The search root must exist: startup scope expansion drops search roots that do not.

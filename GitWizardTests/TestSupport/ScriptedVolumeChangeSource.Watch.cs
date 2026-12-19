@@ -34,6 +34,7 @@ sealed partial class ScriptedVolumeChangeSource
     public ValueTask DisposeAsync()
     {
         Interlocked.Increment(ref _disposeCount);
+        OnDispose?.Invoke();
         return ValueTask.CompletedTask;
     }
 }

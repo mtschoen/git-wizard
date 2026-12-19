@@ -94,6 +94,86 @@ public class CapacityWarningSettingsTests
     }
 
     [Test]
+    public void RepeatedWarningKeepsTheExistingRowAndStatus()
+    {
+        var row = _main.LiveWatch.CapacityWarnings.Single();
+        row.StatusMessage = "Failed: earlier refusal";
+
+        _sources.Last().SetCapacityWarnings(row.Warning);
+        _dispatcher.Drain();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_main.LiveWatch.CapacityWarnings.Single(), Is.SameAs(row));
+            Assert.That(row.StatusMessage, Is.EqualTo("Failed: earlier refusal"));
+        }
+    }
+
+    [Test]
+    public void MultipleWarningsAreOrderedCaseInsensitivelyByDriveLetter()
+    {
+        _sources.Last().SetCapacityWarnings(
+            new CapacityWarning { DriveLetter = "d", Detail = "second drive" },
+            new CapacityWarning { DriveLetter = "C", Detail = "first drive" });
+        _dispatcher.Drain();
+
+        Assert.That(_main.LiveWatch.CapacityWarnings.Select(row => row.DriveLetter).ToArray(),
+            Is.EqualTo(["C", "d"]));
+    }
+
+    [Test]
+    public async Task RefusedRescanSetsFailedStatusAndRaisesPropertyChanged()
+    {
+        _main.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.UnsupportedKernel, 0);
+        var row = _settings.CapacityWarnings.Single();
+        var changedProperties = new List<string?>();
+        row.PropertyChanged += (_, arguments) => changedProperties.Add(arguments.PropertyName);
+
+        await _settings.RescanCapacityWarningAsync(row);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row.StatusMessage, Is.EqualTo($"Failed: Live watch unavailable: {_main.LiveWatch.LiveTooltip}"));
+            Assert.That(changedProperties, Does.Contain(nameof(CapacityWarningViewModel.StatusMessage)));
+        }
+    }
+
+    [Test]
+    public async Task RescanWhileRefreshing_RefusesWithFailedStatus()
+    {
+        var row = _settings.CapacityWarnings.Single();
+        _main.Refresh.IsRefreshing = true;
+        try
+        {
+            await _settings.RescanCapacityWarningAsync(row);
+        }
+        finally
+        {
+            _main.Refresh.IsRefreshing = false;
+        }
+
+        Assert.That(row.StatusMessage, Is.EqualTo("Failed: Wait for the refresh to finish, then rescan."));
+    }
+
+    [Test]
+    public async Task RestartFailureSetsFailedStatus()
+    {
+        var row = _settings.CapacityWarnings.Single();
+        var source = _sources.Last();
+        source.DisposeFailure = new IOException("dispose failed");
+        try
+        {
+            await _settings.RescanCapacityWarningAsync(row);
+        }
+        finally
+        {
+            source.DisposeFailure = null;
+        }
+
+        Assert.That(row.StatusMessage, Is.EqualTo("Failed: Could not restart Live watch. Check the log for details."));
+    }
+
+    [Test]
     public void MidRunClearRemovesTheRowWithoutARestart()
     {
         Assert.That(_main.LiveWatch.CapacityWarnings, Has.Count.EqualTo(1));

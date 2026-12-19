@@ -318,6 +318,35 @@ public class MainViewModelRefreshLifecycleTests
     }
 
     [Test]
+    public async Task RefreshAsync_CompletionMessage_CountsDeletedAndStalePaths()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        var deletedPath = Path.Combine(sandbox.Path, "deleted-repository");
+        var stalePath = Directory.CreateDirectory(Path.Combine(sandbox.Path, "not-a-repository")).FullName;
+        await LocalFiles.SaveCachedRepositoryPathsAsync([deletedPath, stalePath, fixture.Path]);
+        var cachedReport = new GitWizardReport();
+        await cachedReport.SaveAsync(GitWizardReport.GetCachedReportPath());
+        var viewModel = CreateViewModel();
+        try
+        {
+            await viewModel.Refresh.RefreshAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("1 deleted"));
+                Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("1 stale"));
+                Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(fixture.Path), Is.True);
+            }
+        }
+        finally
+        {
+            await viewModel.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task RefreshAsync_ReturnsImmediately_WhenAlreadyRefreshing()
     {
         var vm = CreateViewModel();
@@ -329,5 +358,102 @@ public class MainViewModelRefreshLifecycleTests
 
         Assert.That(vm.Refresh.IsRefreshing, Is.True,
             "RefreshAsync must be a no-op when already refreshing.");
+    }
+
+    [Test]
+    public async Task RefreshAsync_RenamedAndUnmatchedErroredRepos_ReportsRenamedCount()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var oldRepo = TempRepoFixture.CreateWithInitialCommit();
+        using var newRepo = TempRepoFixture.CreateWithInitialCommit();
+        using var unmatchedErroredRepo = TempRepoFixture.CreateWithInitialCommit();
+
+        const string sharedRemote = "https://example.com/org/renamed-app.git";
+        TempRepoFixture.RunGit(oldRepo.Path, "remote", "add", "origin", sharedRemote);
+        TempRepoFixture.RunGit(newRepo.Path, "remote", "add", "origin", sharedRemote);
+        TempRepoFixture.RunGit(unmatchedErroredRepo.Path, "remote", "add", "origin", "https://example.com/org/other-app.git");
+
+        CorruptParentCommitObject(oldRepo);
+        CorruptParentCommitObject(unmatchedErroredRepo);
+
+        await LocalFiles.SaveCachedRepositoryPathsAsync([oldRepo.Path, newRepo.Path, unmatchedErroredRepo.Path]);
+        await new GitWizardReport().SaveAsync(GitWizardReport.GetCachedReportPath());
+
+        var viewModel = CreateViewModel();
+        try
+        {
+            await viewModel.Refresh.RefreshAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("1 renamed"));
+                Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(oldRepo.Path), Is.False);
+                Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(newRepo.Path), Is.True);
+            }
+        }
+        finally
+        {
+            await viewModel.DisposeAsync();
+        }
+    }
+
+    static void CorruptParentCommitObject(TempRepoFixture fixture)
+    {
+        string parentSha;
+        using (var repository = new LibGit2Sharp.Repository(fixture.Path))
+        {
+            parentSha = repository.Head.Tip.Sha;
+        }
+
+        fixture.AppendCommit("second.txt");
+        var objectPath = Path.Combine(fixture.Path, ".git", "objects", parentSha[..2], parentSha[2..]);
+        File.SetAttributes(objectPath, FileAttributes.Normal);
+        File.Delete(objectPath);
+    }
+
+    sealed class StoppingOnPollTimeProvider : TimeProvider
+    {
+        public Action? OnPollTimer { get; set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime == TimeSpan.FromMilliseconds(150))
+            {
+                OnPollTimer?.Invoke();
+            }
+
+            return new NoOpTimer();
+        }
+
+        sealed class NoOpTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task RefreshAsync_DisposedWhileUiCommandsPending_AbandonsBeforeCompletion()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        await LocalFiles.SaveCachedRepositoryPathsAsync([fixture.Path]);
+        await new GitWizardReport().SaveAsync(GitWizardReport.GetCachedReportPath());
+
+        var timeProvider = new StoppingOnPollTimeProvider();
+        await using var viewModel = TestViewModels.Create(timeProvider: timeProvider);
+        var refresh = viewModel.Refresh;
+        timeProvider.OnPollTimer = refresh.StopUIDrain;
+        try
+        {
+            await refresh.RefreshAsync();
+
+            Assert.That(refresh.IsRefreshing, Is.True);
+        }
+        finally
+        {
+            timeProvider.OnPollTimer = null;
+        }
     }
 }

@@ -359,20 +359,63 @@ public class RepositoryNodeViewModelSizeTests
         var header = RepositoryNodeViewModel.CreateGroupHeader("Group");
         var errored = CreateNodeWithStatus(RefreshStatus.Error, 1048576);
         var timedOut = CreateNodeWithStatus(RefreshStatus.Timeout);
+        var healthy = CreateNodeWithStatus(RefreshStatus.Success);
         header.Children.Add(errored);
         header.Children.Add(timedOut);
+        header.Children.Add(healthy);
 
         errored.Status = RefreshStatus.Success;
         timedOut.Status = RefreshStatus.Error;
+        healthy.Status = RefreshStatus.Timeout;
         errored.Repository.SizeOnDisk = 3145728;
         errored.UpdateDisplayText();
+        var sizeBeforeHeaderUpdate = header.SizeText;
         header.Children.Add(CreateNodeWithStatus(RefreshStatus.SubmoduleIssue));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(header.DisplayText, Is.EqualTo("Group (3) - 1 error 1 warning"));
+            Assert.That(sizeBeforeHeaderUpdate, Is.EqualTo("3.0 MB"));
+            Assert.That(header.DisplayText, Is.EqualTo("Group (4) - 1 error 2 warnings"));
             Assert.That(header.SizeText, Is.EqualTo("3.0 MB"));
         }
+    }
+
+    [Test]
+    [SetCulture("en-US")]
+    public void SizeText_AfterChildInvalidation_RecomputesForEmptyHeaderAndRepository()
+    {
+        var header = RepositoryNodeViewModel.CreateGroupHeader("Group");
+        var unmeasured = CreateNodeWithStatus(RefreshStatus.Success);
+        header.Children.Add(unmeasured);
+        unmeasured.Status = RefreshStatus.SubmoduleIssue;
+
+        var parent = CreateMeasuredNode(1048576);
+        var submodule = CreateNodeWithStatus(RefreshStatus.Success);
+        parent.Children.Add(submodule);
+        submodule.Status = RefreshStatus.Timeout;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(header.SizeText, Is.EqualTo(string.Empty));
+            Assert.That(parent.SizeText, Is.EqualTo("1.0 MB"));
+        }
+    }
+
+    [Test]
+    public void GroupHeader_UnknownChildUpdate_DoesNotCorruptTotals()
+    {
+        var header = RepositoryNodeViewModel.CreateGroupHeader("Group");
+        var child = CreateNodeWithStatus(RefreshStatus.Timeout);
+        header.Children.Add(child);
+        header.Children.Add(child);
+        header.ResetAllChildrenTracking();
+
+        header.OnChildUpdated(CreateNodeWithStatus(RefreshStatus.Error));
+        header.Children.Remove(child);
+        header.Children.Remove(child);
+        header.UpdateDisplayText();
+
+        Assert.That(header.DisplayText, Is.EqualTo("Group (0)"));
     }
 
     static RepositoryNodeViewModel CreateMeasuredNode(long size)

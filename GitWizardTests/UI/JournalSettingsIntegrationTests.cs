@@ -96,6 +96,41 @@ public class JournalSettingsIntegrationTests
     }
 
     [Test]
+    public async Task EnrichmentQueryFailuresKeepTheOriginalWarning()
+    {
+        var messages = new List<string?>();
+        var previousLogger = GitWizardLog.LogMethod;
+        try
+        {
+            GitWizardLog.LogMethod = messages.Add;
+            _source.OnQueryMaximumRecommendedSize = _ => throw new IOException("recommended size unavailable");
+            _source.OnQueryUsnJournalSettings = _ => throw new IOException("current size unavailable");
+            _source.RaiseJournalWarning(new JournalWarning
+            {
+                DriveLetter = "E",
+                VolumeSerial = 'E',
+                Loss = FakeJournalSettingsSource.TrimmedLoss('E', 16L * 1024 * 1024, 48L * 1024 * 1024),
+                WatchState = WatchState.CaughtUp
+            });
+
+            await DrainWithEnrichmentAsync();
+        }
+        finally
+        {
+            GitWizardLog.LogMethod = previousLogger;
+        }
+
+        var row = _main.LiveWatch.JournalWarnings.Single(warning => warning.DriveLetter == "E");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row.Warning.MaximumRecommendedSize, Is.Null);
+            Assert.That(row.Warning.CurrentMaximumSize, Is.Null);
+            Assert.That(messages, Does.Contain("recommended size unavailable"));
+            Assert.That(messages, Does.Contain("current size unavailable"));
+        }
+    }
+
+    [Test]
     public async Task EnlargeRefusesConcurrentCommands()
     {
         _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -980,5 +1015,65 @@ public class JournalSettingsIntegrationTests
             Assert.That(resolved.StatusMessage, Is.EqualTo(finalStatus));
             Assert.That(resolved.HasGrowAction, Is.False);
         }
+    }
+
+    [Test]
+    public async Task EnlargeJournalAsync_WhenAlreadyInProgress_ThrowsInvalidOperationException()
+    {
+        var warning = _settings.JournalWarnings[0].Warning;
+        _source.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = _main.LiveWatch.EnlargeJournalAsync(warning);
+        await _source.GrowEntered.Task;
+        try
+        {
+            Assert.That(
+                async () => await _main.LiveWatch.EnlargeJournalAsync(warning),
+                Throws.InvalidOperationException.With.Message.Contains("already in progress"));
+        }
+        finally
+        {
+            _source.GrowRelease.SetResult();
+            await first;
+        }
+    }
+
+    [Test]
+    public async Task EnlargeJournalAsync_WhenControllerReplacedDuringGrow_SkipsRowUpdate()
+    {
+        var row = _settings.JournalWarnings[0];
+        var oldSource = _source;
+        oldSource.GrowRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var grow = _main.LiveWatch.EnlargeJournalAsync(row.Warning);
+        await oldSource.GrowEntered.Task;
+
+        await _main.LiveWatch.ToggleLiveAsync();
+        await _running;
+        _source = new FakeJournalSettingsSource();
+        _running = _main.LiveWatch.ToggleLiveAsync();
+        await _source.Started;
+        await DrainWithEnrichmentAsync();
+
+        oldSource.GrowRelease.SetResult();
+        await grow;
+        await oldSource.DisposeAsync();
+        _dispatcher.Drain();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row.IsResolved, Is.False);
+            Assert.That(_main.LiveWatch.JournalWarnings[0].IsResolved, Is.False);
+        }
+    }
+
+    [Test]
+    public async Task SurfaceWarnings_WhenResolvedRowIsNoLongerActive_RetainsResolvedRow()
+    {
+        var resolved = _settings.JournalWarnings[0];
+        await _settings.EnlargeJournalAsync(resolved);
+
+        _source.RaiseJournalWarning(resolved.Warning with { VolumeSerial = 999 });
+        await DrainWithEnrichmentAsync();
+
+        Assert.That(_main.LiveWatch.JournalWarnings, Does.Contain(resolved));
     }
 }

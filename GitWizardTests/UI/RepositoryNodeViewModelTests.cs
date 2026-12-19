@@ -35,6 +35,24 @@ public class RepositoryNodeViewModelTests
     }
 
     [Test]
+    public void Update_RefreshingRepository_MapsToRefreshing()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var repository = new GitWizardRepository(fixture.Path);
+        var node = new RepositoryNodeViewModel(repository) { Status = RefreshStatus.Success };
+        var observedStatus = RefreshStatus.Success;
+        repository.PhaseObserverForTesting = _ =>
+        {
+            node.Update();
+            observedStatus = node.Status;
+        };
+
+        repository.Refresh();
+
+        Assert.That(observedStatus, Is.EqualTo(RefreshStatus.Refreshing));
+    }
+
+    [Test]
     public void Update_HealthyRepo_MapsToSuccess()
     {
         var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));

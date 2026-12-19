@@ -22,6 +22,7 @@ sealed partial class ScriptedVolumeChangeSource(
     public Task? ArmGate { get; init; }
     public Exception? ArmFailure { get; init; }
     public bool ReplayDeathToLateSubscribers { get; init; }
+    public Action? OnDispose { get; init; }
 
     public Task ArmStarted => _armStarted.Task;
     public Task Armed => _armed.Task;

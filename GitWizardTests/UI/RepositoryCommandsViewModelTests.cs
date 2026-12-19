@@ -268,4 +268,20 @@ public class RepositoryCommandsViewModelTests
             Assert.That(viewModel.ErrorLog.Entries.Single().Message, Does.StartWith($"Could not check out branch '{branchName}': "));
         }
     }
+
+    [Test]
+    public async Task RefreshIndexAsync_NullOrGroupHeader_DoesNothing()
+    {
+        var dialogs = new StubUserDialogs();
+        await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+
+        await viewModel.Commands.RefreshIndexAsync(null);
+        await viewModel.Commands.RefreshIndexAsync(RepositoryNodeViewModel.CreateGroupHeader("Group"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dialogs.AlertCalls, Is.Empty);
+            Assert.That(viewModel.ErrorLog.Entries, Is.Empty);
+        }
+    }
 }

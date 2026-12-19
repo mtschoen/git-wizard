@@ -334,4 +334,101 @@ public class JournalWarningEnrichmentTests
         TaskCompletionSource<bool> Entered,
         TaskCompletionSource Release,
         Action<VolumeKey> OnQuery);
+
+    sealed class FailingInvokeUiDispatcher : GitWizardUI.ViewModels.Services.IUiDispatcher
+    {
+        readonly QueuedUiDispatcher _inner = new();
+
+        public bool FailInvoke { get; set; }
+        public bool IsOnUiThread => _inner.IsOnUiThread;
+
+        public void Drain() => _inner.Drain();
+
+        public void Post(Action action, string callbackName = "") => _inner.Post(action, callbackName);
+
+        public Task InvokeAsync(Action action, string callbackName = "") =>
+            FailInvoke
+                ? Task.FromException(new InvalidOperationException("enrichment UI invoke failed"))
+                : _inner.InvokeAsync(action, callbackName);
+
+        public Task InvokeAsync(Func<Task> action, string callbackName = "") => _inner.InvokeAsync(action, callbackName);
+    }
+
+    [Test]
+    public async Task Enrichment_EmptyDriveLetter_LeavesWarningUnchanged()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var source = new FakeJournalSettingsSource();
+        source.CheckpointLosses.Clear();
+        var main = TestViewModels.Create(dispatcher: dispatcher);
+        main.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        main.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
+            FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
+        main.LiveWatch.IsElevated = () => false;
+        var running = main.LiveWatch.ToggleLiveAsync();
+        try
+        {
+            await source.Started;
+            dispatcher.Drain();
+            source.RaiseJournalWarning(new JournalWarning
+            {
+                DriveLetter = string.Empty,
+                VolumeSerial = 42,
+                Loss = FakeJournalSettingsSource.TrimmedLoss('C', 16L * 1024 * 1024, 48L * 1024 * 1024),
+                WatchState = WatchState.CaughtUp
+            });
+            dispatcher.Drain();
+            await main.LiveWatch.JournalWarningEnrichment;
+            dispatcher.Drain();
+
+            var row = main.LiveWatch.JournalWarnings.Single();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(row.DriveLetter, Is.Empty);
+                Assert.That(row.Warning.MaximumRecommendedSize, Is.Null);
+                Assert.That(row.Warning.CurrentMaximumSize, Is.Null);
+            }
+        }
+        finally
+        {
+            await main.DisposeAsync();
+            await running;
+            await source.DisposeAsync();
+            dispatcher.Drain();
+        }
+    }
+
+    [Test]
+    public async Task Enrichment_UiDispatchFailure_LogsException()
+    {
+        var messages = new List<string?>();
+        var previousLogger = GitWizard.GitWizardLog.LogMethod;
+        var dispatcher = new FailingInvokeUiDispatcher();
+        var source = CreateSingleDriveSource('C', 32L * 1024 * 1024, 130L * 1024 * 1024);
+        var main = TestViewModels.Create(dispatcher: dispatcher);
+        main.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        main.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
+            FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
+        main.LiveWatch.IsElevated = () => false;
+        var running = main.LiveWatch.ToggleLiveAsync();
+        try
+        {
+            GitWizard.GitWizardLog.LogMethod = messages.Add;
+            await source.Started;
+            dispatcher.FailInvoke = true;
+            dispatcher.Drain();
+            await main.LiveWatch.JournalWarningEnrichment;
+
+            Assert.That(messages, Does.Contain("enrichment UI invoke failed"));
+        }
+        finally
+        {
+            dispatcher.FailInvoke = false;
+            GitWizard.GitWizardLog.LogMethod = previousLogger;
+            await main.DisposeAsync();
+            await running;
+            await source.DisposeAsync();
+            dispatcher.Drain();
+        }
+    }
 }

@@ -133,6 +133,31 @@ public class MainViewModelLiveReadinessTests
     }
 
     [Test]
+    public async Task ExcludedVolumeBeforeReady_UsesFallbackReadinessText()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var source = new ReadinessVolumeChangeSource();
+        viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
+            FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
+        viewModel.LiveWatch.IsElevated = () => false;
+        var running = viewModel.LiveWatch.ToggleLiveAsync();
+        try
+        {
+            await source.Started;
+            source.SetVolume(VolumeWatchStatus.Excluded("X", VolumeBlockOrigin.Cold, "watch died"));
+            dispatcher.Drain();
+
+            Assert.That(viewModel.LiveWatch.LiveReadinessText, Is.EqualTo("excluded: X"));
+        }
+        finally
+        {
+            await viewModel.DisposeAsync();
+            await running;
+        }
+    }
+
+    [Test]
     public async Task PosixCaseDistinctRootsKeepSeparateRowsAndDriveCaseVariantsShareOne()
     {
         var sourceReady = new TaskCompletionSource<ReadinessVolumeChangeSource>(TaskCreationOptions.RunContinuationsAsynchronously);

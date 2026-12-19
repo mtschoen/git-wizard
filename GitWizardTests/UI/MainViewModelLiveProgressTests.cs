@@ -159,4 +159,33 @@ public class MainViewModelLiveProgressTests
         await startTask;
         dispatcher.Drain();
     }
+
+    [Test]
+    public async Task ToggleLiveAsync_StartupProgressWithReadinessSnapshot_UpdatesReadinessText()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var armGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new ScriptedVolumeChangeSource { ArmGate = armGate.Task, KeepWatching = true };
+        viewModel.LiveWatch.PrepareWatchAsync = (request, _, progress, cancellationToken) =>
+        {
+            progress?.Report(new WatchStartupProgress(
+                WatchStartupPhase.CatchingUp,
+                Readiness: VolumeReadinessSnapshot.Empty.With(VolumeWatchStatus.CatchingUp("C", VolumeBlockOrigin.Cold))));
+            return FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
+        };
+        viewModel.LiveWatch.IsElevated = () => false;
+
+        var startTask = viewModel.LiveWatch.ToggleLiveAsync();
+        await source.ArmStarted;
+        dispatcher.Drain();
+
+        Assert.That(viewModel.LiveWatch.LiveReadinessText, Is.EqualTo("Catching up: C"));
+
+        armGate.SetResult();
+        await dispatcher.DrainUntilAsync(() => viewModel.LiveWatch.IsLive);
+        await viewModel.LiveWatch.ToggleLiveAsync();
+        await startTask;
+        dispatcher.Drain();
+    }
 }

@@ -353,4 +353,54 @@ public class MainViewModelRefreshBatchTests
                 "Selection must be preserved across the end-of-refresh sorted rebuild.");
         }
     }
+
+    sealed class CapturingTimerTimeProvider : TimeProvider
+    {
+        public TimerCallback? LastCallback { get; private set; }
+        public object? LastState { get; private set; }
+        public int CreatedTimerCount { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            CreatedTimerCount++;
+            LastCallback = callback;
+            LastState = state;
+            return new NoOpTimer();
+        }
+
+        sealed class NoOpTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    [Test]
+    public void UiDrain_AfterStop_IgnoresProgressScheduleAndLateTimerCallback()
+    {
+        var timeProvider = new CapturingTimerTimeProvider();
+        var dispatcher = new PostCountingUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: timeProvider);
+
+        viewModel.Refresh.UpdateProgress(1);
+        Assert.That(timeProvider.CreatedTimerCount, Is.EqualTo(1));
+        var callback = timeProvider.LastCallback!;
+        var state = timeProvider.LastState;
+
+        viewModel.Refresh.StopUIDrain();
+        var postsBeforeLateCallback = dispatcher.PostCount;
+        callback(state);
+
+        var secondTimeProvider = new CapturingTimerTimeProvider();
+        var secondViewModel = TestViewModels.Create(dispatcher: dispatcher, timeProvider: secondTimeProvider);
+        secondViewModel.Refresh.StopUIDrain();
+        secondViewModel.Refresh.UpdateProgress(1);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dispatcher.PostCount, Is.EqualTo(postsBeforeLateCallback));
+            Assert.That(secondTimeProvider.CreatedTimerCount, Is.Zero);
+        }
+    }
 }

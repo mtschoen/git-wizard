@@ -113,9 +113,10 @@ sealed class DiagnosticVolumeChangeSource : IVolumeChangeSource, IVolumeChangeDi
     public void Publish(VolumeChangeBatch batch) => Assert.That(_batches.Writer.TryWrite(batch), Is.True);
     public void Complete() => _batches.Writer.TryComplete();
     public void Fail(Exception exception) => _batches.Writer.TryComplete(exception);
+    public Exception? DisposeFailure { get; set; }
     public ValueTask DisposeAsync()
     {
         Complete();
-        return ValueTask.CompletedTask;
+        return DisposeFailure is { } failure ? ValueTask.FromException(failure) : ValueTask.CompletedTask;
     }
 }

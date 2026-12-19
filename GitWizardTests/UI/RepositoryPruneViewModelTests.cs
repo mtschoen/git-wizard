@@ -215,6 +215,20 @@ public class RepositoryPruneViewModelTests
     }
 
     [Test]
+    public void PublishReadyFilter_MatchesOnlyPublishReadyRepositories()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var ready = new GitWizardRepository(fixture.Path);
+        ready.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Node(ready).MatchesFilter(FilterType.PublishReady), Is.True);
+            Assert.That(Node(new GitWizardRepository("/not-ready")).MatchesFilter(FilterType.PublishReady), Is.False);
+        }
+    }
+
+    [Test]
     public async Task Clean_InvalidPath_ShowsErrorWithoutConfirming()
     {
         var dialogs = new StubUserDialogs();
@@ -226,6 +240,77 @@ public class RepositoryPruneViewModelTests
         {
             Assert.That(dialogs.ConfirmCalls, Is.Empty);
             Assert.That(dialogs.AlertCalls.Single().Message, Is.EqualTo("Invalid repository path"));
+        }
+    }
+
+    static void WriteUnsupportedRepositoryFormat(string repositoryPath)
+    {
+        var configPath = Path.Combine(repositoryPath, ".git", "config");
+        var text = File.ReadAllText(configPath).Replace("repositoryformatversion = 0", "repositoryformatversion = 99", StringComparison.Ordinal);
+        File.WriteAllText(configPath, text);
+    }
+
+    [Test]
+    public async Task Clean_UnreadableRepository_ReportsCleanFailed()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        WriteUnsupportedRepositoryFormat(fixture.Path);
+        var dialogs = new StubUserDialogs();
+        await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+
+        await viewModel.Commands.CleanDownstreamBranchesAsync(Node(new GitWizardRepository(fixture.Path)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dialogs.ConfirmCalls, Is.Empty);
+            Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Clean Failed"));
+            Assert.That(viewModel.ErrorLog.Entries.Single().Message, Does.StartWith("Could not clean: "));
+        }
+    }
+
+    [Category("Slow")]
+    [Test]
+    public async Task Clean_RepositoryCorruptedBeforeApply_ReportsCleanFailed()
+    {
+        using var scenario = CleanScenario();
+        var repoPath = scenario.Path;
+        var dialogs = new StubUserDialogs
+        {
+            NextConfirmResult = true,
+            OnConfirm = () => WriteUnsupportedRepositoryFormat(repoPath)
+        };
+        await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+
+        await viewModel.Commands.CleanDownstreamBranchesAsync(Node(new GitWizardRepository(scenario.Path)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dialogs.ConfirmCalls, Has.Count.EqualTo(1));
+            Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Clean Failed"));
+            Assert.That(viewModel.ErrorLog.Entries, Has.Some.Matches<ErrorLogEntry>(entry => entry.Message.StartsWith("Could not clean: ", StringComparison.Ordinal)));
+        }
+    }
+
+    [Category("Slow")]
+    [Test]
+    public async Task Clean_ConfirmedBranchCheckedOutBeforeApply_ReportsFailedDelete()
+    {
+        using var scenario = CleanScenario();
+        var repoPath = scenario.Path;
+        var dialogs = new StubUserDialogs
+        {
+            NextConfirmResult = true,
+            OnConfirm = () => TempRepoFixture.RunGit(repoPath, "checkout", "ancestor")
+        };
+        await using var viewModel = TestViewModels.Create(dialogs: dialogs);
+
+        await viewModel.Commands.CleanDownstreamBranchesAsync(Node(new GitWizardRepository(scenario.Path)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Done"));
+            Assert.That(dialogs.AlertCalls.Single().Message, Does.Contain("Could not delete: ancestor"));
+            Assert.That(viewModel.ErrorLog.Entries.Single().Message, Does.Contain("Could not delete: ancestor"));
         }
     }
 

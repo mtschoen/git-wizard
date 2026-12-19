@@ -80,7 +80,7 @@ public class IndexVolumeChangeSourceCapacityTests
             {
                 // A direct apply flags and skips without notifying: the block is flagged before any watch exists.
                 var x = indices.Single(index => index.Status.Root == new VolumeKey('X'));
-                await FileIndexTestAccess.ApplyJournalEntriesAsync(x, new VolumeKey('X'),
+                await FileIndexTestAccess.ApplyJournalEntriesAsync(x,
                     [PackedIndexFixture.Entry(OutOfRangeRecord, 6, "huge", SyntheticJournalReason.FileCreate)],
                     new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1001));
             });

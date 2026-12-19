@@ -254,7 +254,7 @@ public class RepositorySizeCalculatorTests
             MftSource = SyntheticIndexSource.Create(producer)
         }), TestContext.CurrentContext.CancellationToken);
         var repository = index.Find(repositoryPath, TestContext.CurrentContext.CancellationToken)!.Value;
-        await FileIndexTestAccess.ApplyJournalEntriesAsync(index, 'X',
+        await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
         [
             PackedIndexFixture.Entry(42, RootRow, "repository", SyntheticJournalReason.FileDelete, directory: true),
             PackedIndexFixture.Entry(42, RootRow, "replacement", SyntheticJournalReason.FileCreate, directory: true)

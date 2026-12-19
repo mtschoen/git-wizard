@@ -316,7 +316,7 @@ public partial class GitWizardReport : IAsyncDisposable
     List<string> PruneDeletedRepositories(ICollection<string> repositoryPaths)
     {
         var validPaths = new List<string>();
-        var deletedPaths = new ConcurrentBag<string>();
+        var deletedPaths = new HashSet<string>();
 
         foreach (var path in repositoryPaths)
         {
@@ -330,22 +330,21 @@ public partial class GitWizardReport : IAsyncDisposable
             }
         }
 
-        DeletedPaths = [.. deletedPaths];
-
         // Locked for the same reason as PruneNonRepositoryPaths: this Remove races the
         // dictionary against RefreshSingleRepository's lock (Repositories) add-if-missing
         // from a concurrent Refresh call on the same report.
         lock (Repositories)
         {
-            foreach (var deleted in DeletedPaths)
+            foreach (var deleted in deletedPaths)
             {
                 Repositories.Remove(deleted);
             }
         }
 
-        if (DeletedPaths.Count > 0)
+        DeletedPaths = deletedPaths;
+        if (deletedPaths.Count > 0)
         {
-            GitWizardLog.Log($"Cleaned {DeletedPaths.Count} deleted repository(s) from cache");
+            GitWizardLog.Log($"Cleaned {deletedPaths.Count} deleted repository(s) from cache");
         }
 
         return validPaths;

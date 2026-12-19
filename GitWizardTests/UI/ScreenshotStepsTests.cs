@@ -1,7 +1,10 @@
 using System.Text.Json;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using GitWizardTests.TestSupport;
 using GitWizardUI.Screenshot;
@@ -33,6 +36,36 @@ public class ScreenshotStepsTests
     public void Options_RejectInvalidArguments(string arguments)
     {
         Assert.Throws<ArgumentException>(() => ScreenshotOptions.Parse(arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    [AvaloniaTest]
+    public void Main_CapturesInitialAndStepFramesWithoutRealSleep()
+    {
+        using var directory = new TempDirectory();
+        var window = new Window
+        {
+            Content = new TextBox { Watermark = "Search repositories..." },
+        };
+        var outputPath = Path.Combine(directory.Path, "nested", "frame.png");
+        var stepsPath = Path.Combine(directory.Path, "steps.json");
+        File.WriteAllText(stepsPath, """
+            [{"action":"setText","watermark":"Search repositories...","text":"beta"},
+             {"action":"capture","name":"filtered"}]
+            """);
+        var waits = new List<int>();
+
+        var exitCode = Program.Run([outputPath, "--steps", stepsPath], waits.Add,
+            () => window,
+            _ => new WriteableBitmap(new PixelSize(2, 2), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul),
+            (_, path) => File.WriteAllBytes(path, [1]));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.Zero);
+            Assert.That(File.Exists(outputPath), Is.True);
+            Assert.That(File.Exists(Path.Combine(directory.Path, "nested", "frame-filtered.png")), Is.True);
+            Assert.That(waits, Is.EqualTo(Enumerable.Repeat(100, 75)));
+        }
     }
 
     [Test]

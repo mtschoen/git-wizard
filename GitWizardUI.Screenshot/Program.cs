@@ -1,28 +1,25 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 
 namespace GitWizardUI.Screenshot;
 
 static class Program
 {
-    static int Main(string[] args)
+    static int Main(string[] args) => Run(args, Thread.Sleep, null,
+        window => window.CaptureRenderedFrame(), (bitmap, path) => bitmap.Save(path));
+
+    internal static int Run(string[] args, Action<int> sleep,
+        Func<Window?>? getWindow, Func<Window, Bitmap?> captureFrame, Action<Bitmap, string> saveFrame)
     {
         try
         {
             var options = ScreenshotOptions.Parse(args);
             var steps = options.StepsPath == null ? null : ScreenshotSteps.Load(options.StepsPath);
-            // SetupWithClassicDesktopLifetime initializes the application without running the
-            // blocking main loop (StartWithClassicDesktopLifetime never returns until shutdown).
-            AppBuilder.Configure<App>()
-                .UseSkia()
-                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
-                .SetupWithClassicDesktopLifetime(args);
-
-            var app = Application.Current as App;
-            var lifetime = app?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
-            var window = lifetime?.MainWindow;
+            var window = getWindow == null ? CreateWindow(args) : getWindow();
 
             if (window == null)
             {
@@ -37,7 +34,7 @@ static class Program
             for (var pump = 0; pump < 60; pump++)
             {
                 Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(100);
+                sleep(100);
             }
 
             // The output path still defaults to the file the docs reference.
@@ -49,7 +46,7 @@ static class Program
             }
 
             // Trigger rendering and capture the rendered frame
-            using var bitmap = window.CaptureRenderedFrame();
+            using var bitmap = captureFrame(window);
 
             if (bitmap == null)
             {
@@ -59,7 +56,7 @@ static class Program
 
             // The previous hand-rolled SKBitmap copy freed its pixel buffer before encoding (a crash);
             // WriteableBitmap.Save encodes the PNG itself.
-            bitmap.Save(screenshotPath);
+            saveFrame(bitmap, screenshotPath);
 
             var fileInfo = new FileInfo(screenshotPath);
             Console.WriteLine($"Screenshot captured: {screenshotPath} ({fileInfo.Length / 1024} KB)");
@@ -67,13 +64,13 @@ static class Program
             if (steps != null)
             {
                 var stem = Path.ChangeExtension(screenshotPath, null);
-                ScreenshotSteps.Run(window, steps, Settle, name =>
+                ScreenshotSteps.Run(window, steps, () => Settle(sleep), name =>
                 {
                     Dispatcher.UIThread.RunJobs();
-                    using var frame = window.CaptureRenderedFrame()
+                    using var frame = captureFrame(window)
                         ?? throw new InvalidOperationException($"CaptureRenderedFrame returned null for '{name}'.");
                     var path = $"{stem}-{name}.png";
-                    frame.Save(path);
+                    saveFrame(frame, path);
                     Console.WriteLine($"Step frame captured: {path} ({new FileInfo(path).Length} bytes)");
                 });
             }
@@ -89,13 +86,27 @@ static class Program
         }
     }
 
-    static void Settle()
+    static Window? CreateWindow(string[] args)
+    {
+        // SetupWithClassicDesktopLifetime initializes the application without running the
+        // blocking main loop (StartWithClassicDesktopLifetime never returns until shutdown).
+        AppBuilder.Configure<App>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            .SetupWithClassicDesktopLifetime(args);
+
+        var app = Application.Current as App;
+        var lifetime = app?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+        return lifetime?.MainWindow;
+    }
+
+    static void Settle(Action<int> sleep)
     {
         // Match the bounded trial pump window, including time for the search debounce.
         for (var pump = 0; pump < 15; pump++)
         {
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(100);
+            sleep(100);
         }
     }
 }

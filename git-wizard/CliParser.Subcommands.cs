@@ -1,6 +1,7 @@
 // ReSharper disable once CheckNamespace
 namespace GitWizard.CLI;
 
+using System.Text.RegularExpressions;
 using McMaster.Extensions.CommandLineUtils;
 
 static partial class CliParser
@@ -80,6 +81,65 @@ static partial class CliParser
                 PruneApply = applyOption.HasValue(),
                 PruneBaseBranch = baseOption.Value()
             };
+        });
+    }
+
+    static SubcommandHandle SetupRemotesCommand(CommandLineApplication app)
+    {
+        var remotesApp = app.Command("remotes", _ => { });
+        remotesApp.Description = "List remotes whose credential-stripped fetch or push URL matches a pattern.";
+        var matchOption = remotesApp.Option("-m|--match <PATTERN>", "Glob pattern to match remote URLs against (default '*')", CommandOptionType.SingleValue);
+        var regexOption = remotesApp.Option("--regex", "Treat --match as an unanchored .NET regular expression", CommandOptionType.NoValue);
+        var inventoryOptions = AddInventoryOptions(remotesApp);
+
+        return new SubcommandHandle(remotesApp, inventoryOptions.Help, () =>
+        {
+            var isRegex = regexOption.HasValue();
+            var rawPattern = matchOption.Value();
+            var defaultPattern = isRegex ? ".*" : "*";
+            var pattern = string.IsNullOrWhiteSpace(rawPattern) ? defaultPattern : rawPattern;
+            var configuration = BuildInventoryConfiguration(inventoryOptions, CommandKind.Remotes) with
+            {
+                RemoteMatchPattern = pattern,
+                RemoteMatchRegex = isRegex
+            };
+            if (isRegex)
+            {
+                try
+                {
+                    _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                }
+                catch (RegexParseException exception)
+                {
+                    remotesApp.Error.WriteLine($"Invalid --match regular expression: {exception.Message}");
+                    configuration = configuration with { HasParseError = true };
+                }
+            }
+
+            return configuration;
+        });
+    }
+
+    static SubcommandHandle SetupContainsCommand(CommandLineApplication app)
+    {
+        var containsApp = app.Command("contains", _ => { });
+        containsApp.Description = "Report which local object stores hold each revision and which local branches contain each commit.";
+        var revisionsArgument = containsApp.Argument("REVISION", "Commit object id, short id or ref to look up", multipleValues: true);
+        var inventoryOptions = AddInventoryOptions(containsApp);
+
+        return new SubcommandHandle(containsApp, inventoryOptions.Help, () =>
+        {
+            if (revisionsArgument.Values.Count == 0)
+            {
+                containsApp.Error.WriteLine("Specify --help for more information.");
+                containsApp.ShowHelp();
+            }
+
+            var configuration = BuildInventoryConfiguration(inventoryOptions, CommandKind.Contains) with
+            {
+                ContainsRevisions = revisionsArgument.Values.OfType<string>().ToArray()
+            };
+            return configuration with { HasParseError = configuration.HasParseError || revisionsArgument.Values.Count == 0 };
         });
     }
 

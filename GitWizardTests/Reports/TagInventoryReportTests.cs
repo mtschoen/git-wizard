@@ -13,14 +13,14 @@ public class TagInventoryReportTests
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(TagInventoryReport.IsTagMatch("v1.0.0", "*"), Is.True);
-            Assert.That(TagInventoryReport.IsTagMatch("archive/2026-01", "archive/*"), Is.True);
-            Assert.That(TagInventoryReport.IsTagMatch("archive/foo/bar", "archive/*"), Is.True);
-            Assert.That(TagInventoryReport.IsTagMatch("release/1.0", "archive/*"), Is.False);
-            Assert.That(TagInventoryReport.IsTagMatch("v1.0", "v1.?"), Is.True);
-            Assert.That(TagInventoryReport.IsTagMatch("v1.00", "v1.?"), Is.False);
-            Assert.That(TagInventoryReport.IsTagMatch("v1.0.0", "v1.0.0"), Is.True);
-            Assert.That(TagInventoryReport.IsTagMatch("v1.0.1", "v1.0.0"), Is.False);
+            Assert.That(GlobPattern.IsMatch("v1.0.0", "*"), Is.True);
+            Assert.That(GlobPattern.IsMatch("archive/2026-01", "archive/*"), Is.True);
+            Assert.That(GlobPattern.IsMatch("archive/foo/bar", "archive/*"), Is.True);
+            Assert.That(GlobPattern.IsMatch("release/1.0", "archive/*"), Is.False);
+            Assert.That(GlobPattern.IsMatch("v1.0", "v1.?"), Is.True);
+            Assert.That(GlobPattern.IsMatch("v1.00", "v1.?"), Is.False);
+            Assert.That(GlobPattern.IsMatch("v1.0.0", "v1.0.0"), Is.True);
+            Assert.That(GlobPattern.IsMatch("v1.0.1", "v1.0.0"), Is.False);
         }
     }
 

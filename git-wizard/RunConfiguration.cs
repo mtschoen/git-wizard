@@ -64,6 +64,12 @@ sealed record RunConfiguration
     /// </summary>
     public string? TagMatchPattern { get; init; }
 
+    public string? RemoteMatchPattern { get; init; }
+
+    public bool RemoteMatchRegex { get; init; }
+
+    public IReadOnlyList<string> ContainsRevisions { get; init; } = [];
+
     /// <summary>
     /// Base branch to compare against in the branches inventory command (null means each
     /// repository's default branch).

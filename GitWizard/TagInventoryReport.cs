@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 using JetBrains.Annotations;
 using LibGit2Sharp;
 
@@ -87,7 +86,7 @@ public sealed class TagInventoryReport : IPartialDiscoveryReport
             }
 
             using var repository = new Repository(path);
-            var matchingTags = repository.Tags.Where(tag => IsTagMatch(tag.FriendlyName, matchPattern)).ToList();
+            var matchingTags = repository.Tags.Where(tag => GlobPattern.IsMatch(tag.FriendlyName, matchPattern)).ToList();
             if (matchingTags.Count == 0)
             {
                 return null;
@@ -169,22 +168,6 @@ public sealed class TagInventoryReport : IPartialDiscoveryReport
         }
 
         return [.. tags.OrderBy(tag => tag.Name, StringComparer.Ordinal)];
-    }
-
-    internal static bool IsTagMatch(string tagName, string pattern)
-    {
-        if (pattern == "*")
-        {
-            return true;
-        }
-
-        if (!pattern.Contains('*') && !pattern.Contains('?'))
-        {
-            return string.Equals(tagName, pattern, StringComparison.Ordinal);
-        }
-
-        var regexPattern = "^" + Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-        return Regex.IsMatch(tagName, regexPattern, RegexOptions.None);
     }
 
     static readonly char[] LineSeparators = ['\r', '\n'];

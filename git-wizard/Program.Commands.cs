@@ -81,6 +81,41 @@ public static partial class Program
             cancellationToken);
     }
 
+    static Task<int> RunRemotesAsync(
+        RunConfiguration runConfiguration,
+        GitWizardConfiguration configuration,
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken) =>
+        RunInventoryCommandAsync(
+            runConfiguration,
+            configuration,
+            new InventoryCommand<RemoteInventoryReport>(
+                IncludeLinkedClones: true,
+                (paths, _) => Task.FromResult(RemoteInventoryReport.Scan(
+                    paths,
+                    matchPattern: runConfiguration.RemoteMatchPattern ?? "*",
+                    matchRegex: runConfiguration.RemoteMatchRegex))),
+            new CommandEnvironment(coordinator, stdout, stderr),
+            cancellationToken);
+
+    static Task<int> RunContainsAsync(
+        RunConfiguration runConfiguration,
+        GitWizardConfiguration configuration,
+        RepositoryDiscoveryCoordinator? coordinator,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken) =>
+        RunInventoryCommandAsync(
+            runConfiguration,
+            configuration,
+            new InventoryCommand<ContainsReport>(
+                IncludeLinkedClones: true,
+                (paths, _) => Task.FromResult(ContainsReport.Scan(paths, runConfiguration.ContainsRevisions))),
+            new CommandEnvironment(coordinator, stdout, stderr),
+            cancellationToken);
+
     static async Task<int> RunScanOnlyAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,

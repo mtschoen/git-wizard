@@ -98,6 +98,10 @@ public static partial class Program
                     return await RunInventoryAsync(settings => RunBranchesAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Prune:
                     return await RunInventoryAsync(settings => RunPruneAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
+                case CommandKind.Remotes:
+                    return await RunInventoryAsync(settings => RunRemotesAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
+                case CommandKind.Contains:
+                    return await RunInventoryAsync(settings => RunContainsAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Merge:
                     return await RunInteractiveAsync(settings => TryRunMergeAsync(runConfiguration, settings, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.ScanOnly:

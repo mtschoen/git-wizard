@@ -71,6 +71,8 @@ function Get-MatrixRows {
         @{ Name = 'help-tags'; Arguments = @('tags', '--help'); Contains = @('Usage: git-wizard tags') }
         @{ Name = 'help-branches'; Arguments = @('branches', '-h'); Contains = @('Usage: git-wizard branches') }
         @{ Name = 'help-prune'; Arguments = @('prune', '-?'); Contains = @('Usage: git-wizard prune') }
+        @{ Name = 'help-remotes'; Arguments = @('remotes', '--help'); Contains = @('Usage: git-wizard remotes') }
+        @{ Name = 'help-contains'; Arguments = @('contains', '-h'); Contains = @('Usage: git-wizard contains') }
         @{ Name = 'unknown-option'; Arguments = @('--no-mft', '--no-such-option'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'unknown-subcommand-option'; Arguments = @('tags', '--no-mft', '-p', '{clean}', '--no-such-option'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
 
@@ -137,6 +139,45 @@ function Get-MatrixRows {
         @{ Name = 'tags-silent-short'; Arguments = @('tags', '--no-mft', '-p', '{clean}', '-s'); NotContains = @('SchemaVersion') }
         @{ Name = 'tags-verbose-long'; Arguments = @('tags', '--no-mft', '-p', '{clean}', '--verbose', '--minified'); Contains = @('archive/one') }
         @{ Name = 'tags-filter-long'; Arguments = @('tags', '--no-mft', '--paths', '{clean},{dirty}', '--filter', 'dirty', '--minified'); NotContains = @('archive/one') }
+
+        @{ Name = 'remotes'; Arguments = @('remotes', '--no-mft', '--paths', '{clean}', '--minified'); Contains = @('"MatchPattern":"*"', '"Name":"origin"', '"CurrentBranch":"main"', '"Dirty":false'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'remotes-match'; Arguments = @('remotes', '--no-mft', '--paths', '{clean}', '--match', '*clean*', '--minified'); Contains = @('"MatchPattern":"*clean*"'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'remotes-match-short'; Arguments = @('remotes', '--no-mft', '--paths', '{clean}', '-m', '*no-match*', '--minified'); Contains = @('"Repositories":[]') }
+        @{ Name = 'remotes-regex'; Arguments = @('remotes', '--no-mft', '--paths', '{clean}', '--match', 'clean.*[.]git', '--regex', '--minified'); Contains = @('"MatchKind":"regex"', '"Name":"origin"') }
+        @{ Name = 'remotes-common-options'; Arguments = @('remotes', '--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/remotes.json', '--config-path', '{home}/config.json', '--minified'); Contains = @('"Name":"origin"'); NotContains = @('dirty'); Verify = (New-MatrixFileCheck '{out}/remotes.json') }
+        @{ Name = 'remotes-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/remotes-before.json', '--config-path', '{home}/config.json', '--minified', 'remotes'); Contains = @('"Name":"origin"'); Verify = (New-MatrixFileCheck '{out}/remotes-before.json') }
+        @{ Name = 'remotes-options-mixed'; Arguments = @('--no-mft', '-v', 'remotes', '-p', '{clean}', '--minified'); Contains = @('"Name":"origin"'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'remotes-root-only-option-refused'; Arguments = @('--all-branches', 'remotes', '--no-mft'); ExitCode = 2; Contains = @("The root option --all-branches is not accepted by the 'remotes' subcommand."); Probe = $true }
+        @{
+            Name = 'remotes-configured-search'; Arguments = @('remotes', '--no-mft', '--minified')
+            Contains = $inventoryPaths + @('"Kind":"worktree"', '"Kind":"submodule"', '"Kind":"module-directory"'); NotContains = @('.pr-crew'); Verify = (New-MatrixJsonCheck)
+            Setup = {
+                param($context)
+                $gitPath = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+                $worktree = Join-Path $context.out 'fixture-worktree'
+                $run = Invoke-MatrixProcess -ExecutablePath $gitPath -Arguments @('-C', $context.clean, 'worktree', 'add', '-q', '-b', 'fixture-worktree', $worktree, 'main') -Environment (Get-MatrixGitEnvironment)
+                if ($run.TimedOut -or $run.ExitCode -ne 0) { throw "git worktree fixture failed: $($run.Combined)" }
+                $run = Invoke-MatrixProcess -ExecutablePath $gitPath -Arguments @('-C', $context.dirty, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', $context.clean, 'modules/sub') -Environment (Get-MatrixGitEnvironment)
+                if ($run.TimedOut -or $run.ExitCode -ne 0) { throw "git submodule fixture failed: $($run.Combined)" }
+            }
+        }
+        @{ Name = 'remotes-silent'; Arguments = @('remotes', '--no-mft', '-p', '{clean}', '--silent'); NotContains = @('SchemaVersion') }
+        @{ Name = 'remotes-silent-short'; Arguments = @('remotes', '--no-mft', '-p', '{clean}', '-s'); NotContains = @('SchemaVersion') }
+        @{ Name = 'remotes-verbose-long'; Arguments = @('remotes', '--no-mft', '-p', '{clean}', '--verbose', '--minified'); Contains = @('"Name":"origin"') }
+        @{ Name = 'remotes-filter-long'; Arguments = @('remotes', '--no-mft', '--paths', '{clean},{dirty}', '--filter', 'dirty', '--minified'); NotContains = @('"Path":"{clean}"') }
+
+        @{ Name = 'contains'; Arguments = @('contains', 'main', '--no-mft', '--paths', '{clean}', '--minified'); Contains = @('"Requested":["main"]', '"Branches":["fixture-inventory","fixture-worktree","main"]', '"BranchWalk":"complete"'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'contains-several-and-absent'; Arguments = @('contains', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--no-mft', '--paths', '{clean}', '--minified'); Contains = @('"Argument":"main"', '"Argument":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"', '"Repositories":[]') }
+        @{ Name = 'contains-no-revisions-refused'; Arguments = @('contains', '--no-mft'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
+        @{ Name = 'contains-common-options'; Arguments = @('contains', 'main', '--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/contains.json', '--config-path', '{home}/config.json', '--minified'); Contains = @('"Branches"'); Verify = (New-MatrixFileCheck '{out}/contains.json') }
+        @{ Name = 'contains-common-options-before'; Arguments = @('--no-mft', '-v', '-p', '{clean},{dirty}', '-f', 'clean', '--save-path', '{out}/contains-before.json', '--config-path', '{home}/config.json', '--minified', 'contains', 'main'); Contains = @('"Branches"'); Verify = (New-MatrixFileCheck '{out}/contains-before.json') }
+        @{ Name = 'contains-options-mixed'; Arguments = @('--no-mft', '-v', 'contains', 'main', '-p', '{clean}', '--minified'); Contains = @('"Branches"'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'contains-root-only-option-refused'; Arguments = @('--all-branches', 'contains', 'main', '--no-mft'); ExitCode = 2; Contains = @("The root option --all-branches is not accepted by the 'contains' subcommand."); Probe = $true }
+        @{ Name = 'contains-configured-search'; Arguments = @('contains', 'main', '--no-mft', '--minified'); Contains = $inventoryPaths + @('"SharedBy"', '"BranchWalk":"complete"'); NotContains = @('.pr-crew'); Verify = (New-MatrixJsonCheck) }
+        @{ Name = 'contains-silent'; Arguments = @('contains', 'main', '--no-mft', '-p', '{clean}', '--silent'); NotContains = @('SchemaVersion') }
+        @{ Name = 'contains-silent-short'; Arguments = @('contains', 'main', '--no-mft', '-p', '{clean}', '-s'); NotContains = @('SchemaVersion') }
+        @{ Name = 'contains-verbose-long'; Arguments = @('contains', 'main', '--no-mft', '-p', '{clean}', '--verbose', '--minified'); Contains = @('"Branches"') }
+        @{ Name = 'contains-filter-long'; Arguments = @('contains', 'main', '--no-mft', '--paths', '{clean},{dirty}', '--filter', 'dirty', '--minified'); NotContains = @('clean') }
 
         @{ Name = 'branches'; Arguments = @('branches', '--no-mft', '--paths', '{dirty}', '--minified'); Contains = @('"Name":"wip"', '"IsMerged":false'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'branches-local-only'; Arguments = @('branches', '--no-mft', '--paths', '{dirty},{prunable}', '--local-only', '--minified'); Contains = @('"Name":"wip"', '"Name":"open"') }

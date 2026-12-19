@@ -65,5 +65,15 @@ enum CommandKind
     /// <summary>
     /// Output the prune JSON contract, deleting merged branches only with --apply; merged stashes are reported, never dropped.
     /// </summary>
-    Prune = 11
+    Prune = 11,
+
+    /// <summary>
+    /// Output matching remotes across every clone and module directory.
+    /// </summary>
+    Remotes = 12,
+
+    /// <summary>
+    /// Report local object presence and containing local branches.
+    /// </summary>
+    Contains = 13
 }

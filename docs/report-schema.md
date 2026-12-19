@@ -205,7 +205,7 @@ schemas do not gain this field.
 On exit 3, the ordinary report command emits no repository report and leaves published files untouched.
 In text mode, informational output can precede the `Run:` counts line, followed by one line per warning.
 With `--json`, stdout contains only an object with a `run` field; with `--silent`, there is no output.
-The read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only` do not refuse a
+The read-only inventory verbs (`--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run `prune`) and `--scan-only` do not refuse a
 partial discovery: they scan the repositories that were discovered, mark the output as partial (see
 [Partial discovery](#partial-discovery-of-the-inventory-verbs)) and exit 5. Machine-wide `prune --apply` still refuses
 a partial or unusable discovery with exit 3, and the read-only inventory verbs exit 3 only when discovery is `Unusable`
@@ -236,7 +236,7 @@ Run: created=2 refreshed=2 skipped=0
 
 Use `git-wizard --json` for strict JSON report output. Ordinary report compact output is
 `git-wizard --json --minified`. Bare `--minified` without `--json` exits 2 with a usage error.
-Automation modes (`--sweep`, `tags`, `branches`, `prune`) are always JSON and accept `--minified`.
+Automation modes (`--sweep`, `tags`, `branches`, `remotes`, `contains`, `prune`) are always JSON and accept `--minified`.
 Each option has one spelling: an unknown option such as `--summary`, `--print-minified`,
 `--not` or a single-dash long option (`-paths`) exits 2 with a usage error.
 
@@ -247,9 +247,9 @@ Each option has one spelling: an unknown option such as `--summary`, `--print-mi
 | `0` | All repos clean, pushed, and not behind their remote |
 | `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable, and `--scan-only` when discovery is unusable |
 | `2` | Command-line parsing or usage errors |
-| `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
+| `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches`, `remotes`, `contains` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
 | `4` | The report could not be written (to `~/.GitWizard/report.json`, `--save-path`, or the `--merge` target). An error diagnostic is written to stderr and no report is emitted on stdout |
-| `5` | A machine-wide `--sweep`, `tags`, `branches`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
+| `5` | A machine-wide `--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
 
 Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
@@ -258,7 +258,7 @@ it clears the repository list and publishes an empty report.
 
 ## Partial discovery of the inventory verbs
 
-`--sweep`, `tags`, `branches` and dry-run `prune` without `--paths` scan the repositories that discovery found even
+`--sweep`, `tags`, `branches`, `remotes`, `contains` and dry-run `prune` without `--paths` scan the repositories that discovery found even
 when a configured search path does not exist or subtrees were access-denied (including readable siblings under a walked
 root whose other subtrees were access-denied). Such a run exits `5` and its JSON gains a top-level `Discovery` object,
 omitted from a complete run. `--scan-only` prints the discovered paths and exits `5` the same way (`1` when discovery
@@ -351,6 +351,75 @@ The automation-focused sweep is a separate contract from the cached report above
 | `Remotes` | `string[]` | Successfully queried remote names that still hold this tag |
 | `Error` | `string` | Optional sanitized error if the repository could not be inspected or a remote tag lookup failed (records the first failure; omitted when null) |
 
+## Remote inventory output (`remotes`)
+
+`git-wizard remotes` scans repositories, linked worktrees, initialized submodule checkouts and module directories without fetching. `--match` is a case-insensitive glob by default; `--regex` selects an unanchored, case-insensitive .NET regular expression. Fetch and push URLs are matched after credential removal, and only matching remotes are listed. Tracked changes set `Dirty`; untracked files and submodule changes do not. Module directories have no `Dirty` value.
+
+```json
+{
+  "SchemaVersion": "1.0",
+  "MatchPattern": "*/old-namespace/*",
+  "MatchKind": "glob",
+  "Repositories": [
+    {
+      "Path": "/work/repo-a",
+      "Kind": "repository",
+      "Remotes": [
+        { "Name": "origin", "Url": "https://forge.example/old-namespace/repo.git" }
+      ],
+      "CurrentBranch": "main",
+      "Dirty": false
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `MatchKind` | `string` | `glob` or `regex` |
+| `Repositories` | `RepositoryRemoteItem[]` | Path-sorted repositories with at least one matching remote, or an unreadable repository |
+| `Kind` | `string` | `repository`, `worktree`, `submodule` or `module-directory` |
+| `Remotes` | `RemoteInventoryInfo[]` | Matching remotes with `Name`, credential-stripped `Url` and optional `PushUrl` |
+| `CurrentBranch` | `string` | Current local branch; null for detached HEAD |
+| `Dirty` | `bool` | Whether tracked files differ; omitted for bare repositories and module directories |
+| `Error` | `string` | Optional repository-local inspection or status error |
+
+## Commit containment output (`contains`)
+
+`git-wizard contains <REVISION>...` resolves each argument independently in each object store. Full-length object ids use in-process object-database presence checks whenever LibGit2Sharp can open the repository; no branch walk or git process occurs for an absent object. Orphan module directories whose missing working copy prevents that open use `git cat-file -t` for presence and type before any branch walk. Short ids and refs are resolved per repository. Only present objects are listed. Commits then use `git for-each-ref --contains` over local heads only. Linked worktrees share one result and appear in `SharedBy`. Borrowed alternate objects count as present. No match and no network access are both successful outcomes.
+
+```json
+{
+  "SchemaVersion": "1.0",
+  "Requested": ["main"],
+  "Results": [
+    {
+      "Argument": "main",
+      "Repositories": [
+        {
+          "Path": "/work/repo-a",
+          "SharedBy": ["/work/repo-a-linked"],
+          "Sha": "d670460b4b4aece5915caf5c68d12f560a9fe3e4",
+          "Branches": ["main"],
+          "BranchWalk": "complete"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `Requested` | `string[]` | Arguments in command-line order |
+| `Results` | `ContainsResult[]` | One result per argument |
+| `Repositories` | `ContainsRepositoryItem[]` | Object stores holding the resolved object; empty means found nowhere |
+| `SharedBy` | `string[]` | Other worktree paths sharing this object store |
+| `Sha` | `string` | Resolved full object id |
+| `Branches` | `string[]` | Local branches reaching a commit; empty for other object types or tag-only commits |
+| `BranchWalk` | `string` | `complete`, `timeout` or `failed`; a failed walk never means absent |
+| `Error` | `string` | Optional inspection or branch-walk error |
+
 ## Prune output (`prune`)
 
 `git-wizard prune` uses the same base-branch resolution and merge tiers as `branches`. It is a dry run unless `--apply` is passed. `--branches` / `--stashes` limit it to one kind; neither means both. With `--apply` it deletes merged branches and drops merged stashes. Linked worktrees are handled once with their main checkout.
@@ -403,7 +472,7 @@ Each confirmed drop prints `Dropped stash@{n} (<sha>); restore with: git -C '<re
 
 ## Branch inventory output (`branches`)
 
-The inventory commands (`--sweep`, `tags`, `branches`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
+The inventory commands (`--sweep`, `tags`, `branches`, `remotes`, `contains`, `prune`) omit members whose value is null, so `BaseBranch`, `MergedBy`, `UpstreamBranch` and `Error` are absent rather than null when unset.
 
 `git-wizard branches` inspects every clone for local branches and stashes, comparing against the specified base branch (`--not-merged <base>`) or each repository's default branch. The default prefers `refs/remotes/origin/HEAD`, then `origin/main`, `origin/master`, `origin/develop`, then local main/master/develop, then the checked-out branch, so a stale local `main` is not the comparison point; the local counterpart of a remote base is omitted unless it has unpushed commits (`UniqueCommitCount > 0`). It calculates upstream tracking divergence and a `UniqueCommitCount` that proves zero data loss before branch deletion. `--local-only` keeps branches with `UniqueCommitCount > 0` and `MergedBy` null, and only unmerged stashes. Schema 1.1 added `MergedBy` and `Stashes`.
 

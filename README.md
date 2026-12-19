@@ -45,7 +45,7 @@ shown. Use `git-wizard --json > report.json` for a strict JSON report, or add
 report execution; report warnings are retained in the report's `run.warnings` array.
 `--save-path` always writes JSON, and `--silent` suppresses successful console output
 without suppressing saved run metadata. `--no-refresh` displays the cached generation's
-run metadata. Automation commands (`--sweep`, `tags`, `branches`) continue to emit their
+run metadata. Automation commands (`--sweep`, `tags`, `branches`, `remotes`, `contains`) continue to emit their
 existing JSON schemas and accept their existing compact-output flag.
 
 Before pushing source changes, run `bash tools/ci-preflight.sh --all` to execute
@@ -322,6 +322,13 @@ It emits stable JSON containing each repository path, dirty tracked files, local
 Scan every clone on the machine (including submodule checkouts and nested worktrees) under the configured search paths and ignored paths:
 
 ```bash
+# Find clones, worktrees, submodules and module directories by remote URL
+git-wizard remotes --match '*/old-namespace/*'
+git-wizard remotes --match 'forge[.]example/.*/retired' --regex
+
+# Prove which local object stores hold commits and which local branches reach them
+git-wizard contains 0123456789abcdef0123456789abcdef01234567 main
+
 # Inventory matching tags and verify whether they still exist on any remote
 git-wizard tags -m 'archive/*'
 
@@ -357,7 +364,9 @@ git-wizard tags -m 'archive/2026-01' --minified
 # Output: {"SchemaVersion":"1.0","MatchPattern":"archive/2026-01","Repositories":[]}
 ```
 
-See the [tag and branch inventory schemas](docs/report-schema.md#tag-inventory-output-tags) for schema documentation.
+`remotes` and `contains` are read-only and never fetch. Remote output includes the current branch and tracked-only dirty state. `contains` checks object presence before walking branches, deduplicates linked worktrees into `SharedBy`, and exits 0 with an empty repository list when an object is found nowhere.
+
+See the [inventory schemas](docs/report-schema.md#tag-inventory-output-tags), including [remote](docs/report-schema.md#remote-inventory-output-remotes) and [commit containment](docs/report-schema.md#commit-containment-output-contains), for JSON details.
 
 ### Preview a PR build
 

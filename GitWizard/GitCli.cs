@@ -9,7 +9,7 @@ namespace GitWizard;
 /// start, timed out or exited non-zero. Status callers own their fallback warning;
 /// other operations log failures here according to their invocation mode.
 /// </summary>
-internal sealed record GitCliResult(bool Succeeded, string Output);
+internal sealed record GitCliResult(bool Succeeded, string Output, bool TimedOut = false);
 
 /// <summary>
 /// Runs the git CLI for repository operations and large-repository status queries.
@@ -68,6 +68,11 @@ internal static class GitCli
     internal static GitCliResult RunStatus(Repository repository, params string[] arguments) =>
         RunCore(repository, logNonZeroExit: false, arguments, statusOutput: true);
 
+    internal static GitCliResult RunGitDirectory(string gitDirectory, params string[] arguments) =>
+        // Orphan module scans use the same synchronous GitCli contract as repository scans.
+        RunCoreAsync(null, logNonZeroExit: false, arguments, gitDirectoryOverride: gitDirectory)
+            .GetAwaiter().GetResult();
+
     internal static GitCliResult RunIndexRefresh(Repository repository) =>
         RunCore(repository, logNonZeroExit: true, ["update-index", "--refresh"], indexRefresh: true);
 
@@ -86,7 +91,7 @@ internal static class GitCli
     }
 
     static async Task<GitCliResult> RunCoreAsync(Repository? repository, bool logNonZeroExit, string[] arguments,
-        bool statusOutput = false, bool indexRefresh = false)
+        bool statusOutput = false, bool indexRefresh = false, string? gitDirectoryOverride = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -98,17 +103,22 @@ internal static class GitCli
             CreateNoWindow = true
         };
         ClearRepositoryEnvironment(startInfo);
-
         var workingDirectory = repository?.Info.WorkingDirectory;
         if (!string.IsNullOrEmpty(workingDirectory))
         {
             startInfo.ArgumentList.Add("-C");
             startInfo.ArgumentList.Add(workingDirectory);
         }
-        else if (repository is not null)
+        else if (repository is not null || gitDirectoryOverride is not null)
         {
             startInfo.ArgumentList.Add("--git-dir");
-            startInfo.ArgumentList.Add(Path.GetFullPath(repository.Info.Path));
+            startInfo.ArgumentList.Add(Path.GetFullPath(gitDirectoryOverride ?? repository?.Info.Path ??
+                throw new InvalidOperationException("Git directory is unavailable.")));
+            if (gitDirectoryOverride is not null)
+            {
+                startInfo.ArgumentList.Add("--work-tree");
+                startInfo.ArgumentList.Add(Path.GetFullPath(gitDirectoryOverride));
+            }
         }
 
         foreach (var argument in arguments)
@@ -117,9 +127,9 @@ internal static class GitCli
         }
 
         var commandLine = $"git {string.Join(' ', arguments)}";
-        if (repository is not null)
+        if (repository is not null || gitDirectoryOverride is not null)
         {
-            commandLine += $" ({workingDirectory ?? repository.Info.Path})";
+            commandLine += $" ({workingDirectory ?? gitDirectoryOverride ?? repository?.Info.Path})";
         }
 
         try
@@ -185,7 +195,7 @@ internal static class GitCli
             }
 
             // Do not wait again: an exited parent can leave descendants holding its pipes.
-            return new GitCliResult(false, string.Empty);
+            return new GitCliResult(false, string.Empty, TimedOut: true);
         }
 
         var error = await errorOutput.ConfigureAwait(false);

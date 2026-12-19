@@ -31,7 +31,7 @@ static partial class CliParser
 
         var rootOptions = SetupOptions(app);
         CommandOption[] rootOnlyOptions = [.. app.Options.Where(option => option != helpOption && option != versionOption)];
-        SubcommandHandle[] subcommands = [SetupTagsCommand(app), SetupBranchesCommand(app), SetupPruneCommand(app)];
+        SubcommandHandle[] subcommands = [SetupTagsCommand(app), SetupBranchesCommand(app), SetupPruneCommand(app), SetupRemotesCommand(app), SetupContainsCommand(app)];
         foreach (var subcommand in subcommands)
         {
             subcommand.Application.Out = app.Out;

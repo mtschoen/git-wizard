@@ -1,7 +1,6 @@
 # CLI options
 
-Run `git-wizard --help`, `git-wizard tags --help`, `git-wizard branches --help`
-or `git-wizard prune --help` for command-specific usage. This is the canonical
+Run `git-wizard --help` or `git-wizard <subcommand> --help` for command-specific usage. This is the canonical
 flag list. `AgentInstructionsTests` checks it against parser source and help.
 
 ## Root command
@@ -38,12 +37,15 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 
 ## Inventory subcommands
 
-`tags`, `branches` and `prune` share paths, filter, save-path, config-path, minified,
+`tags`, `branches`, `prune`, `remotes` and `contains` share paths, filter, save-path, config-path, minified,
 no-mft, verbose, silent and help from the table above. Those root options mean the same before or after the subcommand: `git-wizard --no-mft tags` equals `git-wizard tags --no-mft`. A value given in both places resolves to the one after the subcommand. Any other root option before a subcommand, such as `git-wizard --watch tags`, exits 2 naming the option and the subcommand.
 
 | Flag | Command | Meaning |
 | --- | --- | --- |
 | `--match` | tags | Tag glob (`-m`), default `*`. |
+| `--match` | remotes | Remote URL glob (`-m`), default `*`; matches credential-stripped fetch and push URLs case-insensitively. |
+| `--regex` | remotes | Treat the match pattern as an unanchored .NET regular expression instead of a glob. |
+| `REVISION...` | contains | One or more required positional object ids, short ids or refs. Missing revisions are a parse error. |
 | `--not-merged` | branches | Keep only branches not merged into the supplied branch (a value is required). Without the flag no merged filter is applied and each repository's default branch is the divergence base. |
 | `--local-only` | branches | Keep unmerged branches with commits on no remote-tracking ref, and unmerged stashes. |
 | `--branches` | prune | Consider local branches (neither flag means branches and stashes). |

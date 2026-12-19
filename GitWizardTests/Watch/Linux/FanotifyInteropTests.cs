@@ -272,6 +272,103 @@ public class FanotifyInteropTests
         }
     }
 
+    [TestCase(128)]
+    [TestCase(1500)]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void ReadLink_ExistingSymbolicLink_ReturnsItsTarget(int targetLength)
+    {
+        using var directory = new TempDirectory();
+        var linkPath = Path.Combine(directory.Path, "link");
+        var target = new string('x', targetLength);
+        Directory.CreateSymbolicLink(linkPath, target);
+
+        var result = FanotifyNative.Instance.ReadLink(linkPath);
+
+        Assert.That(result, Is.EqualTo(target));
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void ReadLink_MissingPath_ReturnsNull()
+    {
+        using var directory = new TempDirectory(create: false);
+
+        var result = FanotifyNative.Instance.ReadLink(directory.Path);
+
+        Assert.That(result, Is.Null);
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void TryReadFilesystemIdentifier_IdentifiesDirectoryFilesystems()
+    {
+        using var directory = new TempDirectory();
+        var first = new FanotifyNativeCallResult(-1, 0);
+        var second = new FanotifyNativeCallResult(-1, 0);
+        var sharedMemory = new FanotifyNativeCallResult(-1, 0);
+        try
+        {
+            first = FanotifyNative.Instance.OpenDirectory(directory.Path);
+            second = FanotifyNative.Instance.OpenDirectory(directory.Path);
+            sharedMemory = FanotifyNative.Instance.OpenDirectory("/dev/shm");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(first.Value, Is.GreaterThanOrEqualTo(0), $"errno {first.ErrorNumber}");
+                Assert.That(second.Value, Is.GreaterThanOrEqualTo(0), $"errno {second.ErrorNumber}");
+                Assert.That(sharedMemory.Value, Is.GreaterThanOrEqualTo(0), $"errno {sharedMemory.ErrorNumber}");
+            }
+
+            var firstRead = FanotifyNative.Instance.TryReadFilesystemIdentifier(first.Value, out var firstIdentifier);
+            var secondRead = FanotifyNative.Instance.TryReadFilesystemIdentifier(second.Value, out var secondIdentifier);
+            var sharedMemoryRead = FanotifyNative.Instance.TryReadFilesystemIdentifier(
+                sharedMemory.Value,
+                out var sharedMemoryIdentifier);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstRead, Is.True);
+                Assert.That(secondRead, Is.True);
+                Assert.That(sharedMemoryRead, Is.True);
+                Assert.That(secondIdentifier, Is.EqualTo(firstIdentifier));
+                Assert.That(sharedMemoryIdentifier, Is.Not.EqualTo(firstIdentifier));
+            }
+        }
+        finally
+        {
+            if (first.Value >= 0)
+            {
+                FanotifyNative.Instance.Close(first.Value);
+            }
+
+            if (second.Value >= 0)
+            {
+                FanotifyNative.Instance.Close(second.Value);
+            }
+
+            if (sharedMemory.Value >= 0)
+            {
+                FanotifyNative.Instance.Close(sharedMemory.Value);
+            }
+        }
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void TryReadFilesystemIdentifier_InvalidDescriptor_ReturnsFalse()
+    {
+        var read = FanotifyNative.Instance.TryReadFilesystemIdentifier(-1, out var identifier);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(read, Is.False);
+            Assert.That(identifier, Is.Zero);
+        }
+    }
+
     [Test]
     [Category("RequiresRoot")]
     [Platform("Linux")]

@@ -29,7 +29,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     readonly Dictionary<string, (GitWizardRepository Repository, CancellationTokenSource ExpireCts, long SequenceNumber)> _pendingDeletedRepos = new();
     readonly Dictionary<string, long> _pendingCreateSequenceNumbers = new();
     readonly ScanErrorChangeFilter _reportedLiveScanErrors = new();
-    readonly HashSet<string> _inFlightLiveRefreshes = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _inFlightLiveRefreshes = new(WatchPath.StringComparer);
     long _liveEventSequenceNumber;
     long _liveRunSequenceNumber;
 

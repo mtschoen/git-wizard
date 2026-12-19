@@ -363,6 +363,52 @@ public class MainViewModelLiveStartupTests
         dispatcher.Drain();
     }
 
+    [TestCase(false, IncludePlatform = "Linux", TestName = "ToggleLiveAsync_StartupInventory_AddsCaseDistinctPosixRepository_Issue1104")]
+    [TestCase(true, TestName = "ToggleLiveAsync_StartupInventory_KeepsOneWindowsRepositoryAcrossCaseVariants_Issue1104")]
+    public async Task ToggleLiveAsync_StartupInventory_UsesPathSyntaxForCaseComparison(bool windowsSyntax)
+    {
+        using var parent = new TempDirectory();
+        using var lastRepository = TempRepoFixture.CreateWithInitialCommit();
+        var root = windowsSyntax && !OperatingSystem.IsWindows() ? "C:/git-wizard-test" : parent.Path;
+        var listedPath = Path.Combine(root, "repo");
+        var discoveredPath = Path.Combine(root, "Repo");
+        if (!windowsSyntax)
+        {
+            LibGit2Sharp.Repository.Init(listedPath);
+            LibGit2Sharp.Repository.Init(discoveredPath);
+        }
+
+        var inventoryPaths = windowsSyntax
+            ? new[] { discoveredPath, lastRepository.Path }
+            : [listedPath, discoveredPath, lastRepository.Path];
+        var source = new ScriptedVolumeChangeSource { KeepWatching = true };
+        var dispatcher = new QueuedUiDispatcher();
+        var viewModel = TestViewModels.Create(dispatcher: dispatcher);
+        var starting = Task.CompletedTask;
+        try
+        {
+            viewModel.RepositoryList.AddRepository(Repo(listedPath), streaming: false);
+            viewModel.LiveWatch.IsElevated = () => false;
+            viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+            viewModel.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
+                FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken, inventoryPaths);
+
+            starting = viewModel.LiveWatch.ToggleLiveAsync();
+            // Startup adds paths in inventory order. The last row arrives even if the case variant was skipped.
+            await dispatcher.DrainUntilAsync(() => viewModel.RepositoryList.RepositoryMap.ContainsKey(lastRepository.Path));
+            string[] expectedPaths = windowsSyntax
+                ? [listedPath, lastRepository.Path]
+                : [listedPath, discoveredPath, lastRepository.Path];
+            Assert.That(viewModel.RepositoryList.Repositories.Select(row => row.WorkingDirectory),
+                Is.EquivalentTo(expectedPaths));
+        }
+        finally
+        {
+            await viewModel.DisposeAsync();
+            await starting;
+        }
+    }
+
     [Test]
     public async Task ToggleLiveAsync_StartupUnusable_SurfacesErrorAndPreservesPriorRows()
     {

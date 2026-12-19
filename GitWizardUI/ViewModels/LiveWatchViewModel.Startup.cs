@@ -110,7 +110,7 @@ public sealed partial class LiveWatchViewModel
         {
             var current = _repositoryList.AllRepositories.Select(node => node.WorkingDirectory).ToArray();
             var membership = RepositoryDiscoveryCoordinator.ReconcilePaths(current, inventory);
-            var membershipSet = new HashSet<string>(membership, StringComparer.OrdinalIgnoreCase);
+            var membershipSet = new HashSet<string>(membership, WatchPath.StringComparer);
             foreach (var path in current)
             {
                 if (!membershipSet.Contains(path))
@@ -119,7 +119,7 @@ public sealed partial class LiveWatchViewModel
                 }
             }
 
-            var currentSet = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
+            var currentSet = new HashSet<string>(current, WatchPath.StringComparer);
             addedPaths = [.. membership.Where(path => !currentSet.Contains(path))];
         }).ConfigureAwait(false);
 

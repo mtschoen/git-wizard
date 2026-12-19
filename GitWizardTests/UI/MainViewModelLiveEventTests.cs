@@ -677,6 +677,56 @@ public class MainViewModelLiveEventTests
     }
 
     [Test]
+    [Platform("Linux")]
+    public async Task ApplyLiveEvent_Changed_RefreshesCaseDistinctPosixRepositoryWhileSiblingIsInFlight_Issue1104()
+    {
+        using var parent = new TempDirectory();
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var upperPath = Path.Combine(parent.Path, "Repo");
+        var lowerPath = Path.Combine(parent.Path, "repo");
+        LibGit2Sharp.Repository.Init(upperPath);
+        Directory.Move(fixture.Path, lowerPath);
+        await File.WriteAllTextAsync(Path.Combine(lowerPath, "untracked.txt"), "pending");
+
+        using var releaseRefresh = new ManualResetEventSlim();
+        var clock = new ParkedRefreshClock(releaseRefresh);
+        var upperRepository = new GitWizardRepository(upperPath) { RefreshClock = clock };
+        var lowerRepository = new GitWizardRepository(lowerPath);
+        await using var viewModel = NewViewModel();
+        viewModel.RepositoryList.AddRepository(upperRepository, streaming: false);
+        viewModel.RepositoryList.AddRepository(lowerRepository, streaming: false);
+
+        var upperRefresh = viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(upperPath, RepositoryChangeKind.Changed));
+        try
+        {
+            await clock.Entered;
+            await viewModel.LiveWatch.ApplyLiveEventAsync(new RepositoryChangeEvent(lowerPath, RepositoryChangeKind.Changed));
+            Assert.That(viewModel.RepositoryList.RepositoryMap[lowerPath].DisplayText, Does.Contain("*"));
+        }
+        finally
+        {
+            releaseRefresh.Set();
+            await upperRefresh;
+        }
+    }
+
+    sealed class ParkedRefreshClock(ManualResetEventSlim release) : TimeProvider
+    {
+        readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public override DateTimeOffset GetUtcNow() => FixedTime.Offset;
+
+        public override long GetTimestamp()
+        {
+            _entered.TrySetResult();
+            release.Wait();
+            return 0;
+        }
+    }
+
+    [Test]
     public async Task ApplyLiveEvent_Renamed_IsNoOp()
     {
         var viewModel = NewViewModel();

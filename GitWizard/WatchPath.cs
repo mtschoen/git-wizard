@@ -5,7 +5,7 @@ namespace GitWizard;
 /// Syntax is retained explicitly so normalization cannot turn Windows-rooted paths into
 /// paths that are later mistaken for POSIX paths.
 /// </summary>
-readonly record struct WatchPath
+public readonly record struct WatchPath
 {
     WatchPath(string original, string comparison, bool isWindows, string? volume)
     {

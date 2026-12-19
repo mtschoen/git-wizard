@@ -5,7 +5,7 @@ namespace GitWizard;
 internal static class RepositoryIndexStatEvidence
 {
     // One stat-dirty file with unchanged content is direct evidence of a stale cache.
-    internal const int MinimumStaleStatEntries = 1;
+    const int MinimumStaleStatEntries = 1;
 
     internal static bool HasStaleEntries(Repository repository)
     {

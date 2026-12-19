@@ -2,7 +2,6 @@ using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using GitWizard.Discovery;
-using JetBrains.Annotations;
 
 namespace GitWizard.Watch;
 
@@ -52,17 +51,14 @@ public sealed partial class RepositoryWatchService
     /// Immutable snapshot of initial scan failures and subsequent watch failures, keyed by drive.
     /// A failed watch does not imply that the drive's index is unavailable for queries.
     /// </summary>
-    [UsedImplicitly]
     public IReadOnlyDictionary<string, string> ScanErrors { get { lock (_errorsLock) { return _scanErrors; } } }
 
-    [UsedImplicitly]
     public IReadOnlyCollection<JournalWarning> ScanWarnings { get { lock (_errorsLock) { return _scanWarnings; } } }
 
     /// <summary>
     /// Immutable snapshot of the drives whose index block could not store a journal change and
     /// has not been rescanned. Changes raise <see cref="ScanWarningsChanged"/>.
     /// </summary>
-    [UsedImplicitly]
     public IReadOnlyCollection<CapacityWarning> CapacityWarnings { get { lock (_errorsLock) { return _capacityWarnings; } } }
 
     public RepositoryWatchService(

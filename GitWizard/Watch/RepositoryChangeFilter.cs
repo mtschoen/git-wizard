@@ -128,7 +128,7 @@ public sealed partial class RepositoryChangeFilter
                         return (RepositoryChangeKind.Created, parent.Original);
                     }
 
-                    TryClassifyCreatedBareCandidate(path, out createdBareCandidate);
+                    createdBareCandidate = GetCreatedBareCandidateRoot(path);
                     return null;
                 }
             case VolumeEntryKind.Deleted:

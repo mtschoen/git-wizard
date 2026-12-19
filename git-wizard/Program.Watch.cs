@@ -89,7 +89,7 @@ public static partial class Program
         }
 
         var service = new RepositoryWatchService(startup);
-        var stopped = await RunWatchLoopAsync(service, stdout.WriteLine, writer, token).ConfigureAwait(false);
+        var stopped = await RunWatchLoopAsync(service, writer, token).ConfigureAwait(false);
         return stopped ? 1 : 0;
     }
 

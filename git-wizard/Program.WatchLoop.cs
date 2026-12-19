@@ -15,12 +15,11 @@ public static partial class Program
         CancellationToken cancellationToken,
         bool verbose = false,
         TimeProvider? clock = null) =>
-        RunWatchLoopAsync(service, writeLine,
+        RunWatchLoopAsync(service,
             new WatchLineWriter(writeLine, verbose, clock ?? TimeProvider.System), cancellationToken);
 
     internal static async Task<bool> RunWatchLoopAsync(
-        RepositoryWatchService service, Action<string> writeLine,
-        WatchLineWriter writer, CancellationToken cancellationToken)
+        RepositoryWatchService service, WatchLineWriter writer, CancellationToken cancellationToken)
     {
         var stopped = false;
         var reported = new ScanErrorChangeFilter();

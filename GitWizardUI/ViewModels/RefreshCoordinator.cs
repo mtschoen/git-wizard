@@ -347,7 +347,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             // outcome leaves the coordinator's reconciled list (and the prior entries) intact.
             if (repositoryPaths == null && publishable)
             {
-                // Never cancelled: a write abandoned halfway would truncate the cached repository list.
+                // Finish publication even if refresh is cancelled. An interrupted save leaves the previous list intact.
                 await LocalFiles.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None).ConfigureAwait(false);
             }
 

@@ -1,4 +1,3 @@
-using JetBrains.Annotations;
 using MFTLib;
 using MFTLib.Index;
 
@@ -131,6 +130,6 @@ public sealed record VolumeArmResult
         JournalWarnings = journalWarnings;
     }
 
-    [UsedImplicitly] public IReadOnlyDictionary<string, string> Errors { get; init; }
-    [UsedImplicitly] public IReadOnlyList<JournalWarning> JournalWarnings { get; init; }
+    public IReadOnlyDictionary<string, string> Errors { get; init; }
+    public IReadOnlyList<JournalWarning> JournalWarnings { get; init; }
 }

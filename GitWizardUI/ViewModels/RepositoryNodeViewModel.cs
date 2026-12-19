@@ -213,7 +213,7 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
         }
         else if (!string.IsNullOrEmpty(Repository.RefreshError))
         {
-            Status = Repository.RefreshError.Contains("Timed out") ? RefreshStatus.Timeout : RefreshStatus.Error;
+            Status = Repository.RefreshError.Contains("Timed out", StringComparison.Ordinal) ? RefreshStatus.Timeout : RefreshStatus.Error;
         }
         else if (Repository.HasSubmoduleIssues)
         {

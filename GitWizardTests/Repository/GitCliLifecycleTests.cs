@@ -123,6 +123,18 @@ public class GitCliLifecycleTests
     }
 
     [Test]
+    public void RunIndexRefresh_WithModifiedTrackedFile_DiscardsOutputAndSucceeds_Issue1162()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        using var repository = new Repository(fixture.Path);
+        File.WriteAllText(Path.Combine(fixture.Path, "README.md"), "modified content");
+
+        var result = GitCli.RunIndexRefresh(repository);
+
+        Assert.That(result, Is.EqualTo(new GitCliResult(true, string.Empty)));
+    }
+
+    [Test]
     public void Run_WhenGitExitsNormally_DrainsBothOutputPipes_Issue1131()
     {
         using var directory = new TempDirectory();

@@ -165,16 +165,20 @@ internal static class GitCli
         }
 
         // Drain both pipes while git runs so a large output cannot block it until the timeout.
-        var outputBuilder = new StringBuilder();
+        StringBuilder? outputBuilder = null;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(TimeoutMilliseconds), timeProvider);
-        var errorOutput = process.StandardError.ReadToEndAsync(timeout.Token);
+        var cancellationToken = timeout.Token;
+        var errorOutput = process.StandardError.ReadToEndAsync(cancellationToken);
+        using var outputToDiscard = indexRefresh ? process.StandardOutput : null;
+        var outputDrain = outputToDiscard?.BaseStream.CopyToAsync(Stream.Null, cancellationToken) ?? Task.CompletedTask;
         Task<string>? rawOutput = null;
         if (statusOutput)
         {
-            rawOutput = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            rawOutput = process.StandardOutput.ReadToEndAsync(cancellationToken);
         }
-        else
+        else if (!indexRefresh)
         {
+            outputBuilder = new StringBuilder();
             process.OutputDataReceived += (_, args) => AppendLine(outputBuilder, args.Data);
             process.BeginOutputReadLine();
         }
@@ -182,10 +186,10 @@ internal static class GitCli
         string output;
         try
         {
-            var exitAndErrors = Task.WhenAll(process.WaitForExitAsync(timeout.Token), errorOutput);
-            var raw = await ReadProcessOutputAsync(exitAndErrors, rawOutput ?? Task.FromResult(string.Empty),
-                timeout.Token).ConfigureAwait(false);
-            output = statusOutput ? raw : outputBuilder.ToString();
+            var exitAndDrains = Task.WhenAll(process.WaitForExitAsync(cancellationToken), errorOutput, outputDrain);
+            var raw = await ReadProcessOutputAsync(exitAndDrains, rawOutput ?? Task.FromResult(string.Empty),
+                cancellationToken).ConfigureAwait(false);
+            output = outputBuilder?.ToString() ?? raw;
         }
         catch (OperationCanceledException)
         {

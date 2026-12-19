@@ -335,6 +335,89 @@ public class PrunerStashTests
     public void ParseDroppedStashSha_AcceptsOnlyAFullLowercaseObjectId(string output, string? expected) =>
         Assert.That(Pruner.ParseDroppedStashSha(output), Is.EqualTo(expected));
 
+    [Test]
+    public void Apply_StashListFailure_StopsEveryDropAndKeepsBothStashes()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        StashLandedEdit(scenario, "first.txt", "first");
+        StashLandedEdit(scenario, "second.txt", "second");
+        var stashes = scenario.StashShas();
+        scenario.Git("config", "log.date", "invalid-date-format");
+        var attempts = new List<string>();
+
+        var report = Pruner.Run([scenario.Path], new PruneOptions(Branches: false, Apply: true)
+        {
+            BeforeDelete = candidate => attempts.Add(candidate.Name)
+        }, TextWriter.Null);
+
+        scenario.Git("config", "--unset", "log.date");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(report.Candidates.Select(candidate => candidate.SkipReason),
+                Is.All.EqualTo(PruneSkipReasons.StashDropsStopped));
+            Assert.That(report.Errors.Single().Error, Does.Contain("Could not list stashes"));
+            Assert.That(attempts, Is.Empty);
+            Assert.That(scenario.StashShas(), Is.EqualTo(stashes));
+        }
+    }
+
+    [Test]
+    public void Apply_ArchiveRefFailure_StopsEveryDropAndKeepsBothStashes()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        StashLandedEdit(scenario, "first.txt", "first");
+        StashLandedEdit(scenario, "second.txt", "second");
+        var stashes = scenario.StashShas();
+        var hookPath = Path.Combine(scenario.Path, ".git", "hooks", "reference-transaction");
+        File.WriteAllText(hookPath, "#!/bin/sh\nif [ \"$1\" = prepared ] && grep -q 'refs/git-wizard/stash-archive/'; then\n  git config core.abbrev invalid\n  exit 1\nfi\nexit 0\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hookPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var attempts = new List<string>();
+        var report = Pruner.Run([scenario.Path], new PruneOptions(Branches: false, Apply: true)
+        {
+            BeforeDelete = candidate => attempts.Add(candidate.Name)
+        }, TextWriter.Null);
+
+        scenario.Git("config", "--unset", "core.abbrev");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(report.Candidates.Select(candidate => candidate.SkipReason),
+                Is.All.EqualTo(PruneSkipReasons.StashDropsStopped));
+            Assert.That(report.Errors.Single().Error, Does.Contain("Could not create " + ArchivePrefix));
+            Assert.That(attempts, Is.Empty);
+            Assert.That(scenario.StashShas(), Is.EqualTo(stashes));
+            Assert.That(scenario.RefTargets(ArchivePrefix), Is.Empty);
+        }
+    }
+
+    [Test]
+    public void Apply_StashMissingBeforeDrop_SkipsItWithoutDroppingAnotherStash()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        StashLandedEdit(scenario, "landed.txt", "landed");
+        var mergedSha = scenario.StashShas().Single();
+        scenario.Git("update-ref", DroppedPrefix + mergedSha, mergedSha);
+        var hookPath = Path.Combine(scenario.Path, ".git", "hooks", "reference-transaction");
+        File.WriteAllText(hookPath, "#!/bin/sh\nif [ \"$1\" = prepared ] && grep -q 'refs/git-wizard/stash-dropped/'; then\n  rm -f .git/refs/stash .git/logs/refs/stash\nfi\nexit 0\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hookPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var report = Pruner.Run([scenario.Path], new PruneOptions(Branches: false, Apply: true), TextWriter.Null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Find(report, "stash@{0}").SkipReason, Is.EqualTo(PruneSkipReasons.StashMissing));
+            Assert.That(report.Errors, Is.Empty);
+            Assert.That(scenario.StashShas(), Is.Empty);
+            Assert.That(scenario.RefTargets(ArchivePrefix), Is.Empty);
+        }
+    }
+
     [TestCase("stash@{1}", false)]
     [TestCase("stash@{1}", true)]
     [TestCase("stash@{1}^2", false)]

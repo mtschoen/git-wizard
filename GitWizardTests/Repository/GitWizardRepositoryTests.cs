@@ -278,6 +278,20 @@ public class GitWizardRepositoryTests
 
     [Category("Slow")]
     [Test]
+    public void IsPublishReady_NestedUnhealthySubmodule_IsFalse()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddInitializedSubmodule("external/libfoo");
+        var parent = new GitWizardRepository(fixture.Path);
+        parent.Refresh();
+        parent.Submodules!.Values.Single()!.SubmoduleHealth["nested"] =
+            new SubmoduleHealthInfo { Status = SubmoduleHealthStatus.WrongRef };
+
+        Assert.That(parent.IsPublishReady, Is.False);
+    }
+
+    [Category("Slow")]
+    [Test]
     public void IsPublishReady_HealthySubmodule_IsTrue()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

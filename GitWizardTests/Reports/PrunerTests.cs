@@ -173,6 +173,43 @@ public class PrunerTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Apply_WorktreeListFailure_SkipsMergedBranchWithoutDeletingIt(bool afterInspection)
+    {
+        using var scenario = CreateWithSquashMergedBranch("merged");
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        using var emptyPath = new TempDirectory("gw-empty-path-");
+        var emptyPathValue = emptyPath.Path;
+        var options = new PruneOptions(Stashes: false, Apply: true)
+        {
+            BeforeDelete = afterInspection
+                ? _ => Environment.SetEnvironmentVariable("PATH", emptyPathValue)
+                : null
+        };
+        if (!afterInspection)
+        {
+            Environment.SetEnvironmentVariable("PATH", emptyPath.Path);
+        }
+
+        try
+        {
+            var report = Pruner.Run([scenario.Path], options, TextWriter.Null);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(Find(report, "merged").Action, Is.EqualTo(PruneCandidate.Skipped));
+                Assert.That(Find(report, "merged").SkipReason, Is.EqualTo(PruneSkipReasons.WorktreeListFailed));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+        }
+
+        Assert.That(scenario.HasBranch("merged"), Is.True);
+    }
+
     [Test]
     public void Apply_RestoreHint_IsShellSafeForSingleQuoteInBranchName()
     {

@@ -177,9 +177,36 @@ public static class RepositoryInventory
                 }
             }
         }
+        catch (LibGit2SharpException exception) when (SplitRepositoryIndex.IsUnsupported(exception))
+        {
+            CollectSplitIndexSubmodules(repository, repositoryPath, allClones);
+        }
         catch (Exception exception)
         {
             GitWizardLog.LogException(exception, $"Exception enumerating submodules for {repositoryPath}");
+        }
+    }
+
+    static void CollectSplitIndexSubmodules(Repository repository, string repositoryPath, HashSet<string> allClones)
+    {
+        var workingDirectory = repository.Info.WorkingDirectory ?? repositoryPath;
+        var index = SplitRepositoryIndex.Read(repository);
+        var declared = GitWizardRepository.ParseGitmodules(workingDirectory).Values;
+        var paths = declared.Concat(index.GitlinkPaths).Union(SplitRepositoryIndex.ReadHeadGitlinkPaths(repository),
+            StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (GitWizardRepository.ReadSplitIndexSubmoduleHead(workingDirectory, path) != null)
+                {
+                    CollectCloneAndDescendants(Path.Combine(workingDirectory, path), allClones);
+                }
+            }
+            catch (Exception exception)
+            {
+                GitWizardLog.LogException(exception, $"Exception reading submodule for {repositoryPath}");
+            }
         }
     }
 }

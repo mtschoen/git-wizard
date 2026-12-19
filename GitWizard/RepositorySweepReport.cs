@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -6,7 +7,7 @@ namespace GitWizard;
 /// Compact repository-safety inventory for automation and fleet sweeps.
 /// </summary>
 [Serializable]
-public sealed class RepositorySweepReport : IPartialDiscoveryReport
+public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
 {
     public const string CurrentSchemaVersion = "1.0";
 
@@ -66,9 +67,38 @@ public sealed class RepositorySweepReport : IPartialDiscoveryReport
             FileStatus.Unreadable |
             FileStatus.Conflicted;
 
-        return [.. repository.RetrieveStatus()
+        RepositoryStatus status;
+        try
+        {
+            status = repository.RetrieveStatus();
+        }
+        catch (LibGit2SharpException exception) when (SplitRepositoryIndex.IsUnsupported(exception))
+        {
+            return CollectSplitIndexDirtyTrackedFiles(repository);
+        }
+
+        return [.. status
             .Where(entry => (entry.State & trackedChanges) != 0)
             .Select(entry => entry.FilePath)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
+    }
+
+    // Status -z emits the destination first and a second NUL field for rename/copy sources.
+    [GeneratedRegex(@"\G(?:(?:[RC][^\x00]|[^\x00][RC]) (?<path>[^\x00]+)\x00[^\x00]+\x00|[^RC\x00]{2} (?<path>[^\x00]+)\x00)")]
+    private static partial Regex TrackedStatusPattern();
+
+    static List<string> CollectSplitIndexDirtyTrackedFiles(Repository repository)
+    {
+        var result = GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+            "--renames", "--untracked-files=no", "--ignore-submodules=none");
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException("Git could not retrieve status for the split index.");
+        }
+
+        return [.. TrackedStatusPattern().Matches(result.Output)
+            .Select(match => match.Groups[1].Value)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
     }

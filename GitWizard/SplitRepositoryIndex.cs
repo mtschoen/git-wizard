@@ -15,15 +15,22 @@ internal sealed partial class SplitRepositoryIndex(ILookup<string, Match> gitlin
             _ = repository.Index;
             return false;
         }
-        catch (LibGit2SharpException exception) when (exception.Message == UnsupportedLinkExtension)
+        catch (LibGit2SharpException exception) when (IsUnsupported(exception))
         {
             return true;
         }
     }
 
-    // git ls-files --stage -z: mode, object ID, stage, tab, then the verbatim path.
+    internal static bool IsUnsupported(LibGit2SharpException exception) =>
+        exception.Message == UnsupportedLinkExtension;
+
+    // SHA-1 git ls-files --stage -z: mode, object ID, stage, tab, then the verbatim path.
+    // SHA-256 repository support is tracked in issue 493.
     [GeneratedRegex(@"(?:\A|\x00)160000 ([0-9a-f]{40}) ([0-3])\t([^\x00]+)(?=\x00)")]
     private static partial Regex GitlinkPattern();
+
+    [GeneratedRegex(@"(?:\A|\x00)160000 commit [0-9a-f]{40}\t([^\x00]+)(?=\x00)")]
+    private static partial Regex HeadGitlinkPattern();
 
     internal static SplitRepositoryIndex Read(Repository repository)
     {
@@ -33,15 +40,40 @@ internal sealed partial class SplitRepositoryIndex(ILookup<string, Match> gitlin
             throw new InvalidOperationException("Git could not read the split index (ls-files --stage).");
         }
 
+        var ignoreCase = GitCli.RunQuiet(repository, "config", "--type=bool", "--get", "core.ignorecase");
+        var comparer = ignoreCase.Succeeded && ignoreCase.Output.Trim() == "true"
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
         return new SplitRepositoryIndex(GitlinkPattern().Matches(result.Output)
-            .ToLookup(match => match.Groups[3].Value, StringComparer.Ordinal));
+            .ToLookup(match => match.Groups[3].Value, comparer));
     }
 
     internal IEnumerable<string> GitlinkPaths => gitlinks.Select(group => group.Key);
 
-    internal ObjectId? GetGitlink(string path)
+    internal string? GetGitlinkPath(string path) => gitlinks[path].FirstOrDefault()?.Groups[3].Value;
+
+    internal (string? Path, ObjectId? Commit) GetGitlink(string path)
     {
-        var match = gitlinks[path].FirstOrDefault(match => match.Groups[2].ValueSpan[0] == '0');
-        return match == null ? null : new ObjectId(match.Groups[1].Value);
+        // ls-files sorts entries at a path by stage. A conflict has no stage zero.
+        var match = gitlinks[path].FirstOrDefault();
+        return match == null
+            ? default
+            : (match.Groups[3].Value, match.Groups[2].ValueSpan[0] == '0' ? new ObjectId(match.Groups[1].Value) : null);
+    }
+
+    internal static IEnumerable<string> ReadHeadGitlinkPaths(Repository repository)
+    {
+        if (repository.Head.Tip == null)
+        {
+            return [];
+        }
+
+        var result = GitCli.RunStatus(repository, "ls-tree", "-r", "-z", "HEAD");
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException("Git could not read gitlinks from HEAD (ls-tree).");
+        }
+
+        return HeadGitlinkPattern().Matches(result.Output).Select(match => match.Groups[1].Value);
     }
 }

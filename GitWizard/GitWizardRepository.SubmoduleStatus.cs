@@ -61,10 +61,17 @@ public partial class GitWizardRepository
         var head = repository.Head.Tip;
         foreach (var path in ParseGitmodules(WorkingDirectory ?? string.Empty).Values.Distinct(StringComparer.Ordinal))
         {
-            var headEntry = head?[path];
+            var (splitPath, splitCommit) = splitIndex?.GetGitlink(path) ?? default;
+            if (splitPath != null && splitCommit == null)
+            {
+                HasPendingChanges = true;
+                continue;
+            }
+
+            var headEntry = head?[splitPath ?? path];
             var indexEntry = splitIndex == null ? repository.Index[path] : null;
             var headCommit = headEntry?.Mode == Mode.GitLink ? headEntry.Target.Id : null;
-            var indexCommit = indexEntry?.Mode == Mode.GitLink ? indexEntry.Id : splitIndex?.GetGitlink(path);
+            var indexCommit = indexEntry?.Mode == Mode.GitLink ? indexEntry.Id : splitCommit;
             if (Equals(headCommit, indexCommit))
             {
                 continue;

@@ -35,11 +35,16 @@ public class InventoryWalkTests
     }
 
     [Category("Slow")]
-    [Test]
-    public void ExpandAllClonePaths_IncludesRootRepoAndSubmoduleCheckout()
+    [TestCase(false)]
+    [TestCase(true, TestName = "ExpandAllClonePaths_IncludesSplitIndexSubmoduleCheckout_Issue1178")]
+    public void ExpandAllClonePaths_IncludesRootRepoAndSubmoduleCheckout(bool splitIndex)
     {
         using var repo = TempRepoFixture.CreateWithInitialCommit();
         var submoduleDir = repo.AddInitializedSubmodule("external/sub");
+        if (splitIndex)
+        {
+            TempRepoFixture.RunGit(repo.Path, "update-index", "--split-index");
+        }
 
         var expanded = RepositoryInventory.ExpandAllClonePaths([repo.Path]);
 

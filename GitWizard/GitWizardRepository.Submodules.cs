@@ -73,7 +73,7 @@ public partial class GitWizardRepository
             // scan the whole index and the HEAD tree for gitlinks, which dominates refresh on repositories
             // with hundreds of thousands of entries; a by-name lookup is a config read plus a binary search.
             var declared = ParseGitmodules(workingDirectory);
-            RemoveUndeclaredSubmodules(workingDirectory, declared.Values);
+            RemoveUndeclaredSubmodules(workingDirectory, splitIndex, declared.Values);
             SortedDictionary<string, GitWizardRepository?>? submodulesMap = null;
             foreach (var (name, declaredPath) in declared)
             {
@@ -84,11 +84,11 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                var relativePath = submodule?.Path ?? declaredPath;
+                var relativePath = submodule?.Path ?? splitIndex?.GetGitlinkPath(declaredPath) ?? declaredPath;
                 var path = SubmoduleKey(workingDirectory, relativePath);
                 var workDirCommit = splitIndex == null
                     ? submodule?.WorkDirCommitId
-                    : ReadSplitIndexSubmoduleHead(repository, relativePath, splitIndex.GetGitlink(relativePath));
+                    : ReadSplitIndexSubmoduleHead(workingDirectory, relativePath);
                 submodulesMap ??= Submodules ??= new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal);
                 var submoduleRepository = GetOrCreateSubmoduleRepository(path, workDirCommit, updateHandler, submodulesMap);
                 if (submoduleRepository == null)
@@ -120,14 +120,16 @@ public partial class GitWizardRepository
         return refreshedKeys;
     }
 
-    void RemoveUndeclaredSubmodules(string workingDirectory, IEnumerable<string> declaredPaths)
+    void RemoveUndeclaredSubmodules(string workingDirectory, SplitRepositoryIndex? splitIndex,
+        IEnumerable<string> declaredPaths)
     {
         if (Submodules == null)
         {
             return;
         }
 
-        var declaredKeys = declaredPaths.Select(path => SubmoduleKey(workingDirectory, path)).ToHashSet(StringComparer.Ordinal);
+        var declaredKeys = declaredPaths.Select(path => SubmoduleKey(workingDirectory, splitIndex?.GetGitlinkPath(path) ?? path))
+            .ToHashSet(StringComparer.Ordinal);
         lock (Submodules)
         {
             foreach (var key in Submodules.Keys.Where(key => !declaredKeys.Contains(key)).ToArray())
@@ -255,17 +257,24 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                var splitCommit = splitIndex?.GetGitlink(path);
+                var (splitPath, splitCommit) = splitIndex?.GetGitlink(path) ?? default;
+                if (splitPath != null && splitCommit == null)
+                {
+                    // Unmerged stages identify a gitlink but don't specify a resolved commit.
+                    continue;
+                }
+
                 var isIndexed = splitIndex == null ? repository.Index[path]?.Mode == Mode.GitLink : splitCommit != null;
-                var info = new SubmoduleHealthInfo { Path = path };
+                var checkoutPath = splitPath ?? path;
+                var info = new SubmoduleHealthInfo { Path = checkoutPath };
 
                 if (isIndexed)
                 {
                     var submodule = splitIndex == null ? repository.Submodules[name] : null;
                     var workDirCommit = splitIndex == null
                         ? submodule?.WorkDirCommitId
-                        : ReadSplitIndexSubmoduleHead(repository, path, splitCommit);
-                    EvaluateCheckedOutSubmodule(repository, path, splitCommit ?? submodule?.IndexCommitId, workDirCommit, info);
+                        : ReadSplitIndexSubmoduleHead(workingDirectory, checkoutPath);
+                    EvaluateCheckedOutSubmodule(repository, checkoutPath, splitCommit ?? submodule?.IndexCommitId, workDirCommit, info);
                 }
                 else
                 {
@@ -275,7 +284,7 @@ public partial class GitWizardRepository
 
                 if (info.Status != SubmoduleHealthStatus.Healthy)
                 {
-                    SubmoduleHealth[path] = info;
+                    SubmoduleHealth[checkoutPath] = info;
                 }
             }
 
@@ -308,17 +317,19 @@ public partial class GitWizardRepository
         }
     }
 
-    static ObjectId? ReadSplitIndexSubmoduleHead(Repository repository, string path, ObjectId? indexCommit)
+    internal static ObjectId? ReadSplitIndexSubmoduleHead(string workingDirectory, string path)
     {
-        // Require a Git-recorded path before using the .gitmodules declaration to open a checkout.
-        // HEAD also covers a still-initialized child whose gitlink is staged for removal.
-        if (indexCommit == null && repository.Head.Tip?[path]?.Mode != Mode.GitLink)
+        // Declarations without a gitlink still identify checkouts, but cannot name paths outside the parent.
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) ||
+            path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(segment => segment is "." or ".."))
         {
             return null;
         }
 
-        var childPath = Path.Combine(repository.Info.WorkingDirectory, path);
-        if (!Repository.IsValid(childPath))
+        var childPath = Path.Combine(workingDirectory, path);
+        var marker = Path.Combine(childPath, ".git");
+        if ((!File.Exists(marker) && !Directory.Exists(marker)) || !Repository.IsValid(childPath))
         {
             return null;
         }
@@ -365,7 +376,7 @@ public partial class GitWizardRepository
     /// Parse <c>.gitmodules</c> into a map of submodule name to declared path. Returns an
     /// empty map when the file is absent.
     /// </summary>
-    static Dictionary<string, string> ParseGitmodules(string workingDirectory)
+    internal static Dictionary<string, string> ParseGitmodules(string workingDirectory)
     {
         var result = new Dictionary<string, string>();
         var gitmodulesPath = Path.Combine(workingDirectory, ".gitmodules");

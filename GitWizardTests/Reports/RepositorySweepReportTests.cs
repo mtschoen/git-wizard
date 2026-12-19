@@ -40,6 +40,29 @@ public class RepositorySweepReportTests
     }
 
     [Test]
+    [Category("Slow")]
+    public void Scan_SplitIndexReportsDirtyTrackedFiles_Issue1178()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var child = fixture.AddInitializedSubmodule("external/dep");
+        fixture.AppendCommit("M  original.txt");
+        TempRepoFixture.RunGit(fixture.Path, "mv", "--", "M  original.txt", "renamed.txt");
+        fixture.ModifyTrackedFile("README.md");
+        fixture.AddStagedFile("added.txt");
+        fixture.AddUntrackedFile("scratch.txt");
+        File.WriteAllText(Path.Combine(child, "lib.txt"), "dirty submodule");
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+
+        var item = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Error, Is.Null);
+            Assert.That(item.DirtyTrackedFiles, Is.EqualTo(["README.md", "added.txt", "external/dep", "renamed.txt"]));
+        }
+    }
+
+    [Test]
     public void Scan_LocalBranches_CountsOnlyCommitsAbsentFromEveryRemote()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

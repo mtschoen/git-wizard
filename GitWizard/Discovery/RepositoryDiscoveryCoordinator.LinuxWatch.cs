@@ -117,11 +117,6 @@ public partial class RepositoryDiscoveryCoordinator
         return null;
     }
 
-    bool RepositoryExists(string root) =>
-        Dependencies.CandidateExists(root, RepositoryCandidateKind.Ordinary) ||
-        Dependencies.CandidateExists(root, RepositoryCandidateKind.GitFile) ||
-        Dependencies.CandidateExists(root, RepositoryCandidateKind.Bare);
-
     static WatchStartupResult CreateUnmarkedLinuxStartup(VolumeArmResult armResult, DiscoveryAccumulator accumulator,
         HashSet<string> absentRetainedRoots)
     {
@@ -189,7 +184,8 @@ public partial class RepositoryDiscoveryCoordinator
                 continue;
             }
 
-            if (RepositoryExists(root) && CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, root))
+            if (RepositoryCandidateProbe.ExistsAny(dependencies.CandidateExists, root) &&
+                CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, root))
             {
                 accumulator.Paths.Add(root);
             }

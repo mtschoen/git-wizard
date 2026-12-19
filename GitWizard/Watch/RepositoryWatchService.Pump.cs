@@ -305,7 +305,7 @@ public sealed partial class RepositoryWatchService
         {
             if (createdRoots.Contains(candidate) ||
                 filter.ContainsExactRepositoryRoot(candidate) ||
-                !LooksLikeRepository(candidate) ||
+                !RepositoryCandidateProbe.ExistsAny(CandidateExists, candidate) ||
                 !AdmitsOnDisk(filter, candidate))
             {
                 continue;
@@ -327,9 +327,4 @@ public sealed partial class RepositoryWatchService
         var candidate = WatchPath.Parse(rootPath);
         return filter.AdmitsWithinSearchRoot(candidate, DiskHiddenAncestors.For(candidate));
     }
-
-    bool LooksLikeRepository(string path) =>
-        CandidateExists(path, RepositoryCandidateKind.Ordinary) ||
-        CandidateExists(path, RepositoryCandidateKind.GitFile) ||
-        CandidateExists(path, RepositoryCandidateKind.Bare);
 }

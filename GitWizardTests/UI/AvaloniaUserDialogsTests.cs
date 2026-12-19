@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using GitWizardUI.Services;
@@ -26,64 +25,45 @@ public class AvaloniaUserDialogsTests
         Assert.That(result, Is.False);
     }
 
-    [Test]
-    public void ConfirmAsync_FromWorker_OpensModalOnUiThread()
+    [AvaloniaTest]
+    public async Task ConfirmAsync_FromWorker_OpensModalOnUiThread()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(DialogTestApplication));
-        session.Dispatch(async () =>
+        var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var owner = new Window();
+        desktop.MainWindow = owner;
+        owner.Show();
+        try
         {
-            var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
-            var owner = new Window();
-            desktop.MainWindow = owner;
-            owner.Show();
-            try
-            {
-                var dialogs = new AvaloniaUserDialogs();
-                var invocation = await Task.Run(() => (Confirmation: dialogs.ConfirmAsync("Confirm", "Message"),
-                    IsOnUiThread: Dispatcher.UIThread.CheckAccess()));
-                Dispatcher.UIThread.RunJobs();
-
-                using (Assert.EnterMultipleScope())
-                {
-                    Assert.That(invocation.IsOnUiThread, Is.False);
-                    Assert.That(owner.OwnedWindows, Has.Count.EqualTo(1), invocation.Confirmation.Exception?.ToString());
-                    Assert.That(invocation.Confirmation.IsCompleted, Is.False);
-                }
-                owner.OwnedWindows.Single().Close();
-                Assert.That(await invocation.Confirmation, Is.False);
-                return true;
-            }
-            finally
-            {
-                owner.Close();
-            }
-        }, CancellationToken.None).GetAwaiter().GetResult();
-    }
-
-    [Test]
-    public void ShowAlertAsync_WhenDisplayFails_PropagatesException()
-    {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(DialogTestApplication));
-        session.Dispatch(async () =>
-        {
-            var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
-            var owner = new Window();
-            owner.Close();
-            desktop.MainWindow = owner;
-
             var dialogs = new AvaloniaUserDialogs();
-            await Assert.ThatAsync(() => dialogs.ShowAlertAsync("Title", "Message"),
-                Throws.InvalidOperationException.With.Message.Contains("closed owner"));
-            return true;
-        }, CancellationToken.None).GetAwaiter().GetResult();
+            var invocation = await Task.Run(() => (Confirmation: dialogs.ConfirmAsync("Confirm", "Message"),
+                IsOnUiThread: Dispatcher.UIThread.CheckAccess()));
+            Dispatcher.UIThread.RunJobs();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(invocation.IsOnUiThread, Is.False);
+                Assert.That(owner.OwnedWindows, Has.Count.EqualTo(1), invocation.Confirmation.Exception?.ToString());
+                Assert.That(invocation.Confirmation.IsCompleted, Is.False);
+            }
+            owner.OwnedWindows.Single().Close();
+            Assert.That(await invocation.Confirmation, Is.False);
+        }
+        finally
+        {
+            owner.Close();
+        }
     }
 
-    public sealed class DialogTestApplication : Application
+    [AvaloniaTest]
+    public Task ShowAlertAsync_WhenDisplayFails_PropagatesException()
     {
-        public override void RegisterServices()
-        {
-            ApplicationLifetime = new ClassicDesktopStyleApplicationLifetime();
-            base.RegisterServices();
-        }
+        var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var owner = new Window();
+        owner.Close();
+        desktop.MainWindow = owner;
+
+        var dialogs = new AvaloniaUserDialogs();
+        return Assert.ThatAsync(() => dialogs.ShowAlertAsync("Title", "Message"),
+            Throws.InvalidOperationException.With.Message.Contains("closed owner"));
     }
 }

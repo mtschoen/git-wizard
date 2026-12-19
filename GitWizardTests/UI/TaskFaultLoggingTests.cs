@@ -1,5 +1,5 @@
 using Avalonia.Controls;
-using Avalonia.Headless;
+using Avalonia.Headless.NUnit;
 using Avalonia.Interactivity;
 using GitWizard;
 using GitWizardUI.Services;
@@ -84,33 +84,29 @@ public class TaskFaultLoggingTests
         Assert.DoesNotThrowAsync(async () => await fault.RunAndLogFaults("Toggling Live watch"));
     }
 
+    [AvaloniaTest]
     [TestCase("SettingsButton", "Opening Settings", typeof(SettingsWindow))]
     [TestCase("ErrorsButton", "Opening the error log", typeof(ErrorLogWindow))]
-    public void DialogClick_WhenOwnerIsNotVisible_LogsOpeningFailureAndClosesDialog(
+    public async Task DialogClick_WhenOwnerIsNotVisible_LogsOpeningFailureAndClosesDialog(
         string buttonName, string operation, Type dialogType)
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
         var messages = new List<string?>();
         GitWizardLog.LogMethod = messages.Add;
 
-        session.Dispatch(async () =>
-        {
-            // Showing MainWindow starts a repository refresh. Leave it unshown so Avalonia
-            // rejects the dialog's owner before returning the lifetime task.
-            await using var window = new MainWindow();
-            var button = window.FindControl<Button>(buttonName)!;
-            var closedWindows = new List<Type>();
-            using var closed = Window.WindowClosedEvent.AddClassHandler<Window>(
-                (dialog, _) => closedWindows.Add(dialog.GetType()));
+        // Showing MainWindow starts a repository refresh. Leave it unshown so Avalonia
+        // rejects the dialog's owner before returning the lifetime task.
+        await using var window = new MainWindow();
+        var button = window.FindControl<Button>(buttonName)!;
+        var closedWindows = new List<Type>();
+        using var closed = Window.WindowClosedEvent.AddClassHandler<Window>(
+            (dialog, _) => closedWindows.Add(dialog.GetType()));
 
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.DoesNotThrow(() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
-                Assert.That(messages, Has.Some.Contains($"{operation} failed."));
-                Assert.That(messages, Has.Some.Contains("non-visible owner"));
-                Assert.That(closedWindows, Has.Count.EqualTo(1).And.All.EqualTo(dialogType));
-            }
-            return true;
-        }, CancellationToken.None).GetAwaiter().GetResult();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.DoesNotThrow(() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+            Assert.That(messages, Has.Some.Contains($"{operation} failed."));
+            Assert.That(messages, Has.Some.Contains("non-visible owner"));
+            Assert.That(closedWindows, Has.Count.EqualTo(1).And.All.EqualTo(dialogType));
+        }
     }
 }

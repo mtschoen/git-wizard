@@ -64,7 +64,7 @@ public sealed class RemoteInventoryReport : IPartialDiscoveryReport
             {
                 return ModuleDirectories.IsModuleDirectoryPath(path)
                     ? ScanOrphanModule(path, matchPattern, regex)
-                    : null;
+                    : OmitIfGitEntryAccessible(path);
             }
 
             using var repository = ModuleDirectories.Open(path);
@@ -112,6 +112,45 @@ public sealed class RemoteInventoryReport : IPartialDiscoveryReport
         {
             item.Error = exception.Message;
             return item;
+        }
+    }
+
+    static RepositoryRemoteItem? OmitIfGitEntryAccessible(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var gitPath = Path.Combine(path, ".git");
+        if (File.Exists(gitPath))
+        {
+            using var _ = File.Open(gitPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return null;
+        }
+
+        if (!Directory.Exists(gitPath))
+        {
+            return null;
+        }
+
+        using var entries = Directory.EnumerateFileSystemEntries(gitPath).GetEnumerator();
+        _ = entries.MoveNext();
+
+        var headPath = Path.Combine(gitPath, "HEAD");
+        if (Directory.Exists(headPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var _ = File.Open(headPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return null;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 

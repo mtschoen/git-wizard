@@ -242,7 +242,77 @@ public class RemoteInventoryReportTests
 
         var report = RemoteInventoryReport.Scan([repository.Path]);
 
-        Assert.That(report.Repositories.Single().Error, Is.Not.Empty);
+        var item = report.Repositories.Single();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Path, Is.EqualTo(repository.Path));
+            Assert.That(item.Error, Is.Not.Empty);
+        }
+    }
+
+    [Test]
+    public void Scan_NonRepositories_AreOmitted()
+    {
+        using var temp = new TempDirectory();
+        var plainDirectory = Path.Combine(temp.Path, "plain");
+        Directory.CreateDirectory(plainDirectory);
+        var nonexistentDirectory = Path.Combine(temp.Path, "missing");
+
+        var emptyGitParent = Path.Combine(temp.Path, "empty-git-dir");
+        Directory.CreateDirectory(Path.Combine(emptyGitParent, ".git"));
+
+        var danglingGitFileParent = Path.Combine(temp.Path, "dangling-git-file");
+        Directory.CreateDirectory(danglingGitFileParent);
+        File.WriteAllText(Path.Combine(danglingGitFileParent, ".git"), "gitdir: nonexistent");
+
+        var report = RemoteInventoryReport.Scan([plainDirectory, nonexistentDirectory, " ", string.Empty, emptyGitParent, danglingGitFileParent]);
+
+        Assert.That(report.Repositories, Is.Empty);
+    }
+
+    [Test]
+    public void Scan_NonTraversableGitDirectoryOnUnix_ReportsErrorInsteadOfOmitting()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Unix file mode bits are not enforced on Windows.");
+            return;
+        }
+
+        using var repository = GitScenarioRepo.Create();
+        repository.Git("remote", "add", "origin", "https://forge.invalid/team/project.git");
+        var gitPath = Path.Combine(repository.Path, ".git");
+        var originalMode = File.GetUnixFileMode(gitPath);
+        File.SetUnixFileMode(gitPath, UnixFileMode.UserRead);
+        try
+        {
+            var blocked = false;
+            try
+            {
+                using var _ = File.OpenRead(Path.Combine(gitPath, "HEAD"));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                blocked = true;
+            }
+
+            if (!blocked)
+            {
+                Assert.Ignore("This process can traverse a mode-400 directory (for example it runs as root).");
+            }
+
+            var report = RemoteInventoryReport.Scan([repository.Path]);
+            var item = report.Repositories.Single();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(item.Path, Is.EqualTo(repository.Path));
+                Assert.That(item.Error, Is.Not.Empty);
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(gitPath, originalMode);
+        }
     }
 
     [Test]

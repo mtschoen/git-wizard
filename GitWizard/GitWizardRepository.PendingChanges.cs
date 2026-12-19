@@ -9,9 +9,9 @@ public partial class GitWizardRepository
     internal void RefreshPendingChangesStatus(Repository repository, bool deepRefresh,
         int trackedFileThreshold = RepositoryPendingChangesStatus.TrackedFileThreshold,
         Func<Repository, string[], GitCliResult>? runGit = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, SplitRepositoryIndex? splitIndex = null)
     {
-        var clock = timeProvider ?? TimeProvider.System;
+        var clock = timeProvider ?? (splitIndex == null ? TimeProvider.System : RefreshClock);
         try
         {
             try
@@ -27,6 +27,21 @@ public partial class GitWizardRepository
                 if (deepRefresh)
                 {
                     GitCli.RunIndexRefresh(repository);
+                }
+
+                if (splitIndex == null && SplitRepositoryIndex.IsUnsupported(repository))
+                {
+                    splitIndex = SplitRepositoryIndex.Read(repository);
+                }
+
+                if (splitIndex != null)
+                {
+                    if (!TryRefreshCliStatus(repository, runGit, clock, splitIndex))
+                    {
+                        throw new InvalidOperationException("Git could not retrieve status for the split index.");
+                    }
+
+                    return;
                 }
 
                 var routeBySize = repository.Index.Count >= trackedFileThreshold;
@@ -58,7 +73,8 @@ public partial class GitWizardRepository
             }
             finally
             {
-                IndexRefreshReason = new RepositoryIndexRefreshService(clock).Detect(repository, StatusTimeSeconds);
+                IndexRefreshReason = new RepositoryIndexRefreshService(clock).Detect(repository, StatusTimeSeconds,
+                    splitIndex != null);
             }
         }
         catch (Exception exception)
@@ -68,7 +84,7 @@ public partial class GitWizardRepository
     }
 
     bool TryRefreshCliStatus(Repository repository, Func<Repository, string[], GitCliResult>? runGit,
-        TimeProvider clock)
+        TimeProvider clock, SplitRepositoryIndex? splitIndex = null)
     {
         var startTimestamp = clock.GetTimestamp();
         var result = (runGit ?? GitCli.RunStatus)(repository,
@@ -84,7 +100,7 @@ public partial class GitWizardRepository
                 HasPendingChanges = status.IsDirty;
                 NumberOfPendingChanges = status.Count;
                 AddStagedSubmoduleChangesToPendingChanges(repository,
-                    path => status.UntrackedPaths.Contains($"{path}/"), _ => false);
+                    path => status.UntrackedPaths.Contains($"{path}/"), _ => false, splitIndex);
                 StatusTimeSeconds = MeasureSeconds(clock, startTimestamp);
                 return true;
             }
@@ -94,7 +110,7 @@ public partial class GitWizardRepository
             }
         }
 
-        if (!_statusFallbackLogged)
+        if (splitIndex == null && !_statusFallbackLogged)
         {
             _statusFallbackLogged = true;
             GitWizardLog.Log($"Git CLI status unavailable for {WorkingDirectory}; falling back to libgit2",

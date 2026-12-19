@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.RegularExpressions;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -17,10 +16,6 @@ public partial class GitWizardRepository
     const ushort IndexNameLengthMask = 0x0FFF;
     const int IndexReadBufferSize = 65536;
 
-    // git ls-files --stage -z: mode, object ID, stage, then a tab and the verbatim path.
-    [GeneratedRegex(@"(?:\A|\x00)160000 [0-9a-f]+ [0-3]\t([^\x00]+)(?=\x00)")]
-    private static partial Regex SplitIndexGitlinkPathPattern();
-
     /// <summary>
     /// Return every gitlink path (mode <c>0160000</c>) recorded in <paramref name="repository"/>'s
     /// index. Reads the binary <c>.git/index</c> file directly with a pooled 64 KB buffer so large
@@ -30,22 +25,14 @@ public partial class GitWizardRepository
     /// </summary>
     internal static List<string> FindIndexGitlinks(Repository repository)
     {
-        try
+        if (SplitRepositoryIndex.IsUnsupported(repository))
         {
-            if (repository.Index.Count == 0)
-            {
-                return [];
-            }
+            return [.. SplitRepositoryIndex.Read(repository).GitlinkPaths];
         }
-        catch (LibGit2SharpException exception) when (exception.Message == "unsupported mandatory extension: 'link'")
-        {
-            var result = GitCli.RunStatus(repository, "--no-optional-locks", "ls-files", "--stage", "-z");
-            if (!result.Succeeded)
-            {
-                throw;
-            }
 
-            return [.. SplitIndexGitlinkPathPattern().Matches(result.Output).Select(match => match.Groups[1].Value)];
+        if (repository.Index.Count == 0)
+        {
+            return [];
         }
 
         var indexPath = Path.Combine(repository.Info.Path, "index");

@@ -51,8 +51,10 @@ public partial class GitWizardRepository
         private set => field = value ?? new(StringComparer.OrdinalIgnoreCase);
     } = new(StringComparer.OrdinalIgnoreCase);
 
-    HashSet<string> RefreshSubmodules(IUpdateHandler? updateHandler, Repository repository, string workingDirectory, CancellationToken cancellationToken)
+    HashSet<string> RefreshSubmodules(IUpdateHandler? updateHandler, Repository repository, string workingDirectory,
+        out SplitRepositoryIndex? splitIndex, CancellationToken cancellationToken)
     {
+        splitIndex = null;
         var refreshedKeys = new HashSet<string>(StringComparer.Ordinal);
         try
         {
@@ -62,24 +64,33 @@ public partial class GitWizardRepository
                 return refreshedKeys;
             }
 
+            if (SplitRepositoryIndex.IsUnsupported(repository))
+            {
+                splitIndex = SplitRepositoryIndex.Read(repository);
+            }
+
             // Look up each declared submodule by name. Enumerating repository.Submodules would make libgit2
             // scan the whole index and the HEAD tree for gitlinks, which dominates refresh on repositories
             // with hundreds of thousands of entries; a by-name lookup is a config read plus a binary search.
             var declared = ParseGitmodules(workingDirectory);
             RemoveUndeclaredSubmodules(workingDirectory, declared.Values);
-            var declaredNames = declared.Keys;
             SortedDictionary<string, GitWizardRepository?>? submodulesMap = null;
-            foreach (var name in declaredNames)
+            foreach (var (name, declaredPath) in declared)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var submodule = repository.Submodules[name];
-                if (submodule == null)
+                var submodule = splitIndex == null ? repository.Submodules[name] : null;
+                if (splitIndex == null && submodule == null)
                 {
                     continue;
                 }
 
+                var relativePath = submodule?.Path ?? declaredPath;
+                var path = SubmoduleKey(workingDirectory, relativePath);
+                var workDirCommit = splitIndex == null
+                    ? submodule?.WorkDirCommitId
+                    : ReadSplitIndexSubmoduleHead(repository, relativePath, splitIndex.GetGitlink(relativePath));
                 submodulesMap ??= Submodules ??= new SortedDictionary<string, GitWizardRepository?>(StringComparer.Ordinal);
-                var submoduleRepository = GetOrCreateSubmoduleRepository(submodule, workingDirectory, updateHandler, submodulesMap);
+                var submoduleRepository = GetOrCreateSubmoduleRepository(path, workDirCommit, updateHandler, submodulesMap);
                 if (submoduleRepository == null)
                 {
                     continue;
@@ -91,7 +102,7 @@ public partial class GitWizardRepository
                         sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken));
                     if (outcome == RepositoryRefreshOutcome.Success && submoduleRepository.RefreshError == null)
                     {
-                        refreshedKeys.Add(SubmoduleKey(workingDirectory, submodule.Path));
+                        refreshedKeys.Add(path);
                     }
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -134,13 +145,11 @@ public partial class GitWizardRepository
     }
 
     GitWizardRepository? GetOrCreateSubmoduleRepository(
-        Submodule submodule,
-        string workingDirectory,
+        string path,
+        ObjectId? workDirCommit,
         IUpdateHandler? updateHandler,
         SortedDictionary<string, GitWizardRepository?> submodulesMap)
     {
-        var path = SubmoduleKey(workingDirectory, submodule.Path);
-
         GitWizardRepository? submoduleRepository;
         bool hasExisting;
         lock (submodulesMap)
@@ -148,7 +157,7 @@ public partial class GitWizardRepository
             hasExisting = submodulesMap.TryGetValue(path, out submoduleRepository);
         }
 
-        if (submodule.WorkDirCommitId == null)
+        if (workDirCommit == null)
         {
             // Keep an existing child's identity for reinitialization, but leave it out of this pass.
             if (hasExisting)
@@ -219,7 +228,7 @@ public partial class GitWizardRepository
     /// recorded in the index and the state of each checked-out submodule, recording any
     /// mismatches in <see cref="SubmoduleHealth"/>. Healthy submodules are not recorded.
     /// </summary>
-    void CheckSubmoduleHealth(Repository repository, string workingDirectory)
+    void CheckSubmoduleHealth(Repository repository, string workingDirectory, SplitRepositoryIndex? splitIndex)
     {
         HasSubmoduleIssues = false;
         SubmoduleHealth = new SortedDictionary<string, SubmoduleHealthInfo>(StringComparer.OrdinalIgnoreCase);
@@ -246,12 +255,17 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                var isIndexed = repository.Index[path]?.Mode == Mode.GitLink;
+                var splitCommit = splitIndex?.GetGitlink(path);
+                var isIndexed = splitIndex == null ? repository.Index[path]?.Mode == Mode.GitLink : splitCommit != null;
                 var info = new SubmoduleHealthInfo { Path = path };
 
                 if (isIndexed)
                 {
-                    EvaluateCheckedOutSubmodule(repository, name, path, info);
+                    var submodule = splitIndex == null ? repository.Submodules[name] : null;
+                    var workDirCommit = splitIndex == null
+                        ? submodule?.WorkDirCommitId
+                        : ReadSplitIndexSubmoduleHead(repository, path, splitCommit);
+                    EvaluateCheckedOutSubmodule(repository, path, splitCommit ?? submodule?.IndexCommitId, workDirCommit, info);
                 }
                 else
                 {
@@ -265,7 +279,8 @@ public partial class GitWizardRepository
                 }
             }
 
-            AddUndeclaredGitlinks(repository, checkedPaths);
+            var gitlinkPaths = splitIndex?.GitlinkPaths ?? FindIndexGitlinks(repository);
+            AddUndeclaredGitlinks(gitlinkPaths, checkedPaths);
 
             HasSubmoduleIssues = SubmoduleHealth.Count > 0;
         }
@@ -275,9 +290,9 @@ public partial class GitWizardRepository
         }
     }
 
-    void AddUndeclaredGitlinks(Repository repository, HashSet<string> declaredPaths)
+    void AddUndeclaredGitlinks(IEnumerable<string> gitlinkPaths, HashSet<string> declaredPaths)
     {
-        foreach (var path in FindIndexGitlinks(repository))
+        foreach (var path in gitlinkPaths)
         {
             if (declaredPaths.Contains(path))
             {
@@ -293,12 +308,28 @@ public partial class GitWizardRepository
         }
     }
 
-    static void EvaluateCheckedOutSubmodule(Repository repository, string name, string path, SubmoduleHealthInfo info)
+    static ObjectId? ReadSplitIndexSubmoduleHead(Repository repository, string path, ObjectId? indexCommit)
     {
-        var submodule = repository.Submodules[name];
-        var indexCommit = submodule?.IndexCommitId;
-        var workDirCommit = submodule?.WorkDirCommitId;
+        // Require a Git-recorded path before using the .gitmodules declaration to open a checkout.
+        // HEAD also covers a still-initialized child whose gitlink is staged for removal.
+        if (indexCommit == null && repository.Head.Tip?[path]?.Mode != Mode.GitLink)
+        {
+            return null;
+        }
 
+        var childPath = Path.Combine(repository.Info.WorkingDirectory, path);
+        if (!Repository.IsValid(childPath))
+        {
+            return null;
+        }
+
+        using var child = new Repository(childPath);
+        return child.Info.IsBare ? null : child.Head.Tip?.Id;
+    }
+
+    static void EvaluateCheckedOutSubmodule(Repository repository, string path, ObjectId? indexCommit,
+        ObjectId? workDirCommit, SubmoduleHealthInfo info)
+    {
         // No checked-out commit means the submodule was never initialized
         // (e.g. cloned without --recursive).
         if (workDirCommit == null)

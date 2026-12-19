@@ -23,7 +23,7 @@ public sealed class RepositoryIndexRefreshService(TimeProvider? timeProvider = n
     internal Func<string, bool>? CanOpenLockExclusively { get; init; }
     internal Func<Repository, bool>? StaleStatEvidence { get; init; }
 
-    internal RepositoryIndexRefreshReason? Detect(Repository repository, double statusTimeSeconds)
+    internal RepositoryIndexRefreshReason? Detect(Repository repository, double statusTimeSeconds, bool? splitIndex = null)
     {
         if (repository.Info.IsBare)
         {
@@ -38,7 +38,7 @@ public sealed class RepositoryIndexRefreshService(TimeProvider? timeProvider = n
         }
 
         if (statusTimeSeconds > SlowStatusSeconds &&
-            (StaleStatEvidence ?? RepositoryIndexStatEvidence.HasStaleEntries)(repository))
+            (StaleStatEvidence?.Invoke(repository) ?? RepositoryIndexStatEvidence.HasStaleEntries(repository, splitIndex)))
         {
             return RepositoryIndexRefreshReason.StaleIndex;
         }

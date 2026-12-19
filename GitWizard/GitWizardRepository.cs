@@ -323,8 +323,9 @@ public partial class GitWizardRepository
         var workingDirectory = WorkingDirectory ?? string.Empty;
         var phaseIndex = 0;
         HashSet<string> refreshedSubmoduleKeys = [];
-        Step(() => refreshedSubmoduleKeys = RefreshSubmodules(updateHandler, repository, workingDirectory, cancellationToken));
-        Step(() => CheckSubmoduleHealth(repository, workingDirectory));
+        SplitRepositoryIndex? splitIndex = null;
+        Step(() => refreshedSubmoduleKeys = RefreshSubmodules(updateHandler, repository, workingDirectory, out splitIndex, cancellationToken));
+        Step(() => CheckSubmoduleHealth(repository, workingDirectory, splitIndex));
         if (!IsWorktree)
         {
             Step(() => RefreshWorktrees(updateHandler, repository, cancellationToken));
@@ -333,7 +334,7 @@ public partial class GitWizardRepository
         Step(() => RefreshHeadInfo(repository));
         Step(() =>
         {
-            RefreshPendingChangesStatus(repository, deepRefresh);
+            RefreshPendingChangesStatus(repository, deepRefresh, splitIndex: splitIndex);
             AddModifiedSubmodulesToPendingChanges(refreshedSubmoduleKeys);
         });
         Step(() => RefreshRemoteUrls(repository.Network.Remotes.Select(remote => remote.Url)));

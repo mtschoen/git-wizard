@@ -55,15 +55,16 @@ public partial class GitWizardRepository
     /// declared paths, without enumerating the index or asking children for working-tree status.
     /// </summary>
     void AddStagedSubmoduleChangesToPendingChanges(Repository repository,
-        Func<string, bool> isUntrackedPlaceholder, Func<string, bool> hasStagedEntry)
+        Func<string, bool> isUntrackedPlaceholder, Func<string, bool> hasStagedEntry,
+        SplitRepositoryIndex? splitIndex = null)
     {
         var head = repository.Head.Tip;
         foreach (var path in ParseGitmodules(WorkingDirectory ?? string.Empty).Values.Distinct(StringComparer.Ordinal))
         {
             var headEntry = head?[path];
-            var indexEntry = repository.Index[path];
+            var indexEntry = splitIndex == null ? repository.Index[path] : null;
             var headCommit = headEntry?.Mode == Mode.GitLink ? headEntry.Target.Id : null;
-            var indexCommit = indexEntry?.Mode == Mode.GitLink ? indexEntry.Id : null;
+            var indexCommit = indexEntry?.Mode == Mode.GitLink ? indexEntry.Id : splitIndex?.GetGitlink(path);
             if (Equals(headCommit, indexCommit))
             {
                 continue;

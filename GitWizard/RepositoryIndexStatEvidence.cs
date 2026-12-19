@@ -1,14 +1,28 @@
+using System.Text.RegularExpressions;
 using LibGit2Sharp;
 
 namespace GitWizard;
 
-internal static class RepositoryIndexStatEvidence
+internal static partial class RepositoryIndexStatEvidence
 {
     // One stat-dirty file with unchanged content is direct evidence of a stale cache.
     const int MinimumStaleStatEntries = 1;
 
-    internal static bool HasStaleEntries(Repository repository)
+    // Raw diff-files output: two regular-file modes, two object IDs, status, then a NUL-delimited path.
+    [GeneratedRegex(@"(?:\A|\x00):100[0-7]{3} 100[0-7]{3} [0-9a-f]+ [0-9a-f]+ M\x00([^\x00]+)(?=\x00)")]
+    private static partial Regex ModifiedFilePattern();
+
+    // Porcelain v1 has one status column each for the index and the working tree.
+    [GeneratedRegex(@"(?:\A|\x00)[^\x00][^ \x00] ([^\x00]+)(?=\x00)")]
+    private static partial Regex WorkingTreeChangePattern();
+
+    internal static bool HasStaleEntries(Repository repository, bool? splitIndex)
     {
+        if (splitIndex ?? SplitRepositoryIndex.IsUnsupported(repository))
+        {
+            return HasSplitIndexStaleEntries(repository);
+        }
+
         // IndexEntry does not expose stat fields. Git handles index versions, split
         // indexes and stat matching; --name-only does not refresh or write the index.
         var result = GitCli.RunStatus(repository, "--no-optional-locks", "diff-files",
@@ -52,6 +66,30 @@ internal static class RepositoryIndexStatEvidence
         }
 
         return false;
+    }
+
+    static bool HasSplitIndexStaleEntries(Repository repository)
+    {
+        // -0 excludes diffs against conflict stages. Unlike diff-files, status verifies
+        // content with Git's filters. LibGit2Sharp's checkout filters reopen the index.
+        var diff = GitCli.RunStatus(repository, "--no-optional-locks", "diff-files", "-0", "--raw",
+            "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=all", "--diff-filter=M", "--");
+        var candidates = ModifiedFilePattern().Matches(diff.Output);
+        if (!diff.Succeeded || candidates.Count == 0)
+        {
+            return false;
+        }
+
+        var status = GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1",
+            "-z", "--no-renames", "--untracked-files=no", "--ignore-submodules=all");
+        if (!status.Succeeded)
+        {
+            return false;
+        }
+
+        var changedPaths = WorkingTreeChangePattern().Matches(status.Output)
+            .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        return candidates.Any(match => !changedPaths.Contains(match.Groups[1].Value));
     }
 
     static bool ContentMatches(Stream indexed, Stream working)

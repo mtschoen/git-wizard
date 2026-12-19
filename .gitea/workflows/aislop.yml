@@ -84,6 +84,10 @@ jobs:
           else
             python3 ci/verified_tree.py
           fi
+      - name: Ruff lint
+        if: steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh ruff
       - name: Validate aislop fork pin
         if: steps.verified.outputs.run_id == ''
         # Pinned by commit, not a published version - the registry publish

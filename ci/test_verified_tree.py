@@ -338,6 +338,7 @@ class VerifiedTreeTests(unittest.TestCase):
         # workspace steps add a runner.os clause to the same guard.
         aislop_steps = aislop.split("      - name: ")[1:]
         expected_aislop_guards = {
+            "Ruff lint": "steps.verified.outputs.run_id == ''",
             "Validate aislop fork pin": "steps.verified.outputs.run_id == ''",
             "Put the baked Node on PATH (Linux)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
             "Setup MSBuild (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
@@ -358,7 +359,7 @@ class VerifiedTreeTests(unittest.TestCase):
         self.assertEqual(len(aislop_steps) - 1, len(guarded))
         for name, guard in expected_aislop_guards.items():
             self.assertIn(f"        if: {guard}\n", guarded[name], name)
-        for step in ("ci/gates.sh test",):
+        for step in ("ci/gates.sh test", "ci/gates.sh powershell-lint"):
             for block in ci.split("      - name: ")[1:]:
                 if step in block:
                     self.assertIn("steps.verified.outputs.run_id == ''", block, step)

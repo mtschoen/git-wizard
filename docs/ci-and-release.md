@@ -100,6 +100,20 @@ The bar is **0 findings** across every configured analyzer.
 
 - **String comparisons (CA1307)** - `.editorconfig` sets `warning` for the core, CLI, desktop and headless screenshot projects. `TreatWarningsAsErrors` makes an implicit string comparison a build error in those projects.
 
+### Script checks
+
+These checks use tracked repository files and exclude `external/`.
+
+| Local command | CI runner | Check |
+| --- | --- | --- |
+| `bash ci/gates.sh ruff` | Either `platform-agnostic-light` host | Ruff `0.17.1` on `PATH`, using its default lint rules. The direct invocation propagates tool failures as well as findings. |
+| `bash ci/gates.sh powershell-lint` | `windows-latest` | PowerShell 7 (`pwsh` on `PATH`) with PSScriptAnalyzer `1.25.0` on `PSModulePath`. The only enabled rule is `PSAvoidAssignmentToAutomaticVariable`. |
+| `bash ci/gates.sh shellcheck` | `ubuntu-latest` | ShellCheck `0.9.0` on `PATH`, including the extensionless preview scripts. The workflow reports failures without blocking CI. |
+
+Ruff and ShellCheck use fleet-provisioned binaries. Provision PowerShell 7 and
+the pinned module for the runner account before enabling these gates; the jobs
+do not download tools. Missing tools make the corresponding command fail.
+
 ### Formatting and naming
 
 `.editorconfig` defines the canonical C# formatting and naming rules enforced by `dotnet format`, CI, and local on-save hooks.

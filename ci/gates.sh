@@ -37,6 +37,30 @@ case "${1:?gate required}" in
         ;;
     format) dotnet format git-wizard.slnx --verify-no-changes ;;
     inspect) pwsh -NoProfile -File ci/windows-gates.ps1 inspect ;;
+    ruff)
+        if [[ "$(ruff --version)" != 'ruff 0.17.1' ]]; then
+            echo 'Ruff 0.17.1 is required on PATH.' >&2
+            exit 1
+        fi
+        git ls-files --deduplicate -z -- '*.py' '*.pyi' ':(exclude)external/**' |
+            xargs -0 -r ruff check --isolated --no-cache --
+        ;;
+    powershell-lint)
+        if ! command -v pwsh > /dev/null; then
+            echo 'PowerShell 7 and PSScriptAnalyzer 1.25.0 are required.' >&2
+            exit 1
+        fi
+        pwsh -NoProfile -NonInteractive -File ci/powershell-lint.ps1
+        ;;
+    shellcheck)
+        shellcheck_version=$(shellcheck --version)
+        if ! grep -Fxq 'version: 0.9.0' <<< "$shellcheck_version"; then
+            echo 'ShellCheck 0.9.0 is required for the advisory scan.' >&2
+            exit 1
+        fi
+        git ls-files --deduplicate -z -- '*.sh' '*.bash' .preview/up .preview/down ':(exclude)external/**' |
+            xargs -0 -r shellcheck --format=gcc --
+        ;;
     test)
         # Main pushes drop coverage instrumentation (CI_COLLECT_COVERAGE=false); pull requests, merge-train
         # pushes, the nightly run and local runs collect it.

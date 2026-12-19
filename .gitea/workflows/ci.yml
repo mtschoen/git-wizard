@@ -121,6 +121,12 @@ jobs:
         env:
           CONTRACT_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'platform' }}
 
+      - name: ShellCheck report (advisory)
+        if: ${{ !cancelled() && steps.changed-files.outputs.skip_gates != 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: bash ci/gates.sh shellcheck
+
       - name: Upload test results
         if: always() && steps.changed-files.outputs.skip_gates != 'true'
         # Gitea-native action: actions/upload-artifact@v3 uploads are not listed by the
@@ -232,6 +238,11 @@ jobs:
       # No setup-dotnet here: windows-latest is a host-mode runner whose .NET 10 SDK
       # is provisioned on the host (workflow provisioning policy; setup actions are
       # permitted only in Linux containers). VS MSBuild below is located, not installed.
+
+      - name: PowerShell automatic-variable lint
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh powershell-lint
 
       # VS MSBuild is the only toolchain that can compile MFTLib's native C++ vcxproj
       # (file-wizard CI precedent on this runner).

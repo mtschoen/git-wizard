@@ -50,6 +50,21 @@ class AislopWorkflowTests(unittest.TestCase):
         self.assertEqual(1, config.count("    jbExcludeTypes: []"))
         self.assertEqual(1, config.count("    subcommands: [whitespace, style, analyzers]"))
 
+    def test_script_lint_verdicts_issue_1136(self):
+        for workflow, job, command, advisory in (
+            ("aislop.yml", "quality-gate", "ruff", False),
+            ("ci.yml", "test-windows", "powershell-lint", False),
+            ("ci.yml", "test-linux", "shellcheck", True),
+        ):
+            with self.subTest(command=command):
+                lines = job_block(read_lines(f".gitea/workflows/{workflow}"), job)
+                invocation = f"        run: bash ci/gates.sh {command}"
+                self.assertIn(invocation, lines)
+                run = lines.index(invocation)
+                start = max(index for index in range(run) if lines[index].startswith("      - name:"))
+                self.assertEqual(advisory, "        continue-on-error: true" in lines[start:run])
+        self.assertNotIn("ci/gates.sh powershell-lint", "\n".join(read_lines(".gitea/workflows/aislop.yml")))
+
     def test_config_enables_architecture_and_dependency_audit_with_all_rules(self):
         config = read_lines(".aislop/config.yml")
         engines_start = config.index("engines:")

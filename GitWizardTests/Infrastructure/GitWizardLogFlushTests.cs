@@ -117,6 +117,53 @@ public class GitWizardLogFlushTests
         }
     }
 
+    [TestCase(1)]
+    [TestCase(207)]
+    public async Task Log_WhenChannelOverflows_ReportsEvictions_Issue1169(int evictedCount)
+    {
+        using var sandbox = new TestSupport.LocalFilesSandbox();
+        var logFolder = LocalFiles.GetLogFolderPath();
+        Directory.CreateDirectory(logFolder);
+        var writerPaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWriter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalEntryCreated = LocalFiles.LocalEntryCreated;
+        var originalError = Console.Error;
+        await using var stderr = new StringWriter();
+        Console.SetError(stderr);
+        LocalFiles.LocalEntryCreated = () =>
+        {
+            writerPaused.SetResult();
+            releaseWriter.Task.GetAwaiter().GetResult();
+        };
+        try
+        {
+            GitWizardLog.Log("start file writer");
+            await writerPaused.Task;
+            for (var index = 0; index < 1000 + evictedCount; index++)
+            {
+                GitWizardLog.Log($"overflow record {index}.");
+            }
+            Assert.That(stderr.ToString(), Is.Empty, "Producers must not emit the warning.");
+        }
+        finally
+        {
+            releaseWriter.SetResult();
+            GitWizardLog.CloseCurrentLogFile();
+            LocalFiles.LocalEntryCreated = originalEntryCreated;
+            Console.SetError(originalError);
+        }
+
+        var warning = $"[GitWizardLog] Log channel full, dropped {evictedCount} oldest record(s).";
+        var contents = await File.ReadAllTextAsync(Directory.GetFiles(logFolder, "GitWizardLog_*.log").Single());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(contents, Does.Not.Contain($"overflow record {evictedCount - 1}."));
+            Assert.That(contents, Does.Contain($"overflow record {evictedCount}."));
+            Assert.That(contents, Does.Contain(warning));
+            Assert.That(stderr.ToString(), Is.EqualTo(warning + Environment.NewLine));
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Log_WhenChannelIsCompleted_WarnsOncePerHundredRejectedWrites_Issue1131(bool stderrThrows)

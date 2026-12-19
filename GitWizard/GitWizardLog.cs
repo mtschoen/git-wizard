@@ -73,7 +73,9 @@ public static class GitWizardLog
 
     static readonly Lock LogFileLock = new();
     static readonly TimeSpan LogFileLifetime = TimeSpan.FromDays(30);
+    const int LogWriteBatchSize = 100;
     static int _dropWarningCount;
+    static long _evictedLogRecords;
 
     // Async buffered file logging
     internal static Channel<string> _logChannel = CreateLogChannel();
@@ -87,7 +89,7 @@ public static class GitWizardLog
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = false
-        });
+        }, static _ => Interlocked.Increment(ref _evictedLogRecords));
 
     static GitWizardLog()
     {
@@ -266,9 +268,14 @@ public static class GitWizardLog
     {
         try
         {
-            await foreach (var message in reader.ReadAllAsync(token))
+            while (await reader.WaitToReadAsync(token))
             {
-                await WriteMessageAsync(message);
+                for (var index = 0; index < LogWriteBatchSize && reader.TryRead(out var message); index++)
+                {
+                    await WriteMessageAsync(message);
+                }
+
+                await ReportLogEvictionsAsync();
             }
         }
         catch (OperationCanceledException)
@@ -291,6 +298,21 @@ public static class GitWizardLog
                 await localWriter.DisposeAsync();
             }
         }
+    }
+
+    static async ValueTask ReportLogEvictionsAsync()
+    {
+        var evictedCount = Interlocked.Exchange(ref _evictedLogRecords, 0);
+        if (evictedCount == 0)
+        {
+            return;
+        }
+
+        var warning = $"[GitWizardLog] Log channel full, dropped {evictedCount} oldest record(s).";
+        var formattedWarning = string.Format(
+            CultureInfo.InvariantCulture, LogMessageCompositeFormat, DateTime.UtcNow, LogType.Warning, warning);
+        await WriteMessageAsync(formattedWarning);
+        WriteDropWarningToStderr(warning);
     }
 
     static async ValueTask WriteMessageAsync(string message)
@@ -367,8 +389,8 @@ public static class GitWizardLog
     }
 
     /// <summary>
-    /// Queues a formatted message without blocking. A full channel evicts the oldest record;
-    /// a completed channel rejects the new record and triggers a rate-limited warning.
+    /// Queues a formatted message without waiting for space. The file writer reports evictions
+    /// once per drain batch; a completed channel rejects the new record and warns every 100 rejections.
     /// </summary>
     static void LogToFile(string formattedMessage)
     {
@@ -382,9 +404,14 @@ public static class GitWizardLog
             return;
         }
 
+        WriteDropWarningToStderr("[GitWizardLog] Log channel closed, message dropped.");
+    }
+
+    static void WriteDropWarningToStderr(string warning)
+    {
         try
         {
-            Console.Error.WriteLine("[GitWizardLog] Log channel closed, message dropped.");
+            Console.Error.WriteLine(warning);
         }
         catch
         {

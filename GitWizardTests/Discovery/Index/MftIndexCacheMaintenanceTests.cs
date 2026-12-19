@@ -170,6 +170,46 @@ public class MftIndexCacheMaintenanceTests
     }
 
     [Test]
+    public void Clear_LinkedCacheDirectory_SkipsDeletionAndLeavesTargetUntouched()
+    {
+        using var home = new PackedIndexFixture();
+        using var target = new IndexCacheFixture();
+        Directory.CreateDirectory(MftIndexCachePolicy.GetCacheRoot(home.DirectoryPath));
+        Directory.CreateSymbolicLink(MftIndexCachePolicy.GetCacheDirectory(home.DirectoryPath), target.Cache);
+
+        var result = MftIndexCacheMaintenance.Clear(home.DirectoryPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.Deletions, Is.Empty);
+            Assert.That(result.Inventory, Is.Empty);
+            Assert.That(result.Errors, Has.Some.Contains("Skipped linked cache directory"));
+            Assert.That(File.Exists(target.FreePath), Is.True);
+        }
+    }
+
+    [Test, Platform("Win")]
+    public async Task Clear_RetainedBlocks_ReturnsInventoryInOrdinalPathOrder()
+    {
+        using var files = new IndexCacheFixture();
+        File.SetAttributes(files.FreePath, FileAttributes.ReadOnly);
+        try
+        {
+            await using var owner = await files.OpenOwnerAsync();
+
+            var result = MftIndexCacheMaintenance.Clear(files.Home);
+
+            Assert.That(result.Inventory.Select(row => row.File.Path),
+                Is.EqualTo(new[] { files.OwnedPath, files.FreePath }.Order(StringComparer.Ordinal)));
+        }
+        finally
+        {
+            File.SetAttributes(files.FreePath, FileAttributes.Normal);
+        }
+    }
+
+    [Test]
     public void Clear_UnlistableCacheDirectory_ReportsTheDirectoryFailure()
     {
         using var files = new IndexCacheFixture();

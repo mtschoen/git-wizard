@@ -97,6 +97,7 @@ public class DirectoryRootAliasReconciliationTests
         var indices = await Task.WhenAll(
             files.OpenMftIndexAsync(scripted, 'X', RootKey.FromDirectory(expandedAlias)),
             files.OpenMftIndexAsync(scripted, 'Y', RootKey.FromDirectory(expandedFailedRoot)));
+        Assert.That(IndexRootPath.Read(indices[0], cancellationToken), Is.EqualTo(files.TreePath));
         var session = new MftIndexSession(indices, null, [expandedAlias, expandedFailedRoot], new Dictionary<string, string>());
         var listWrites = new List<IReadOnlyList<string>>();
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies

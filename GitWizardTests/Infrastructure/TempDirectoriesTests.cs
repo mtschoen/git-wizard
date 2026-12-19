@@ -3,6 +3,7 @@ using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
+[NonParallelizable]
 public class TempDirectoriesTests
 {
     [Test]
@@ -65,6 +66,35 @@ public class TempDirectoriesTests
         {
             Assert.That(TempDirectories.IsTempPath("/var/tmp/repo-a"), Is.False);
             Assert.That(TempDirectories.IsTempPath("/home/example/repos/repo-a"), Is.False);
+        }
+    }
+
+    [Test, Platform("Win")]
+    public void ExpandConcretePaths_UnreadableProfilesRoot_IgnoresItAndKeepsProcessTemp()
+    {
+        using var temp = new TempDirectory();
+        Assert.That(TempDirectories.IsTempPath(temp.Path), Is.True);
+        var missingDrive = Enumerable.Range('A', 26).Select(value => (char)value)
+            .First(letter => DriveInfo.GetDrives().All(drive => drive.Name[0] != letter));
+        string[] names = ["TEMP", "TMP", "TMPDIR"];
+        var previous = names.Select(name => Environment.GetEnvironmentVariable(name)).ToArray();
+        try
+        {
+            foreach (var name in names)
+            {
+                Environment.SetEnvironmentVariable(name, temp.Path);
+            }
+
+            var expanded = TempDirectories.ExpandConcretePaths($"{missingDrive}:\\");
+
+            Assert.That(expanded, Is.EqualTo([temp.Path]));
+        }
+        finally
+        {
+            for (var index = 0; index < names.Length; index++)
+            {
+                Environment.SetEnvironmentVariable(names[index], previous[index]);
+            }
         }
     }
 

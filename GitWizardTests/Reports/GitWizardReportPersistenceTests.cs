@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using GitWizard;
 using GitWizardTests.TestSupport;
@@ -154,7 +156,7 @@ public class GitWizardReportPersistenceTests
 
         var json = await File.ReadAllTextAsync(path);
         Assert.That(json, Does.Contain(GitWizardReport.CurrentSchemaVersion));
-        var deserialized = System.Text.Json.JsonSerializer.Deserialize<GitWizardReport>(json);
+        var deserialized = JsonSerializer.Deserialize<GitWizardReport>(json);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(deserialized!.SchemaVersion, Is.EqualTo(GitWizardReport.CurrentSchemaVersion));
@@ -206,5 +208,42 @@ public class GitWizardReportPersistenceTests
             Assert.That(files, Has.Length.EqualTo(1));
             Assert.That(files[0], Is.EqualTo(path));
         }
+    }
+
+    [Test]
+    public void OrdinalSortedDictionaryConverter_ReadNullToken_ReturnsNull()
+    {
+        var converter = new OrdinalSortedDictionaryConverter<string>();
+        var reader = new Utf8JsonReader("null"u8);
+        Assert.That(reader.Read(), Is.True);
+
+        var result = converter.Read(ref reader, typeof(SortedDictionary<string, string?>), new JsonSerializerOptions());
+
+        Assert.That(result, Is.Null);
+    }
+
+    [TestCase("{ /* comment */ }", true, true, "Expected PropertyName token")]
+    [TestCase("{\"key\":", false, false, "reading dictionary value")]
+    [TestCase("{", false, false, "reading dictionary.")]
+    public void OrdinalSortedDictionaryConverter_ReadMalformedObject_ThrowsJsonException(
+        string json,
+        bool allowComments,
+        bool isFinalBlock,
+        string expectedMessageFragment)
+    {
+        var converter = new OrdinalSortedDictionaryConverter<string>();
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var readerOptions = allowComments
+            ? new JsonReaderOptions { CommentHandling = JsonCommentHandling.Allow }
+            : default;
+
+        var failure = Assert.Throws<JsonException>(() =>
+        {
+            var reader = new Utf8JsonReader(bytes, isFinalBlock, new JsonReaderState(readerOptions));
+            Assert.That(reader.Read(), Is.True);
+            _ = converter.Read(ref reader, typeof(SortedDictionary<string, string?>), new JsonSerializerOptions());
+        });
+
+        Assert.That(failure.Message, Does.Contain(expectedMessageFragment));
     }
 }

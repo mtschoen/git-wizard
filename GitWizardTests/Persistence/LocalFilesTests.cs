@@ -215,6 +215,19 @@ public partial class LocalFilesTests
         Assert.That(LocalFiles.GetLocalFilesSize(), Is.EqualTo(5));
     }
 
+    [Test, Platform("Win")]
+    public void GetLocalFilesSize_DirectoryLinkToFile_IsSkippedAndTheRestStillCounted()
+    {
+        LocalFiles.EnsureLocalFolderExists();
+        var localPath = LocalFiles.GetLocalFilesPath();
+        File.WriteAllBytes(Path.Combine(localPath, "readable.txt"), "12345"u8);
+        var fileTarget = Path.Combine(localPath, "target.txt");
+        File.WriteAllText(fileTarget, "target");
+        Directory.CreateSymbolicLink(Path.Combine(localPath, "invalid-directory"), fileTarget);
+
+        Assert.That(LocalFiles.GetLocalFilesSize(), Is.EqualTo(11));
+    }
+
     [Test]
     public void TryDeleteAllLocalFiles_EntryThatCannotBeDeleted_RefusesWithTheReasonAndKeepsTheFolder()
     {

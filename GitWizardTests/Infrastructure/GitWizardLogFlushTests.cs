@@ -36,6 +36,14 @@ public class GitWizardLogFlushTests
         GitWizardLog.LogMethod = _originalLogMethod;
     }
 
+    static async Task CompleteFileWriterAsync()
+    {
+        var channel = GitWizardLog._logChannel;
+        Assert.That(channel.Writer.TryComplete(), Is.True);
+        await GitWizardLog._writerTask!;
+        GitWizardLog._logChannel = System.Threading.Channels.Channel.CreateBounded<string>(1);
+    }
+
     [Test]
     public async Task FlushForProcessExit_WritesEveryQueuedRecord()
     {
@@ -54,6 +62,66 @@ public class GitWizardLogFlushTests
             .Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
         Assert.That(written, Is.EquivalentTo(Enumerable.Range(0, QueuedRecordCount)),
             "Every queued record must be written exactly once.");
+    }
+
+    [Test]
+    public async Task FlushForProcessExit_WhenWriterFails_ReportsToStderrWithoutThrowing()
+    {
+        using var sandbox = new TestSupport.LocalFilesSandbox();
+        var originalError = Console.Error;
+        await using var stderr = new StringWriter();
+        Console.SetError(stderr);
+        try
+        {
+            await CompleteFileWriterAsync();
+            GitWizardLog._writerTask = Task.FromException(new IOException("channel close failed"));
+
+            Assert.DoesNotThrow(GitWizardLog.FlushForProcessExit);
+
+            Assert.That(stderr.ToString(), Does.Contain("Failed to flush log at exit: channel close failed"));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            GitWizardLog._logChannel = System.Threading.Channels.Channel.CreateBounded<string>(1);
+            GitWizardLog._writerTask = null;
+        }
+    }
+
+    [Test]
+    public async Task Log_WhenErrorDiagnosticAlsoFails_RecoversForTheNextMessage()
+    {
+        using var sandbox = new TestSupport.LocalFilesSandbox();
+        var originalError = Console.Error;
+        Console.SetError(new ThrowingErrorWriter());
+        try
+        {
+            await File.WriteAllTextAsync(LocalFiles.GetLogFolderPath(), "blocked");
+            GitWizardLog.Log("discarded");
+            await CompleteFileWriterAsync();
+            GitWizardLog.CloseCurrentLogFile();
+
+            File.Delete(LocalFiles.GetLogFolderPath());
+            var recovered = $"recovered-{Guid.NewGuid():N}";
+            GitWizardLog.Log(recovered);
+            await CompleteFileWriterAsync();
+
+            var files = Directory.GetFiles(LocalFiles.GetLogFolderPath(), "GitWizardLog_*.log");
+            var contents = string.Join(Environment.NewLine,
+                await Task.WhenAll(files.Select(path => File.ReadAllTextAsync(path))));
+            Assert.That(contents, Does.Contain(recovered));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    sealed class ThrowingErrorWriter : TextWriter
+    {
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void WriteLine(string? value) => throw new IOException("stderr unavailable");
     }
 
     [Test]

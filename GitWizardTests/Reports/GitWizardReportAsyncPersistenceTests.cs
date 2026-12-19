@@ -196,6 +196,34 @@ public class GitWizardReportAsyncPersistenceTests
         }
     }
 
+    [Test, Platform("Win")]
+    public async Task WriteAtomicAsync_WhenTempCleanupFails_PreservesTheOriginalFailure()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "report.json");
+        await File.WriteAllTextAsync(path, OldContent);
+        string? tempPath = null;
+
+        Task FailAndLockTempFile(Stream stream, CancellationToken token)
+        {
+            tempPath = ((FileStream)stream).Name;
+            File.SetAttributes(tempPath, FileAttributes.ReadOnly);
+            throw new InvalidDataException("write failed");
+        }
+
+        var failure = Assert.ThrowsAsync<InvalidDataException>(
+            async () => await GitWizardReport.WriteAtomicAsync(path, FailAndLockTempFile, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(failure.Message, Is.EqualTo("write failed"));
+            Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo(OldContent));
+            Assert.That(tempPath, Is.Not.Null);
+            Assert.That(File.Exists(tempPath), Is.True);
+        }
+        File.SetAttributes(tempPath!, FileAttributes.Normal);
+    }
+
     [Test]
     public async Task ReadJsonObjectFromFileAsync_ReadsObject()
     {

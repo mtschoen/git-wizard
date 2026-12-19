@@ -1,4 +1,5 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
 
 namespace GitWizardTests;
 
@@ -39,6 +40,35 @@ public class ModuleDirectoriesTests
         {
             Assert.That(expanded, Does.Contain(nested));
             Assert.That(expanded.Any(path => path.EndsWith("not-a-repository", StringComparison.Ordinal)), Is.False);
+        }
+    }
+
+    [Test]
+    public void Expand_UnreadableModulesDirectory_KeepsTheRepositoryPath()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        var modules = Path.Combine(repository.Path, ".git", "modules");
+        Directory.CreateDirectory(modules);
+        using var denied = DeniedDirectory.Deny(modules);
+        var previousSilent = GitWizardLog.SilentMode;
+        var previousTyped = GitWizardLog.TypedLogMethod;
+        var diagnostics = new List<string?>();
+        GitWizardLog.SilentMode = true;
+        GitWizardLog.TypedLogMethod = (message, _) => diagnostics.Add(message);
+        try
+        {
+            var expanded = ModuleDirectories.Expand([repository.Path]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(expanded, Is.EqualTo([repository.Path]));
+                Assert.That(diagnostics, Has.Some.Contains("Exception enumerating module directories"));
+            }
+        }
+        finally
+        {
+            GitWizardLog.SilentMode = previousSilent;
+            GitWizardLog.TypedLogMethod = previousTyped;
         }
     }
 

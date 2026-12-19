@@ -195,6 +195,45 @@ public class EnumerationDiscoveryTests
     }
 
     [Test]
+    public async Task UnresolvedCandidatePath_IsReportedAsFailedSubtree()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Ordinary, false, true, []);
+        const int maximumPathDepth = 16_383;
+        var rows = new List<SyntheticRow>
+        {
+            new(5, "root", 5) { IsDirectory = true, Attributes = FileAttributes.Directory }
+        };
+        for (var row = 6; row <= maximumPathDepth + 6; row++)
+        {
+            rows.Add(new SyntheticRow((uint)row, "d", (uint)row - 1)
+            {
+                IsDirectory = true,
+                Attributes = FileAttributes.Directory
+            });
+        }
+
+        rows.Add(new SyntheticRow(maximumPathDepth + 7, ".git", maximumPathDepth + 6)
+        {
+            IsDirectory = true,
+            Attributes = FileAttributes.Directory
+        });
+        var producer = new SyntheticMftProducer(_ => rows);
+
+        var result = await EnumerationDiscovery.DiscoverAsync(request, _root, CancellationToken.None,
+            configureOptions: options => SyntheticVolumeFacts.Apply(options with
+            {
+                Producer = ProducerSelection.Automatic,
+                MftSource = SyntheticIndexSource.Create(producer)
+            }, 1, volume: new VolumeKey('X'), volumeRootDirectory: _root));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.FailedSubtrees, Is.EqualTo([_root]));
+            Assert.That(result.Errors[_root], Does.Contain("1 repository candidate(s)"));
+        }
+    }
+
+    [Test]
     public void MissingRootIsReportedAsFailedSubtree()
     {
         var missing = Path.Combine(_root, "absent");

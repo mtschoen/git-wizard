@@ -98,6 +98,24 @@ public class IndexVolumeChangeSourcePreparedIndexTests
     }
 
     [Test]
+    public async Task CancellationDuringCatchUp_DisposesTheOwner()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource();
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        using var cancellation = new CancellationTokenSource();
+        var arming = source.ArmAndCatchUpAsync(["X"], cancellation.Token);
+        await source.PumpStarted.WaitAsync(TestContext.CurrentContext.CancellationToken);
+
+        await cancellation.CancelAsync();
+
+        Assert.CatchAsync<OperationCanceledException>(async () => await arming);
+        Assert.That(owner.IsDisposed, Is.True);
+    }
+
+    [Test]
     public async Task NeverArmed_DisposesPreparedIndex()
     {
         await using var fixture = new IndexOwnerFixture();

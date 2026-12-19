@@ -139,6 +139,29 @@ public class JournalWarningTests
         }
     }
 
+    [TestCase(UsnJournalGrowthOutcome.GrewClampedToMaximumRecommended, false, true)]
+    [TestCase(UsnJournalGrowthOutcome.GrewAboveMaximumRecommendedByOverride, false, false)]
+    [TestCase(UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget, true, true)]
+    public void GrowthOutcome_ControlsDefaultAndOverrideActions(
+        UsnJournalGrowthOutcome outcome, bool defaultAllowed, bool overrideAllowed)
+    {
+        var warning = new JournalWarning
+        {
+            DriveLetter = "C",
+            VolumeSerial = 1,
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, 10L * 1024 * 1024 * 1024),
+            MaximumRecommendedSize = 8L * 1024 * 1024 * 1024,
+            CurrentMaximumSize = 4L * 1024 * 1024,
+            LastGrowthOutcome = outcome
+        };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(warning.HasGrowAction, Is.EqualTo(defaultAllowed));
+            Assert.That(warning.CanGrowAboveMaximumRecommended, Is.EqualTo(overrideAllowed));
+        }
+    }
+
     [Test]
     public void UnchangedOutcome_DisablesBothGrowActionsWithKeptSizeReasonAndOmitsAppliedClause()
     {

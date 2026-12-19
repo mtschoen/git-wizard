@@ -395,6 +395,52 @@ public class IndexVolumeChangeSourceRecoveryTests
     }
 
     [Test]
+    public async Task DeletionDuringRecoveryPathRead_SkipsTheDeletedMarkerAndCatchesUp()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("deletedrepo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scanStarted = HoldRecoveryScan(files, release.Task);
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        await scanStarted;
+        source.RepositoryMarkerReadingForTest = entry =>
+        {
+            if (entry.Parent!.Value.Name != "deletedrepo")
+            {
+                return;
+            }
+
+            _ = scripted.WatchFor('X').QueueBatchAsync([
+                PackedIndexFixture.Entry(entry.RecordKey.RecordNumber,
+                    entry.Parent!.Value.RecordKey.RecordNumber, ".git", SyntheticJournalReason.FileDelete, directory: true)
+            ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003));
+            FileIndexTestAccess.WaitForWatchCondition(owner.Indices.Single(),
+                () => entry.IsDeleted, CancellationToken.None);
+        };
+        await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        release.SetResult();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await reader.MoveNextAsync(), Is.True);
+            Assert.That(reader.Current.Entries, Is.EqualTo([
+                new VolumeChangeEntry(@"X:\deletedrepo\.git", VolumeEntryKind.Deleted)
+            ]));
+        }
+
+        await WaitForRecoveredWorkAsync(source, owner.Indices.Single());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(source.Readiness.TryGet("X", out var readiness), Is.True);
+            Assert.That(readiness!.State, Is.EqualTo(VolumeWatchState.CaughtUp));
+        }
+    }
+
+    [Test]
     public async Task RowReuseDuringRecoveryPathRead_PreservesReconciliationCaughtUpAndLaterLiveDelivery()
     {
         using var files = new PackedIndexFixture();

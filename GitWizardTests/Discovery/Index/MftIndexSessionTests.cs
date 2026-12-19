@@ -35,6 +35,16 @@ public class MftIndexSessionTests
     }
 
     [Test]
+    public async Task UnsupportedCacheMode_IsRejectedBeforeOpening()
+    {
+        await using var broker = new BlockBrokerFixture();
+
+        Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => MftIndexSession.OpenAsync([],
+            broker.CreateSession(), new MftIndexSession.CacheSelection(broker.CacheDirectory, (CacheMode)(-1)),
+            null, CancellationToken.None));
+    }
+
+    [Test]
     public async Task ConnectsOnceAcrossDrives()
     {
         await using var broker = new BlockBrokerFixture();

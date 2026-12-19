@@ -197,8 +197,9 @@ public class WatchPreparedOwnerTests
         }
     }
 
-    [Test]
-    public async Task ArmProgressFailure_DisposesPreparedOwnerAndSource()
+    [TestCase(WatchStartupPhase.CatchingUp)]
+    [TestCase(WatchStartupPhase.Discovering)]
+    public async Task ProgressFailure_DisposesPreparedOwnerAndSource(WatchStartupPhase failingPhase)
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
@@ -208,7 +209,7 @@ public class WatchPreparedOwnerTests
         await using var owner = new MftIndexSession([index], connection, [rootPath], new Dictionary<string, string>());
         var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = { rootPath } },
             DiscoveryPurpose.Watch, false, false, []);
-        var progress = new ThrowingProgress(WatchStartupPhase.CatchingUp);
+        var progress = new ThrowingProgress(failingPhase);
 
         Assert.ThrowsAsync<InvalidOperationException>(() => CreateWindowsCoordinator()
             .PrepareWatchAsync(request, owner, progress, CancellationToken.None));

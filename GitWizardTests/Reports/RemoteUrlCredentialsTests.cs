@@ -172,4 +172,46 @@ public class RemoteUrlCredentialsTests
             Assert.That(string.Join('\n', messages), Does.Not.Contain("user:token"));
         }
     }
+
+    [TestCase(true, false, null, null)]
+    [TestCase(false, false, 17, "git fetch --all failed with exit code 17")]
+    [TestCase(false, true, null, "git fetch --all timed out")]
+    [TestCase(false, false, null, null)]
+    public void FetchAll_UsesRunnerOutcome(bool succeeded, bool timedOut, int? exitCode, string? warning)
+    {
+        using var directory = new TempDirectory();
+        var directoryPath = directory.Path;
+        var messages = new List<string?>();
+        var previousSink = GitWizardLog.TypedLogMethod;
+        GitWizardLog.TypedLogMethod = (message, _) => messages.Add(message);
+        try
+        {
+            var fetched = GitWizardRepository.FetchAllRemotes(directoryPath, (workingDirectory, timeout, arguments) =>
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(workingDirectory, Is.EqualTo(directoryPath));
+                    Assert.That(timeout, Is.EqualTo(60_000));
+                    string[] expectedArguments = ["fetch", "--all", "-q"];
+                    Assert.That(arguments, Is.EqualTo(expectedArguments));
+                }
+
+                return new GitCliResult(succeeded, "synthetic process output", TimedOut: timedOut, ExitCode: exitCode);
+            });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(fetched, Is.EqualTo(succeeded));
+                Assert.That(messages, Has.Count.EqualTo(warning is null ? 0 : 1));
+                if (warning is not null)
+                {
+                    Assert.That(messages, Has.All.EndsWith($"Warning: {warning} for {directoryPath}"));
+                }
+            }
+        }
+        finally
+        {
+            GitWizardLog.TypedLogMethod = previousSink;
+        }
+    }
 }

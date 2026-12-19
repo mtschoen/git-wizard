@@ -22,53 +22,21 @@ public partial class GitWizardRepository
     // Returns true only when the fetch process exits successfully, so callers can record a
     // trustworthy LastFetchTime. Returns false when the fetch fails, never starts or times out,
     // so a stale timestamp is left in place rather than overwritten.
-    internal static bool FetchAllRemotes(string workingDirectory)
+    internal static bool FetchAllRemotes(string workingDirectory, Func<string, int, string[], GitCliResult>? runGit = null)
     {
-        try
+        // Git and remote helpers can echo credentials. Log only the outcome.
+        var result = (runGit ?? GitCli.RunQuietInDirectory)(workingDirectory, 60_000, ["fetch", "--all", "-q"]);
+        if (result.TimedOut)
         {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "git",
-                Arguments = "fetch --all -q",
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            GitCli.ClearRepositoryEnvironment(psi);
-
-            using var process = System.Diagnostics.Process.Start(psi);
-            if (process == null)
-            {
-                return false;
-            }
-
-            // Drain stderr without relaying it: Git or a remote helper may echo credentials.
-            process.BeginErrorReadLine();
-
-            if (!process.WaitForExit(60000))
-            {
-                GitWizardLog.Log($"git fetch --all timed out for {workingDirectory}", GitWizardLog.LogType.Warning);
-                process.Kill();
-                return false;
-            }
-
-            if (process.ExitCode == 0)
-            {
-                return true;
-            }
-
-            GitWizardLog.Log($"git fetch --all failed with exit code {process.ExitCode} for {workingDirectory}",
+            GitWizardLog.Log($"git fetch --all timed out for {workingDirectory}", GitWizardLog.LogType.Warning);
+        }
+        else if (result.ExitCode is not null)
+        {
+            GitWizardLog.Log($"git fetch --all failed with exit code {result.ExitCode} for {workingDirectory}",
                 GitWizardLog.LogType.Warning);
+        }
 
-            return false;
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Exception fetching remotes for {workingDirectory}");
-            return false;
-        }
+        return result.Succeeded;
     }
 
     void FindMatchingBranch(Repository repository)

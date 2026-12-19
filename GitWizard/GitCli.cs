@@ -8,15 +8,21 @@ namespace GitWizard;
 /// Outcome of one git CLI invocation. <see cref="Succeeded"/> is false when git failed to
 /// start, timed out or exited non-zero. Status callers own their fallback warning;
 /// other operations log failures here according to their invocation mode.
+/// <see cref="ExitCode"/> is set when a non-zero exit caused the failure.
 /// </summary>
-internal sealed record GitCliResult(bool Succeeded, string Output, bool TimedOut = false);
+internal sealed record GitCliResult(bool Succeeded, string Output, bool TimedOut = false, int? ExitCode = null);
 
 /// <summary>
 /// Runs the git CLI for repository operations and large-repository status queries.
 /// </summary>
 internal static class GitCli
 {
-    const int TimeoutMilliseconds = 30000;
+    const int DefaultTimeoutMilliseconds = 30_000;
+
+    readonly record struct InvocationOptions(
+        string? GitDirectory = null, string? WorkingDirectory = null, TimeProvider? TimeProvider = null,
+        int? TimeoutMilliseconds = null, bool StatusOutput = false, bool IndexRefresh = false,
+        bool DiscardOutput = false);
 
     // Git environment variables that redirect repository, worktree, index, object-store or config
     // lookup. Clearing them ensures child git commands operate on the target repository rather than
@@ -53,10 +59,10 @@ internal static class GitCli
     /// logging any failure with the command line and git's stderr.
     /// </summary>
     public static GitCliResult Run(Repository repository, params string[] arguments) =>
-        RunAsync(repository, null, arguments).GetAwaiter().GetResult();
+        RunCore(repository, logNonZeroExit: true, arguments);
 
     internal static Task<GitCliResult> RunAsync(Repository repository, TimeProvider? timeProvider, params string[] arguments) =>
-        RunCoreAsync(repository, logNonZeroExit: true, arguments, timeProvider: timeProvider);
+        RunCoreAsync(repository, logNonZeroExit: true, arguments, new InvocationOptions(TimeProvider: timeProvider));
 
     /// <summary>
     /// Run git like <see cref="Run"/>, but do not log a warning when git exits non-zero.
@@ -65,19 +71,31 @@ internal static class GitCli
         RunCore(repository, logNonZeroExit: false, arguments);
 
     /// <summary>
+    /// Run git in a working directory, discarding stdout and stderr. The caller logs timeouts and non-zero exit codes.
+    /// </summary>
+    internal static GitCliResult RunQuietInDirectory(string workingDirectory, int timeoutMilliseconds, string[] arguments) =>
+        RunCore(null, logNonZeroExit: false, arguments,
+            new InvocationOptions(WorkingDirectory: workingDirectory, TimeoutMilliseconds: timeoutMilliseconds,
+                DiscardOutput: true));
+
+    internal static Task<GitCliResult> RunQuietInDirectoryAsync(string workingDirectory, int timeoutMilliseconds,
+        TimeProvider? timeProvider, params string[] arguments) =>
+        RunCoreAsync(null, logNonZeroExit: false, arguments,
+            new InvocationOptions(WorkingDirectory: workingDirectory, TimeoutMilliseconds: timeoutMilliseconds,
+                TimeProvider: timeProvider, DiscardOutput: true));
+
+    /// <summary>
     /// Preserve NULs and embedded newlines for porcelain status. The repository caller owns
     /// the once-per-repository fallback warning, including start failures and timeouts.
     /// </summary>
     internal static GitCliResult RunStatus(Repository repository, params string[] arguments) =>
-        RunCore(repository, logNonZeroExit: false, arguments, statusOutput: true);
+        RunCore(repository, logNonZeroExit: false, arguments, new InvocationOptions(StatusOutput: true));
 
     internal static GitCliResult RunGitDirectory(string gitDirectory, params string[] arguments) =>
-        // Orphan module scans use the same synchronous GitCli contract as repository scans.
-        RunCoreAsync(null, logNonZeroExit: false, arguments, gitDirectoryOverride: gitDirectory)
-            .GetAwaiter().GetResult();
+        RunCore(null, logNonZeroExit: false, arguments, new InvocationOptions(GitDirectory: gitDirectory));
 
     internal static GitCliResult RunIndexRefresh(Repository repository) =>
-        RunCore(repository, logNonZeroExit: true, ["update-index", "--refresh"], indexRefresh: true);
+        RunCore(repository, logNonZeroExit: true, ["update-index", "--refresh"], new InvocationOptions(IndexRefresh: true));
 
     internal static async Task<string> ReadGlobalUserEmailAsync()
     {
@@ -86,16 +104,15 @@ internal static class GitCli
         return result.Succeeded ? result.Output.Trim() : string.Empty;
     }
 
-    static GitCliResult RunCore(Repository repository, bool logNonZeroExit, string[] arguments,
-        bool statusOutput = false, bool indexRefresh = false)
+    static GitCliResult RunCore(Repository? repository, bool logNonZeroExit, string[] arguments,
+        InvocationOptions options = default)
     {
         // Synchronous refresh owns the process until exit. The async runner does not capture the caller's context.
-        return RunCoreAsync(repository, logNonZeroExit, arguments, (statusOutput, indexRefresh)).GetAwaiter().GetResult();
+        return RunCoreAsync(repository, logNonZeroExit, arguments, options).GetAwaiter().GetResult();
     }
 
     static async Task<GitCliResult> RunCoreAsync(Repository? repository, bool logNonZeroExit, string[] arguments,
-        (bool Status, bool IndexRefresh) outputMode = default, string? gitDirectoryOverride = null,
-        TimeProvider? timeProvider = null)
+        InvocationOptions options = default)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -104,7 +121,8 @@ internal static class GitCli
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            WorkingDirectory = options.WorkingDirectory ?? string.Empty
         };
         ClearRepositoryEnvironment(startInfo);
         var workingDirectory = repository?.Info.WorkingDirectory;
@@ -113,15 +131,15 @@ internal static class GitCli
             startInfo.ArgumentList.Add("-C");
             startInfo.ArgumentList.Add(workingDirectory);
         }
-        else if (repository is not null || gitDirectoryOverride is not null)
+        else if (repository is not null || options.GitDirectory is not null)
         {
             startInfo.ArgumentList.Add("--git-dir");
-            startInfo.ArgumentList.Add(Path.GetFullPath(gitDirectoryOverride ?? repository?.Info.Path ??
+            startInfo.ArgumentList.Add(Path.GetFullPath(options.GitDirectory ?? repository?.Info.Path ??
                 throw new InvalidOperationException("Git directory is unavailable.")));
-            if (gitDirectoryOverride is not null)
+            if (options.GitDirectory is not null)
             {
                 startInfo.ArgumentList.Add("--work-tree");
-                startInfo.ArgumentList.Add(Path.GetFullPath(gitDirectoryOverride));
+                startInfo.ArgumentList.Add(Path.GetFullPath(options.GitDirectory));
             }
         }
 
@@ -131,19 +149,18 @@ internal static class GitCli
         }
 
         var commandLine = $"git {string.Join(' ', arguments)}";
-        if (repository is not null || gitDirectoryOverride is not null)
+        if (repository is not null || options.GitDirectory is not null || options.WorkingDirectory is not null)
         {
-            commandLine += $" ({workingDirectory ?? gitDirectoryOverride ?? repository?.Info.Path})";
+            commandLine += $" ({options.WorkingDirectory ?? workingDirectory ?? options.GitDirectory ?? repository?.Info.Path})";
         }
 
         try
         {
-            return await RunProcess(startInfo, commandLine, logNonZeroExit, outputMode.Status, outputMode.IndexRefresh,
-                timeProvider ?? TimeProvider.System).ConfigureAwait(false);
+            return await RunProcess(startInfo, commandLine, logNonZeroExit, options).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            if (!outputMode.Status)
+            if (!options.StatusOutput)
             {
                 GitWizardLog.LogException(exception, $"Exception running {commandLine}");
             }
@@ -152,12 +169,12 @@ internal static class GitCli
     }
 
     static async Task<GitCliResult> RunProcess(ProcessStartInfo startInfo, string commandLine, bool logNonZeroExit,
-        bool statusOutput, bool indexRefresh, TimeProvider timeProvider)
+        InvocationOptions options)
     {
         using var process = Process.Start(startInfo);
         if (process == null)
         {
-            if (!statusOutput)
+            if (!options.StatusOutput)
             {
                 GitWizardLog.Log($"Failed to start {commandLine}", GitWizardLog.LogType.Warning);
             }
@@ -165,18 +182,25 @@ internal static class GitCli
         }
 
         // Drain both pipes while git runs so a large output cannot block it until the timeout.
-        StringBuilder? outputBuilder = null;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(TimeoutMilliseconds), timeProvider);
+        using var timeout = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(options.TimeoutMilliseconds ?? DefaultTimeoutMilliseconds),
+            options.TimeProvider ?? TimeProvider.System);
         var cancellationToken = timeout.Token;
+        if (options.DiscardOutput)
+        {
+            return await RunDiscardOutputProcessAsync(process, cancellationToken).ConfigureAwait(false);
+        }
+
+        StringBuilder? outputBuilder = null;
         var errorOutput = process.StandardError.ReadToEndAsync(cancellationToken);
-        using var outputToDiscard = indexRefresh ? process.StandardOutput : null;
+        using var outputToDiscard = options.IndexRefresh ? process.StandardOutput : null;
         var outputDrain = outputToDiscard?.BaseStream.CopyToAsync(Stream.Null, cancellationToken) ?? Task.CompletedTask;
         Task<string>? rawOutput = null;
-        if (statusOutput)
+        if (options.StatusOutput)
         {
             rawOutput = process.StandardOutput.ReadToEndAsync(cancellationToken);
         }
-        else if (!indexRefresh)
+        else if (!options.IndexRefresh)
         {
             outputBuilder = new StringBuilder();
             process.OutputDataReceived += (_, args) => AppendLine(outputBuilder, args.Data);
@@ -198,7 +222,7 @@ internal static class GitCli
                 process.Kill(entireProcessTree: true);
             }
 
-            if (!statusOutput)
+            if (!options.StatusOutput)
             {
                 GitWizardLog.Log($"{commandLine} timed out", GitWizardLog.LogType.Warning);
             }
@@ -208,7 +232,7 @@ internal static class GitCli
         }
 
         var error = await errorOutput.ConfigureAwait(false);
-        var expectedNeedsUpdate = indexRefresh && process.ExitCode == 1 && string.IsNullOrWhiteSpace(error);
+        var expectedNeedsUpdate = options.IndexRefresh && process.ExitCode == 1 && string.IsNullOrWhiteSpace(error);
         if (process.ExitCode != 0 && !expectedNeedsUpdate)
         {
             if (logNonZeroExit)
@@ -216,10 +240,81 @@ internal static class GitCli
                 GitWizardLog.Log($"{commandLine} exited {process.ExitCode}: {error.Trim()}", GitWizardLog.LogType.Warning);
             }
 
-            return new GitCliResult(false, output);
+            return new GitCliResult(false, output, ExitCode: process.ExitCode);
         }
 
         return new GitCliResult(true, output);
+    }
+
+    static async Task<GitCliResult> RunDiscardOutputProcessAsync(Process process, CancellationToken cancellationToken)
+    {
+        // Drain both pipes while git runs so large output cannot block it, without waiting for
+        // EOF from surviving descendants (such as an SSH ControlMaster or credential daemon)
+        // after git itself exits.
+        var drainCts = new CancellationTokenSource();
+        var outputDrain = Task.CompletedTask;
+        var errorDrain = Task.CompletedTask;
+        try
+        {
+            outputDrain = DrainAndDisposeAsync(process.StandardOutput, drainCts.Token);
+            errorDrain = DrainAndDisposeAsync(process.StandardError, drainCts.Token);
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            return new GitCliResult(false, string.Empty, TimedOut: true);
+        }
+        finally
+        {
+            try
+            {
+                await drainCts.CancelAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _ = DisposeWhenCompleteAsync(drainCts, outputDrain, errorDrain);
+            }
+        }
+
+        return process.ExitCode == 0
+            ? new GitCliResult(true, string.Empty)
+            : new GitCliResult(false, string.Empty, ExitCode: process.ExitCode);
+    }
+
+    static async Task DrainAndDisposeAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        using (reader)
+        {
+            try
+            {
+                await reader.BaseStream.CopyToAsync(Stream.Null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when git exits while a descendant still holds the pipe open.
+            }
+            catch (ObjectDisposedException)
+            {
+                // Expected when the process stream is disposed after git exits.
+            }
+            catch (IOException)
+            {
+                // Expected when the pipe closes during teardown.
+            }
+        }
+    }
+
+    static async Task DisposeWhenCompleteAsync(CancellationTokenSource drainCts, Task outputDrain, Task errorDrain)
+    {
+        using (drainCts)
+        {
+            await Task.WhenAll(outputDrain, errorDrain).ConfigureAwait(false);
+        }
     }
 
     internal static async Task<string> ReadProcessOutputAsync(Task processExit, Task<string> output,

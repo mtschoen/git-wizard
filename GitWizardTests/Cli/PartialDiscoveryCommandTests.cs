@@ -166,13 +166,18 @@ public class PartialDiscoveryCommandTests
             string.Equals(current, resolved, StringComparison.OrdinalIgnoreCase);
     }
 
-    [TestCase("--sweep")]
-    [TestCase("tags")]
-    [TestCase("branches")]
-    [TestCase("prune")]
-    public async Task InventoryCommand_PartialDiscovery_ScansDiscoveredRepositoriesAndMarksReport(string command)
+    [TestCase("--sweep", null)]
+    [TestCase("tags", null)]
+    [TestCase("branches", null)]
+    [TestCase("prune", null)]
+    [TestCase("remotes", null)]
+    [TestCase("contains", "HEAD")]
+    public async Task InventoryCommand_PartialDiscovery_ScansDiscoveredRepositoriesAndMarksReport(
+        string command, string? revision)
     {
-        var (exitCode, stdout, stderr) = await RunAsync(Configuration(_discovered.Path, _missingSearchPath), command);
+        string[] arguments = revision is null ? [command] : [command, revision];
+        var (exitCode, stdout, stderr) = await RunAsync(
+            Configuration(_discovered.Path, _missingSearchPath), arguments);
 
         using var document = JsonDocument.Parse(stdout);
         var discovery = document.RootElement.GetProperty("Discovery");
@@ -296,13 +301,16 @@ public class PartialDiscoveryCommandTests
         }
     }
 
-    [TestCase("--sweep")]
-    [TestCase("tags")]
-    [TestCase("branches")]
-    [TestCase("prune")]
-    public async Task InventoryCommand_CompleteDiscovery_OmitsDiscoveryAndExitsZero(string command)
+    [TestCase("--sweep", null)]
+    [TestCase("tags", null)]
+    [TestCase("branches", null)]
+    [TestCase("prune", null)]
+    [TestCase("remotes", null)]
+    [TestCase("contains", "HEAD")]
+    public async Task InventoryCommand_CompleteDiscovery_OmitsDiscoveryAndExitsZero(string command, string? revision)
     {
-        var (exitCode, stdout, stderr) = await RunAsync(Configuration(_discovered.Path), command);
+        string[] arguments = revision is null ? [command] : [command, revision];
+        var (exitCode, stdout, stderr) = await RunAsync(Configuration(_discovered.Path), arguments);
 
         using var document = JsonDocument.Parse(stdout);
         using (Assert.EnterMultipleScope())
@@ -312,13 +320,16 @@ public class PartialDiscoveryCommandTests
         }
     }
 
-    [TestCase("--sweep")]
-    [TestCase("tags")]
-    [TestCase("branches")]
-    [TestCase("prune")]
-    public async Task InventoryCommand_NothingUsableDiscovered_StillRefusesWithExit3(string command)
+    [TestCase("--sweep", null)]
+    [TestCase("tags", null)]
+    [TestCase("branches", null)]
+    [TestCase("prune", null)]
+    [TestCase("remotes", null)]
+    [TestCase("contains", "HEAD")]
+    public async Task InventoryCommand_NothingUsableDiscovered_StillRefusesWithExit3(string command, string? revision)
     {
-        var (exitCode, stdout, stderr) = await RunAsync(Configuration(_missingSearchPath), command);
+        string[] arguments = revision is null ? [command] : [command, revision];
+        var (exitCode, stdout, stderr) = await RunAsync(Configuration(_missingSearchPath), arguments);
 
         using (Assert.EnterMultipleScope())
         {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GitWizard;
+using GitWizardTests.TestSupport;
 using LibGit2Sharp;
 
 namespace GitWizardTests;
@@ -11,9 +12,10 @@ public class BranchInventoryReportTests
     public void Scan_ReportsLocalBranchesAndDivergence()
     {
         using var repo = TempRepoFixture.CreateWithInitialCommit();
+        using var invalidPath = new TempDirectory();
         repo.CommitOnNewBranch("feature-1", "feature1.txt");
 
-        var report = BranchInventoryReport.Scan([repo.Path]);
+        var report = BranchInventoryReport.Scan([repo.Path, invalidPath.Path]);
 
         Assert.That(report.Repositories, Has.Count.EqualTo(1));
         var repoItem = report.Repositories[0];
@@ -98,6 +100,17 @@ public class BranchInventoryReportTests
         Assert.That(json, Does.Contain("\"SchemaVersion\":\"1.1\""));
         Assert.That(json, Does.Contain("\"BaseBranch\":\"main\""));
         Assert.That(json, Does.Contain("feature-a"));
+    }
+
+    [Test]
+    public void Scan_MalformedRepositoryConfiguration_ReportsErrorInsteadOfAborting()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        File.WriteAllText(Path.Combine(repository.Path, ".git", "config"), "[broken");
+
+        var report = BranchInventoryReport.Scan([repository.Path]);
+
+        Assert.That(report.Repositories.Single().Error, Is.Not.Empty);
     }
 
     [TestCase("https://example.invalid/team/repository.git")]

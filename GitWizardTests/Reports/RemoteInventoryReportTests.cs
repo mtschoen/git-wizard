@@ -41,6 +41,21 @@ public class RemoteInventoryReportTests
     }
 
     [Test]
+    public void Scan_BlankMatchPattern_ListsEveryRemote()
+    {
+        using var repository = GitScenarioRepo.Create();
+        repository.Git("remote", "add", "origin", "https://forge.invalid/team/project.git");
+
+        var report = RemoteInventoryReport.Scan([repository.Path], "  ");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(report.MatchPattern, Is.EqualTo("*"));
+            Assert.That(report.Repositories.Single().Remotes.Single().Name, Is.EqualTo("origin"));
+        }
+    }
+
+    [Test]
     public void Scan_LinkedWorktree_HasOwnBranchAndTrackedDirtyState()
     {
         using var repository = GitScenarioRepo.Create();
@@ -137,6 +152,10 @@ public class RemoteInventoryReportTests
         using var repository = TempRepoFixture.CreateWithInitialCommit();
         var submodule = repository.AddInitializedSubmodule("external/sub");
         var module = Path.Combine(repository.Path, ".git", "modules", "external", "sub");
+        using (var git = new Repository(module))
+        {
+            git.Config.Set("remote.origin.pushurl", "https://user:secret@push.example/team/project.git");
+        }
         Directory.Delete(submodule, recursive: true);
 
         var item = RemoteInventoryReport.Scan(ModuleDirectories.Expand([repository.Path]))
@@ -148,7 +167,50 @@ public class RemoteInventoryReportTests
             Assert.That(item.Error, Is.Null);
             Assert.That(item.Dirty, Is.Null);
             Assert.That(item.Remotes, Has.Count.EqualTo(1));
+            Assert.That(item.Remotes.Single().PushUrl, Is.EqualTo("https://push.example/team/project.git"));
         }
+    }
+
+    [Test]
+    public void Scan_OrphanModuleDirectoryWithoutMatchingRemote_IsOmitted()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        var submodule = repository.AddInitializedSubmodule("external/sub");
+        var module = Path.Combine(repository.Path, ".git", "modules", "external", "sub");
+        Directory.Delete(submodule, recursive: true);
+
+        var report = RemoteInventoryReport.Scan(ModuleDirectories.Expand([repository.Path]), "no-match");
+
+        Assert.That(report.Repositories.SingleOrDefault(item => item.Path == module), Is.Null);
+    }
+
+    [Test]
+    public void Scan_ValidModuleDirectory_HasNoWorkingTreeDirtyState()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        repository.AddInitializedSubmodule("external/sub");
+        var module = Path.Combine(repository.Path, ".git", "modules", "external", "sub");
+
+        var item = RemoteInventoryReport.Scan(ModuleDirectories.Expand([repository.Path]))
+            .Repositories.Single(entry => entry.Path == module);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Kind, Is.EqualTo("module-directory"));
+            Assert.That(item.Dirty, Is.Null);
+        }
+    }
+
+    [Test]
+    public void Scan_MalformedRepositoryConfiguration_ReportsErrorInsteadOfAborting()
+    {
+        using var repository = GitScenarioRepo.Create();
+        repository.Git("remote", "add", "origin", "https://forge.invalid/team/project.git");
+        File.WriteAllText(Path.Combine(repository.Path, ".git", "config"), "[broken");
+
+        var report = RemoteInventoryReport.Scan([repository.Path]);
+
+        Assert.That(report.Repositories.Single().Error, Is.Not.Empty);
     }
 
     [Test]

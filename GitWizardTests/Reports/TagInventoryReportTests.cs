@@ -208,6 +208,18 @@ public class TagInventoryReportTests
     }
 
     [Test]
+    public void Scan_MalformedRepositoryConfiguration_ReportsErrorInsteadOfAborting()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        repository.AddTag("v1.0.0");
+        File.WriteAllText(Path.Combine(repository.Path, ".git", "config"), "[broken");
+
+        var report = TagInventoryReport.Scan([repository.Path]);
+
+        Assert.That(report.Repositories.Single().Error, Is.Not.Empty);
+    }
+
+    [Test]
     public void Scan_PathThatIsNotARepository_IsOmitted()
     {
         using var notARepository = new TempDirectory();
@@ -330,15 +342,18 @@ public class TagInventoryReportTests
         const string remoteUrl = "https://user:fixture-secret@host.example.invalid/repo.git";
         var path = CreateTaggedRepositoryWithRemote(Path.Combine(scratch.Path, "repo"), remoteUrl);
         var pendingLookup = new TaskCompletionSource<(string Output, int ExitCode)>();
+        Task<(string Output, int ExitCode)>? gitLookup = null;
 
         var report = await TagInventoryReport.ScanAsync([path], remoteTagFetcher: url =>
-            TagInventoryReport.FetchRemoteTagsAsync(url, runGit: (_, _) => pendingLookup.Task,
+            TagInventoryReport.FetchRemoteTagsAsync(url,
+                runGit: (_, lookupToken) => gitLookup = pendingLookup.Task.WaitAsync(lookupToken),
                 waitForTimeout: _ => Task.CompletedTask));
 
         var repository = report.Repositories.Single();
         var tag = repository.Tags.Single();
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(gitLookup?.IsCanceled, Is.True);
             Assert.That(repository.Error, Is.EqualTo("git ls-remote timed out for https://host.example.invalid/repo.git"));
             Assert.That(tag.Name, Is.EqualTo("v1.0.0"));
             Assert.That(tag.ExistsOnRemote, Is.False);

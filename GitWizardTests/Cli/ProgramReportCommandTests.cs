@@ -91,6 +91,28 @@ public class ProgramReportCommandTests
         }
     }
 
+    [TestCase(false, TestName = "Merge_WithoutPaths_RefusesWithUsageError")]
+    [TestCase(true, TestName = "Merge_WithoutSavePath_RefusesWithUsageError")]
+    public async Task Merge_RequiredArgumentsMissing_RefusesWithUsageError(bool includePaths)
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        var arguments = includePaths
+            ? new[] { "--merge", "--paths", repository.Path }
+            : ["--merge", "--save-path", "report.json"];
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunCommandCoreAsync(
+            CliParser.Parse(arguments), new GitWizardConfiguration(), stdout: stdout, stderr: stderr);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(2));
+            Assert.That(stdout.ToString(), Is.Empty);
+            Assert.That(stderr.ToString(), Does.Contain("--merge requires both --paths"));
+        }
+    }
+
     [TestCase(true, 1, TestName = "OutputReport_Silent_ExitsNonZeroForARepositoryNeedingAttention")]
     [TestCase(false, 0, TestName = "OutputReport_Silent_ExitsZeroWhenEveryRepositoryIsClean")]
     public void OutputReport_Silent_PrintsNothingAndReportsAttentionThroughTheExitCode(bool needsAttention, int expectedExitCode)

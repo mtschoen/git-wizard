@@ -213,6 +213,53 @@ public class ProgramInventoryEntryPointTests
     }
 
     [Test]
+    public async Task Main_Remotes_PrintsIndentedJsonToStandardOutputAndReturnsZero()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+
+        var result = await RunCliInProcessAsync("remotes", "-p", fixture.Path);
+
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        var repository = document.RootElement.GetProperty("Repositories")[0];
+        var remote = repository.GetProperty("Remotes")[0];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.ExitCode, Is.Zero);
+            Assert.That(result.StandardError, Is.Empty);
+            Assert.That(result.StandardOutput.TrimEnd(), Does.Contain(Environment.NewLine));
+            Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("1.0"));
+            Assert.That(repository.GetProperty("Path").GetString(), Is.EqualTo(SearchPaths.ResolveOnDiskPath(fixture.Path)));
+            Assert.That(remote.GetProperty("Name").GetString(), Is.EqualTo("origin"));
+            Assert.That(remote.GetProperty("Url").GetString(), Does.Contain("gw-origin-"));
+        }
+    }
+
+    [Test]
+    public async Task Main_Contains_PrintsIndentedJsonToStandardOutputAndReturnsZero()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        const string branchName = "inventory-topic";
+        fixture.CommitOnNewBranch(branchName, "topic.txt");
+
+        var result = await RunCliInProcessAsync("contains", branchName, "-p", fixture.Path);
+
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        var item = document.RootElement.GetProperty("Results")[0].GetProperty("Repositories")[0];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.ExitCode, Is.Zero);
+            Assert.That(result.StandardError, Is.Empty);
+            Assert.That(result.StandardOutput.TrimEnd(), Does.Contain(Environment.NewLine));
+            Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("1.0"));
+            Assert.That(document.RootElement.GetProperty("Requested")[0].GetString(), Is.EqualTo(branchName));
+            Assert.That(item.GetProperty("Path").GetString(), Is.EqualTo(SearchPaths.ResolveOnDiskPath(fixture.Path)));
+            Assert.That(item.GetProperty("Branches").EnumerateArray().Select(branch => branch.GetString()),
+                Is.EqualTo([branchName]));
+        }
+    }
+
+    [Test]
     public async Task Main_Branches_PrintsIndentedJsonToStandardOutputAndReturnsZero()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

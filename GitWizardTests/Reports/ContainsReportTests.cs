@@ -108,6 +108,17 @@ public class ContainsReportTests
     }
 
     [Test]
+    public void Scan_UnresolvableRevisionAndInvalidPath_AreOmitted()
+    {
+        using var repository = GitScenarioRepo.Create();
+        using var invalidPath = new TempDirectory();
+
+        var report = ContainsReport.Scan([repository.Path, invalidPath.Path], ["missing-revision"]);
+
+        Assert.That(report.Results.Single().Repositories, Is.Empty);
+    }
+
+    [Test]
     public void Scan_WorktreesShareObjectStoreAndListSharedBy()
     {
         using var repository = GitScenarioRepo.Create();
@@ -177,20 +188,62 @@ public class ContainsReportTests
         }
     }
 
+    [Test]
+    public void Scan_OrphanModuleDirectory_UnresolvableRevisionAndBlob_AreHandled()
+    {
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        var submodule = repository.AddInitializedSubmodule("external/sub");
+        string blob;
+        using (var git = new Repository(submodule))
+        {
+            blob = git.Head.Tip.Tree.Single().Target.Sha;
+        }
+        var module = Path.Combine(repository.Path, ".git", "modules", "external", "sub");
+        Directory.Delete(submodule, recursive: true);
+
+        var absent = new string('a', 40);
+        var report = ContainsReport.Scan(ModuleDirectories.Expand([repository.Path]), ["missing-revision", blob, absent, "HEAD"]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(report.Results[0].Repositories, Is.Empty);
+            Assert.That(report.Results[2].Repositories, Is.Empty);
+            Assert.That(report.Results[3].Repositories.Single(entry => entry.Path == module).BranchWalk,
+                Is.EqualTo("complete"));
+            var item = report.Results[1].Repositories.Single();
+            Assert.That(item.Path, Is.EqualTo(module));
+            Assert.That(item.Sha, Is.EqualTo(blob));
+            Assert.That(item.Branches, Is.Empty);
+        }
+    }
+
     [TestCase("timeout")]
     [TestCase("failed")]
+    [TestCase("timeout-exception")]
+    [TestCase("failed-exception")]
     public void Scan_BranchWalkFailure_IsExplicit(string expected)
     {
         using var repository = GitScenarioRepo.Create();
         var sha = repository.Sha("main");
 
         var item = ContainsReport.Scan([repository.Path], [sha], (_, _) =>
-            new GitCliResult(false, string.Empty, expected == "timeout"))
-            .Results.Single().Repositories.Single();
+        {
+            if (expected == "timeout-exception")
+            {
+                throw new TimeoutException("branch walk timed out");
+            }
+
+            if (expected == "failed-exception")
+            {
+                throw new InvalidOperationException("branch walk failed");
+            }
+
+            return new GitCliResult(false, string.Empty, expected == "timeout");
+        }).Results.Single().Repositories.Single();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(item.BranchWalk, Is.EqualTo(expected));
+            Assert.That(item.BranchWalk, Is.EqualTo(expected.StartsWith("timeout", StringComparison.Ordinal) ? "timeout" : "failed"));
             Assert.That(item.Error, Is.Not.Empty);
         }
     }

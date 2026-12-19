@@ -5,9 +5,6 @@ namespace GitWizard.Discovery;
 
 public partial class RepositoryDiscoveryCoordinator
 {
-    RepositoryDiscoveryDependencies Dependencies =>
-        _dependencies ?? throw new InvalidOperationException("Dependencies are required for discovery.");
-
     public Task<RepositoryDiscoveryResult> DiscoverAsync(
         DiscoveryRequest request,
         IUpdateHandler? updateHandler,

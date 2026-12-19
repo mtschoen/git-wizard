@@ -8,6 +8,13 @@ namespace GitWizardTests.Discovery;
 [TestFixture]
 public class RepositoryDiscoveryCoordinatorTests
 {
+    [Test]
+    public void Constructor_RejectsNullDependencies()
+    {
+        Assert.That(() => new RepositoryDiscoveryCoordinator(null!),
+            Throws.TypeOf<ArgumentNullException>().With.Property(nameof(ArgumentNullException.ParamName)).EqualTo("dependencies"));
+    }
+
     [TestCase(true, 0u)]
     [TestCase(false, 1u)]
     public void IncompleteWalkStatusCannotPublishEmptyInventory(bool exhausted, uint deniedSubtrees)

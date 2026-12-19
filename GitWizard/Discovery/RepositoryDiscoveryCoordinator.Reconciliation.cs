@@ -3,7 +3,8 @@ namespace GitWizard.Discovery;
 
 public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependencies dependencies)
 {
-    readonly RepositoryDiscoveryDependencies? _dependencies = dependencies;
+    RepositoryDiscoveryDependencies Dependencies { get; } =
+        dependencies ?? throw new ArgumentNullException(nameof(dependencies));
 
     public RepositoryDiscoveryCoordinator()
         : this(RepositoryDiscoveryDependencies.CreateDefault())
@@ -92,16 +93,11 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
             return;
         }
 
-        if (_dependencies is null)
-        {
-            return;
-        }
-
         var pathsToSave = inventory.CanPublishFullInventory &&
             inventory.Observations.All(item => item.Source != DiscoverySource.Snapshot)
             ? inventory.Paths
             : ReconcilePaths(previous, inventory);
 
-        await _dependencies.WriteListAsync(pathsToSave, cancellationToken).ConfigureAwait(false);
+        await Dependencies.WriteListAsync(pathsToSave, cancellationToken).ConfigureAwait(false);
     }
 }

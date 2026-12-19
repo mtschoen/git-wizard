@@ -185,23 +185,37 @@ public sealed class TagInventoryReport : IPartialDiscoveryReport
 
         try
         {
-            using var lookupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            using var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var lookupCancellation = new CancellationTokenSource();
+            using var delayCancellation = new CancellationTokenSource();
             var completionTask = (runGit ?? RunLsRemoteAsync)(CreateLsRemoteStartInfo(remoteUrl), lookupCancellation.Token);
             var timeoutTask = waitForTimeout?.Invoke(delayCancellation.Token)
                 ?? Task.Delay(TimeSpan.FromSeconds(10), delayCancellation.Token);
-            var completedTask = await Task.WhenAny(completionTask, timeoutTask).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
 
-            if (completedTask == timeoutTask)
+            try
+            {
+                var completedTask = await Task.WhenAny(completionTask, timeoutTask)
+                    .WaitAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (completedTask == timeoutTask)
+                {
+                    await lookupCancellation.CancelAsync().ConfigureAwait(false);
+                    var timeoutMessage = $"git ls-remote timed out for {displayUrl}";
+                    GitWizardLog.Log(timeoutMessage, GitWizardLog.LogType.Warning);
+                    throw new TimeoutException(timeoutMessage);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 await lookupCancellation.CancelAsync().ConfigureAwait(false);
-                var timeoutMessage = $"git ls-remote timed out for {displayUrl}";
-                GitWizardLog.Log(timeoutMessage, GitWizardLog.LogType.Warning);
-                throw new TimeoutException(timeoutMessage);
+                throw;
+            }
+            finally
+            {
+                await delayCancellation.CancelAsync().ConfigureAwait(false);
             }
 
-            await delayCancellation.CancelAsync().ConfigureAwait(false);
             (output, exitCode) = await completionTask.ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not TimeoutException

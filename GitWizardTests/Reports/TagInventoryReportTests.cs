@@ -361,8 +361,9 @@ public class TagInventoryReportTests
         }
     }
 
-    [Test]
-    public async Task Scan_CancelDuringRemoteLookup_PropagatesCallerCancellation_Issue792()
+    [TestCase(true, TestName = "Scan_CancelDuringRemoteLookup_PropagatesCallerCancellation_Issue792")]
+    [TestCase(false, TestName = "Scan_CancelDuringUnresponsiveRemoteLookup_CancelsLookupBeforeThrowing_Issue1140")]
+    public async Task Scan_CancelDuringRemoteLookup_PropagatesCallerCancellation(bool lookupObservesToken)
     {
         using var scratch = new TempDirectory();
         var path = CreateTaggedRepositoryWithRemote(Path.Combine(scratch.Path, "repo"), "https://host.example.invalid/repo.git");
@@ -370,19 +371,45 @@ public class TagInventoryReportTests
         var callerToken = caller.Token;
         var pendingLookup = new TaskCompletionSource<(string Output, int ExitCode)>();
         var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var capturedLookupToken = CancellationToken.None;
+        var capturedTimeoutToken = CancellationToken.None;
+        var callbackInvoked = false;
+        CancellationTokenRegistration callbackRegistration = default;
+        Task<(string Output, int ExitCode)>? gitLookup = null;
 
-        var scan = TagInventoryReport.ScanAsync([path], cancellationToken: callerToken, remoteTagFetcher: url =>
-            TagInventoryReport.FetchRemoteTagsAsync(url, runGit: (_, _) =>
+        try
+        {
+            var scan = TagInventoryReport.ScanAsync([path], cancellationToken: callerToken, remoteTagFetcher: url =>
+                TagInventoryReport.FetchRemoteTagsAsync(url, runGit: (_, lookupToken) =>
+                {
+                    capturedLookupToken = lookupToken;
+                    callbackRegistration = lookupToken.Register(() => callbackInvoked = true);
+                    gitLookup = lookupObservesToken ? pendingLookup.Task.WaitAsync(lookupToken) : pendingLookup.Task;
+                    lookupStarted.SetResult();
+                    return gitLookup;
+                }, waitForTimeout: timeoutToken =>
+                {
+                    capturedTimeoutToken = timeoutToken;
+                    return CancellationWaits.UntilCancelledAsync(timeoutToken);
+                }, cancellationToken: callerToken));
+            await lookupStarted.Task;
+            await caller.CancelAsync();
+
+            await Assert.ThatAsync(async () => await scan,
+                Throws.InstanceOf<OperationCanceledException>()
+                    .With.Property(nameof(OperationCanceledException.CancellationToken)).EqualTo(callerToken));
+            using (Assert.EnterMultipleScope())
             {
-                lookupStarted.SetResult();
-                return pendingLookup.Task;
-            }, waitForTimeout: CancellationWaits.UntilCancelledAsync, cancellationToken: callerToken));
-        await lookupStarted.Task;
-        await caller.CancelAsync();
-
-        await Assert.ThatAsync(async () => await scan,
-            Throws.InstanceOf<OperationCanceledException>()
-                .With.Property(nameof(OperationCanceledException.CancellationToken)).EqualTo(callerToken));
+                Assert.That(capturedLookupToken.IsCancellationRequested, Is.True);
+                Assert.That(callbackInvoked, Is.True);
+                Assert.That(gitLookup?.IsCanceled, Is.EqualTo(lookupObservesToken));
+                Assert.That(capturedTimeoutToken.IsCancellationRequested, Is.True);
+            }
+        }
+        finally
+        {
+            await callbackRegistration.DisposeAsync();
+        }
     }
 
     [Category("Slow")]

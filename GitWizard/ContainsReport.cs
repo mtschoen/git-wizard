@@ -149,15 +149,7 @@ public sealed class ContainsReport : IPartialDiscoveryReport
             [
                 "for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads"
             ]);
-            if (!branches.Succeeded)
-            {
-                item.BranchWalk = branches.TimedOut ? "timeout" : "failed";
-                item.Error = branches.TimedOut ? "git for-each-ref timed out" : "git for-each-ref failed";
-                return item;
-            }
-
-            item.Branches = branches.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Order(StringComparer.Ordinal).ToList();
+            ApplyBranchWalk(item, branches);
             return item;
         }
         catch (TimeoutException exception)
@@ -205,16 +197,21 @@ public sealed class ContainsReport : IPartialDiscoveryReport
 
         var branches = GitCli.RunGitDirectory(path,
             "for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads");
+        ApplyBranchWalk(item, branches);
+        return item;
+    }
+
+    static void ApplyBranchWalk(ContainsRepositoryItem item, GitCliResult branches)
+    {
         if (!branches.Succeeded)
         {
             item.BranchWalk = branches.TimedOut ? "timeout" : "failed";
             item.Error = branches.TimedOut ? "git for-each-ref timed out" : "git for-each-ref failed";
-            return item;
+            return;
         }
 
         item.Branches = branches.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Order(StringComparer.Ordinal).ToList();
-        return item;
     }
 
     static bool IsFullObjectId(string revision) =>

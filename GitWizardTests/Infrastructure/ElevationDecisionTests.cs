@@ -49,8 +49,9 @@ public class ElevationDecisionTests
     public void AddExclusions_NotElevatedButCanSelfElevate_RoutesThroughTryRunElevated()
     {
         var fake = new FakeElevationProvider { Elevated = false, SelfElevatable = true, RunElevatedResult = true };
+        WindowsDefender._defaultElevation = fake;
 
-        var result = WindowsDefender.AddExclusions(fake);
+        var result = WindowsDefender.AddExclusions();
 
         Assert.That(result, Is.True);
         var elevatedCallCount = fake.RunElevatedCalls.Count;
@@ -143,6 +144,7 @@ public class ElevationDecisionTests
             Assert.That(result, Is.Null);
             Assert.That(probed, Is.False);
             Assert.That(fake.RunElevatedCalls, Is.Empty);
+            Assert.That(WindowsDefender.TryRunElevatedHelper(["git-wizard.exe", "-summary"]), Is.Null);
         }
     }
 

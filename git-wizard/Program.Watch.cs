@@ -7,6 +7,9 @@ namespace GitWizard.CLI;
 
 public static partial class Program
 {
+    internal static Func<bool> _isWindows = OperatingSystem.IsWindows;
+    internal static Func<bool> _isLinux = OperatingSystem.IsLinux;
+
     internal static string? GetUnsupportedPlatformMessage(bool isWindows, bool isLinux)
     {
         if (!isWindows && !isLinux)
@@ -34,13 +37,13 @@ public static partial class Program
         stdout ??= Console.Out;
         stderr ??= Console.Error;
 
-        if (GetUnsupportedPlatformMessage(OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) is { } unsupportedPlatformMessage)
+        if (GetUnsupportedPlatformMessage(_isWindows(), _isLinux()) is { } unsupportedPlatformMessage)
         {
             await stderr.WriteLineAsync(unsupportedPlatformMessage).ConfigureAwait(false);
             return 1;
         }
 
-        if (OperatingSystem.IsLinux() && !VolumeChangeSourceFactory.IsElevated())
+        if (_isLinux() && !VolumeChangeSourceFactory.IsElevated())
         {
             return await RunUnelevatedWatchAsync(
                 new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, runConfiguration.NoMft,
@@ -147,7 +150,7 @@ public static partial class Program
             cancellationToken).ConfigureAwait(false);
     }
 
-    static bool IsSearchPathConclusivelyInvalid(string rawPath,
+    internal static bool IsSearchPathConclusivelyInvalid(string rawPath,
         Func<string, FileAttributes> getAttributes, Func<string, IEnumerable<string>> enumerateEntries)
     {
         try
@@ -302,7 +305,7 @@ public static partial class Program
     static string FormatCapacityWarningLine(CapacityWarning warning) =>
         $"{warning.Message} Restart git-wizard --watch to rescan {warning.DriveLetter}:.";
 
-    static string FormatChangeEvent(RepositoryChangeEvent changeEvent) =>
+    internal static string FormatChangeEvent(RepositoryChangeEvent changeEvent) =>
         changeEvent.Kind switch
         {
             RepositoryChangeKind.Changed => $"changed: {changeEvent.RepoRoot}",
@@ -320,7 +323,7 @@ public static partial class Program
     /// process-lifetime event keep the token source reachable (and callable) past this
     /// type's own <see cref="Dispose"/>.
     /// </summary>
-    sealed class CtrlCCancellation : IDisposable
+    internal sealed class CtrlCCancellation : IDisposable
     {
         readonly CancellationTokenSource _source = new();
 
@@ -328,7 +331,7 @@ public static partial class Program
 
         public CancellationToken Token => _source.Token;
 
-        void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs eventArgs)
+        internal void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs eventArgs)
         {
             eventArgs.Cancel = true;
             _ = _source.CancelAsync();

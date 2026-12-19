@@ -24,6 +24,9 @@ public static class WindowsDefender
     internal static Func<bool> _isWindows = OperatingSystem.IsWindows;
     internal static Func<bool> _isActive = CheckIsActiveCore;
     internal static Func<string, (int ExitCode, string Output)> _runPowerShellCapture = RunPowerShellCaptureCore;
+    internal static Func<ProcessStartInfo, IPowerShellProcess?> _startPowerShellProcess = StartPowerShellProcess;
+    internal static string _powerShellExecutable = "powershell.exe";
+    internal static int _powerShellReadTimeoutMs = PowerShellReadTimeoutMs;
     internal static IElevationProvider? _defaultElevation;
 
     public static string ExclusionsAddedMessage =>
@@ -34,6 +37,9 @@ public static class WindowsDefender
         _isWindows = OperatingSystem.IsWindows;
         _isActive = CheckIsActiveCore;
         _runPowerShellCapture = RunPowerShellCaptureCore;
+        _startPowerShellProcess = StartPowerShellProcess;
+        _powerShellExecutable = "powershell.exe";
+        _powerShellReadTimeoutMs = PowerShellReadTimeoutMs;
         _defaultElevation = null;
     }
 
@@ -82,24 +88,81 @@ public static class WindowsDefender
         }
     }
 
+    internal sealed class PowerShellDataReceivedEventArgs(string? data) : EventArgs
+    {
+        public string? Data { get; } = data;
+    }
+
+    internal interface IPowerShellProcess : IDisposable
+    {
+        event EventHandler<PowerShellDataReceivedEventArgs> OutputDataReceived;
+        event EventHandler<PowerShellDataReceivedEventArgs> ErrorDataReceived;
+        int ExitCode { get; }
+        void BeginOutputReadLine();
+        void BeginErrorReadLine();
+        bool WaitForExit(int milliseconds);
+        void Kill();
+    }
+
+    internal sealed class PowerShellProcess : IPowerShellProcess
+    {
+        readonly Process _process;
+        EventHandler<PowerShellDataReceivedEventArgs>? _outputDataReceived;
+        EventHandler<PowerShellDataReceivedEventArgs>? _errorDataReceived;
+
+        public PowerShellProcess(Process process)
+        {
+            _process = process;
+            process.OutputDataReceived += (sender, args) =>
+                _outputDataReceived?.Invoke(sender, new PowerShellDataReceivedEventArgs(args.Data));
+            process.ErrorDataReceived += (sender, args) =>
+                _errorDataReceived?.Invoke(sender, new PowerShellDataReceivedEventArgs(args.Data));
+        }
+
+        public event EventHandler<PowerShellDataReceivedEventArgs> OutputDataReceived
+        {
+            add => _outputDataReceived += value;
+            remove => _outputDataReceived -= value;
+        }
+
+        public event EventHandler<PowerShellDataReceivedEventArgs> ErrorDataReceived
+        {
+            add => _errorDataReceived += value;
+            remove => _errorDataReceived -= value;
+        }
+
+        public int ExitCode => _process.ExitCode;
+        public void BeginOutputReadLine() => _process.BeginOutputReadLine();
+        public void BeginErrorReadLine() => _process.BeginErrorReadLine();
+        public bool WaitForExit(int milliseconds) => _process.WaitForExit(milliseconds);
+        public void Kill() => _process.Kill();
+        public void Dispose() => _process.Dispose();
+    }
+
+    static IPowerShellProcess? StartPowerShellProcess(ProcessStartInfo startInfo) =>
+        Process.Start(startInfo) is { } process ? new PowerShellProcess(process) : null;
+
+    static string[] CreatePowerShellArguments(string script) =>
+        ["-NoProfile", "-NonInteractive", "-Command", script];
+
     static (int ExitCode, string Output) RunPowerShellCaptureCore(string script)
     {
         try
         {
             var startInfo = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                FileName = _powerShellExecutable,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true
             };
-            startInfo.ArgumentList.Add("-NoProfile");
-            startInfo.ArgumentList.Add("-NonInteractive");
-            startInfo.ArgumentList.Add("-Command");
-            startInfo.ArgumentList.Add(script);
+            foreach (var argument in CreatePowerShellArguments(script))
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
 
-            using var process = Process.Start(startInfo);
+            using var process = _startPowerShellProcess(startInfo);
             return process is null ? (-1, string.Empty) : CaptureProcessOutput(process);
         }
         catch (Exception exception) when (exception is Win32Exception or PlatformNotSupportedException or InvalidOperationException)
@@ -108,11 +171,12 @@ public static class WindowsDefender
         }
     }
 
-    static (int ExitCode, string Output) CaptureProcessOutput(Process process)
+    static (int ExitCode, string Output) CaptureProcessOutput(IPowerShellProcess process)
     {
         using var capture = new ProcessOutputCapture();
         process.OutputDataReceived += capture.OnOutputDataReceived;
-        process.ErrorDataReceived += (_, _) => { };
+        EventHandler<PowerShellDataReceivedEventArgs> onErrorDataReceived = (_, _) => { };
+        process.ErrorDataReceived += onErrorDataReceived;
         try
         {
             process.BeginOutputReadLine();
@@ -132,7 +196,7 @@ public static class WindowsDefender
                 return (-1, string.Empty);
             }
 
-            if (!capture.WaitForCompletion(PowerShellReadTimeoutMs))
+            if (!capture.WaitForCompletion(_powerShellReadTimeoutMs))
             {
                 return (-1, string.Empty);
             }
@@ -142,6 +206,7 @@ public static class WindowsDefender
         finally
         {
             process.OutputDataReceived -= capture.OnOutputDataReceived;
+            process.ErrorDataReceived -= onErrorDataReceived;
         }
     }
 
@@ -152,7 +217,7 @@ public static class WindowsDefender
 
         public string Output => _outputBuilder.ToString();
 
-        public void OnOutputDataReceived(object sender, DataReceivedEventArgs args)
+        public void OnOutputDataReceived(object? sender, PowerShellDataReceivedEventArgs args)
         {
             if (args.Data is null)
             {

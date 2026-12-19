@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GitWizard;
 using GitWizard.CLI;
+using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 
 namespace GitWizardTests.Watch;
@@ -9,6 +10,79 @@ namespace GitWizardTests.Watch;
 [NonParallelizable]
 public class ProgramWatchTests
 {
+    [SetUp]
+    public void SetUp()
+    {
+        Program._isWindows = OperatingSystem.IsWindows;
+        Program._isLinux = OperatingSystem.IsLinux;
+        VolumeChangeSourceFactory._isElevatedOverride = () => true;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        GitWizardLog.SilentMode = true;
+        Program._isWindows = OperatingSystem.IsWindows;
+        Program._isLinux = OperatingSystem.IsLinux;
+        VolumeChangeSourceFactory.ResetToDefaults();
+    }
+
+    [Test]
+    public async Task RunWatchAsync_UnsupportedPlatform_ReportsErrorWithoutDiscovery()
+    {
+        Program._isWindows = () => false;
+        Program._isLinux = () => false;
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunWatchAsync(
+            CliParser.Parse(["--watch"]), new GitWizardConfiguration(), stdout: stdout, stderr: stderr);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            Assert.That(stderr.ToString(), Is.EqualTo("--watch requires Windows or Linux." + Environment.NewLine));
+            Assert.That(stdout.ToString(), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task RunWatchAsync_UnelevatedLinuxWithInvalidRoot_RefusesWithoutDiscovery()
+    {
+        Program._isWindows = () => false;
+        Program._isLinux = () => true;
+        VolumeChangeSourceFactory._isElevatedOverride = () => false;
+        var configuration = new GitWizardConfiguration { SearchPaths = { " " } };
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
+
+        var exitCode = await Program.RunWatchAsync(
+            CliParser.Parse(["--watch"]), configuration, stdout: stdout, stderr: stderr);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(1));
+            Assert.That(stderr.ToString(), Does.Contain("No search roots configured."));
+            Assert.That(stdout.ToString(), Is.Empty);
+        }
+    }
+
+    [Test]
+    public void CtrlCCancellation_SetsHandledAndCancelsWatchToken()
+    {
+        using var cancellation = new Program.CtrlCCancellation();
+        var eventArgs = (ConsoleCancelEventArgs)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            typeof(ConsoleCancelEventArgs));
+
+        cancellation.OnCancelKeyPress(null, eventArgs);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(eventArgs.Cancel, Is.True);
+            Assert.That(cancellation.Token.IsCancellationRequested, Is.True);
+        }
+    }
+
     [Test]
     public async Task RunElevatedWatchViaSudoAsync_LaunchesSudoWithProcessPathAndArguments()
     {
@@ -127,18 +201,33 @@ public class ProgramWatchTests
         }
     }
 
+    [Test]
+    public void IsSearchPathConclusivelyInvalid_MissingFilesystemRoot_PreservesElevation()
+    {
+        var invalid = Program.IsSearchPathConclusivelyInvalid(
+            Path.GetPathRoot(Environment.CurrentDirectory)!,
+            _ => throw new DirectoryNotFoundException(),
+            _ => throw new AssertionException("A missing filesystem root has no parent to enumerate."));
+
+        Assert.That(invalid, Is.False);
+    }
+
     [TestCase("denied-stat", 23)]
     [TestCase("denied-enumeration", 23)]
     [TestCase("unknown-io", 23)]
     [TestCase("present-entry", 23)]
+    [TestCase("reparse-point", 23)]
+    [TestCase("blank", 1, " ")]
+    [TestCase("invalid", 1)]
     [TestCase("absent", 1)]
     [TestCase("file", 1)]
-    public async Task RunUnelevatedWatchAsync_IndeterminateRootIssue614_PreservesElevation(string observation, int expectedExitCode)
+    public async Task RunUnelevatedWatchAsync_IndeterminateRootIssue614_PreservesElevation(
+        string observation, int expectedExitCode, string? rawPath = null)
     {
-        using var parent = new TempDirectory("WatchPermissionRoot-");
-        var searchPath = Path.Combine(parent.Path, "private", "search");
+        var configuredSearchPath = rawPath ?? "/nonexistent/private/search";
+        var searchPath = SearchPaths.ExpandIgnoredPath(configuredSearchPath) ?? configuredSearchPath;
         var privatePath = Path.GetDirectoryName(searchPath)!;
-        var configuration = new GitWizardConfiguration { SearchPaths = { searchPath } };
+        var configuration = new GitWizardConfiguration { SearchPaths = { configuredSearchPath } };
         ProcessStartInfo? capturedStartInfo = null;
         using var stderr = new StringWriter();
 
@@ -146,7 +235,9 @@ public class ProgramWatchTests
         {
             if (path == privatePath)
             {
-                return FileAttributes.Directory;
+                return observation == "reparse-point"
+                    ? FileAttributes.Directory | FileAttributes.ReparsePoint
+                    : FileAttributes.Directory;
             }
 
             Assert.That(path, Is.EqualTo(searchPath));
@@ -154,6 +245,7 @@ public class ProgramWatchTests
             {
                 "denied-stat" => throw new UnauthorizedAccessException(),
                 "unknown-io" => throw new IOException("Cannot determine root existence."),
+                "invalid" => throw new ArgumentException("Invalid path."),
                 "file" => FileAttributes.Normal,
                 _ => throw new DirectoryNotFoundException()
             };
@@ -184,7 +276,7 @@ public class ProgramWatchTests
             Assert.That(exitCode, Is.EqualTo(expectedExitCode));
             Assert.That(capturedStartInfo?.FileName, expectedExitCode == 23 ? Is.EqualTo("sudo") : Is.Null);
             Assert.That(stderr.ToString(), Is.EqualTo(expectedExitCode == 23 ? string.Empty :
-                $"Discovery error ({searchPath}): Search path does not exist or could not be expanded: {searchPath}{Environment.NewLine}" +
+                $"Discovery error ({configuredSearchPath}): Search path does not exist or could not be expanded: {configuredSearchPath}{Environment.NewLine}" +
                 $"Discovery error (*): No search roots configured.{Environment.NewLine}"));
         }
     }

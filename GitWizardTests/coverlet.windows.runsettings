@@ -19,8 +19,8 @@
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
           <Format>cobertura</Format>
-          <Exclude>[GitWizardUI]GitWizardUI.Views.*,[GitWizardUI]GitWizardUI.Services.AvaloniaUiDispatcher,[GitWizardUI]GitWizardUI.Services.AvaloniaUserDialogs,[GitWizardUI]GitWizardUI.Services.AvaloniaFolderPicker,[GitWizardUI]GitWizardUI.Services.IconLoader,[GitWizardUI]GitWizardUI.Program,[GitWizard]GitWizard.WindowsDefender</Exclude>
-          <ExcludeByFile>**/Program.Watch.cs,**/WindowsDefender.cs,**/MainWindow.axaml.cs,**/SettingsWindow.axaml.cs</ExcludeByFile>
+          <Exclude>[GitWizardUI]GitWizardUI.Views.*,[GitWizardUI]GitWizardUI.Services.AvaloniaUiDispatcher,[GitWizardUI]GitWizardUI.Services.AvaloniaUserDialogs,[GitWizardUI]GitWizardUI.Services.AvaloniaFolderPicker,[GitWizardUI]GitWizardUI.Services.IconLoader,[GitWizardUI]GitWizardUI.Program</Exclude>
+          <ExcludeByFile>**/MainWindow.axaml.cs,**/SettingsWindow.axaml.cs</ExcludeByFile>
           <ExcludeByAttribute>LinuxOnlyLibraryImportAttribute</ExcludeByAttribute>
         </Configuration>
       </DataCollector>

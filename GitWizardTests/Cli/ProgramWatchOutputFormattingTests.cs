@@ -40,6 +40,14 @@ public class ProgramWatchOutputFormattingTests
     }
 
     [Test]
+    public void RenamedEventUsesLowercaseKindAndRepositoryPath()
+    {
+        var changeEvent = new RepositoryChangeEvent(@"C:\repo\after", RepositoryChangeKind.Renamed, @"C:\repo\before");
+
+        Assert.That(Program.FormatChangeEvent(changeEvent), Is.EqualTo(@"renamed: C:\repo\after"));
+    }
+
+    [Test]
     public async Task ReadyPrintsOnceAfterLastFenceWithVerboseTimestamps()
     {
         await using var source = new ReadinessVolumeChangeSource();

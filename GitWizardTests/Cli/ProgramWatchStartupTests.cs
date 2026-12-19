@@ -185,6 +185,30 @@ public class ProgramWatchStartupTests
     }
 
     [Test]
+    public void BeginDataFolderOwnership_ReassignmentFailure_LogsError()
+    {
+        Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, "1000");
+        var messages = new List<string>();
+        var originalLogMethod = GitWizardLog.LogMethod;
+        var originalTypedLogMethod = GitWizardLog.TypedLogMethod;
+        GitWizardLog.LogMethod = message => messages.Add(message ?? string.Empty);
+        GitWizardLog.TypedLogMethod = null;
+        GitWizardLog.SilentMode = false;
+        try
+        {
+            using var ownership = Program.BeginDataFolderOwnership((_, _) => 1, _ => new MemoryStream());
+
+            Assert.That(messages, Has.All.Contains("Could not return 1 file(s)"));
+            Assert.That(messages, Is.Not.Empty);
+        }
+        finally
+        {
+            GitWizardLog.LogMethod = originalLogMethod;
+            GitWizardLog.TypedLogMethod = originalTypedLogMethod;
+        }
+    }
+
+    [Test]
     public async Task LoadTrackedRepositoryPathsAsync_ColdPath_DiscoversRepositoryAndWritesList()
     {
         using var files = new PackedIndexFixture();

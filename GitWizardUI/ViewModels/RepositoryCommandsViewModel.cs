@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using GitWizard;
+using GitWizardUI.Services;
 using GitWizardUI.ViewModels.Services;
 
 namespace GitWizardUI.ViewModels;
@@ -178,7 +179,8 @@ public sealed class RepositoryCommandsViewModel
         }
 
         node.Status = RefreshStatus.Refreshing;
-        Task.Run(() => node.Repository.Refresh(_updateHandler, fetchRemotes: true, deepRefresh: true));
+        _ = Task.Run(() => node.Repository.Refresh(_updateHandler, fetchRemotes: true, deepRefresh: true))
+            .RunAndLogFaults("Deep refresh");
     }
 
     public void CheckoutMatchingBranch(RepositoryNodeViewModel? node)
@@ -194,7 +196,7 @@ public sealed class RepositoryCommandsViewModel
         }
 
         var branchName = node.MatchingBranchName;
-        Task.Run(() =>
+        _ = Task.Run(() =>
         {
             try
             {
@@ -207,7 +209,7 @@ public sealed class RepositoryCommandsViewModel
                 ShowAlert("Checkout Failed", message);
                 _errorLog.PostError(_ui, message, node.WorkingDirectory);
             }
-        });
+        }).RunAndLogFaults("Checkout matching branch");
     }
 
     /// <summary>

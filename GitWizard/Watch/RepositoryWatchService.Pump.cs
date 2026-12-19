@@ -74,7 +74,8 @@ public sealed partial class RepositoryWatchService
             TryMarkStartupDelivered(firstBatch, ct);
         }
 
-        var idle = Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        var cancellationWait = Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        var idle = cancellationWait;
         var flushScheduled = false;
 
         try
@@ -105,7 +106,7 @@ public sealed partial class RepositoryWatchService
 
                 await idle.ConfigureAwait(false);
                 await FlushAsync(pending, writer, ct).ConfigureAwait(false);
-                idle = Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                idle = cancellationWait;
                 flushScheduled = false;
             }
         }

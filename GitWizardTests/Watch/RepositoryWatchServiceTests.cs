@@ -1,3 +1,4 @@
+using System.Reflection;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -285,6 +286,51 @@ public class RepositoryWatchServiceTests
 
         Assert.That(events, Has.Count.EqualTo(2));
         Assert.That(events, Has.All.EqualTo(new RepositoryChangeEvent(@"C:\repo\a", RepositoryChangeKind.Changed)));
+    }
+
+    [Test]
+    public async Task RepeatedDebounceWindows_DoNotAccumulateCancellationRegistrations()
+    {
+        const int windowCount = 8;
+        var registrationCounts = new List<int>();
+        var clock = new TimerSignalingClock();
+        var source = new PacedVolumeChangeSource(token =>
+            registrationCounts.Add(CountActiveCancellationRegistrations(token)));
+        var service = new RepositoryWatchService(
+            source, trackedRoots: [@"C:\repo\a"], searchRoots: [@"C:\repo"],
+            debounce: TimeSpan.FromMilliseconds(10))
+        {
+            DebounceClock = clock
+        };
+        var batch = new VolumeChangeBatch("C", [
+            new VolumeChangeEntry(@"C:\repo\a\file.txt", VolumeEntryKind.Modified)
+        ]);
+
+        var token = TestContext.CurrentContext.CancellationToken;
+        await source.DeliverEachInItsOwnWindowAsync(
+            clock, service.RunAsync(token), Enumerable.Repeat((batch, 1), windowCount), token);
+
+        await TestContext.Out.WriteLineAsync(
+            $"Active cancellation registrations by window: {string.Join(", ", registrationCounts)}");
+        Assert.That(registrationCounts, Is.EqualTo(Enumerable.Repeat(registrationCounts[0], windowCount)),
+            "Active cancellation registrations grew across windows on the same watch run.");
+    }
+
+    // Sample on the pump thread, after it applies a batch and before it registers the next
+    // source read or debounce timer. The runtime's active list is what roots abandoned waits.
+    static int CountActiveCancellationRegistrations(CancellationToken token)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var source = typeof(CancellationToken).GetField("_source", fields)!.GetValue(token);
+        var registrations = typeof(CancellationTokenSource).GetField("_registrations", fields)!.GetValue(source);
+        var callback = registrations?.GetType().GetField("Callbacks", fields)!.GetValue(registrations);
+        var count = 0;
+        while (callback is not null)
+        {
+            count++;
+            callback = callback.GetType().GetField("Next", fields)!.GetValue(callback);
+        }
+        return count;
     }
 
     // IVolumeChangeSource preserves ordered batches. FileIndex owns replay and live changes;

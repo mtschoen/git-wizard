@@ -6,7 +6,7 @@ namespace GitWizardTests.TestSupport;
 
 // A volume change source whose batches the test writes one at a time, so a debounce test can
 // order each batch against the FakeTimeProvider that drives RepositoryWatchService's window.
-sealed class PacedVolumeChangeSource : IVolumeChangeSource
+sealed class PacedVolumeChangeSource(Action<CancellationToken>? batchApplied = null) : IVolumeChangeSource
 {
     readonly Channel<VolumeChangeBatch> _batches = Channel.CreateUnbounded<VolumeChangeBatch>();
     readonly Channel<VolumeChangeBatch> _consumed = Channel.CreateUnbounded<VolumeChangeBatch>();
@@ -70,6 +70,7 @@ sealed class PacedVolumeChangeSource : IVolumeChangeSource
         await foreach (var batch in _batches.Reader.ReadAllAsync(ct))
         {
             yield return batch;
+            batchApplied?.Invoke(ct);
             _consumed.Writer.TryWrite(batch);
         }
     }

@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Text;
 using GitWizard;
+using GitWizardTests.TestSupport;
+using LibGit2Sharp;
 
 namespace GitWizardTests;
 
@@ -111,6 +114,183 @@ public class GitIndexGitlinkScannerTests
         {
             Assert.That(GitWizardRepository.TryScanIndexGitlinks(truncated, out _), Is.False);
             Assert.That(GitWizardRepository.TryScanIndexGitlinks(badMagic, out _), Is.False);
+        }
+    }
+
+    [Test]
+    public void TryScanIndexGitlinks_LongPathsAndLargeExtension_GrowPathBufferAndSkipSeekablePayload()
+    {
+        var longGitlink = "modules/" + new string('a', 5000);
+        var longRegularPath = "source/" + new string('b', 70000);
+        var bytes = BuildV2OrV3Index(2,
+        [
+            (GitLinkMode, longGitlink, false),
+            (RegularFileMode, longRegularPath, false)
+        ], trailingExtension: ("TREE", Enumerable.Repeat((byte)1, 70000).ToArray()));
+        bytes = [.. bytes[..^20], .. "EOIE"u8, .. new byte[4], .. new byte[20]];
+
+        using var stream = new MemoryStream(bytes);
+        var ok = GitWizardRepository.TryScanIndexGitlinks(stream, out var gitlinks);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ok, Is.True);
+            Assert.That(gitlinks, Is.EqualTo([longGitlink]));
+        }
+    }
+
+    [Test]
+    public void TryScanIndexGitlinks_Version4MultibyteStrip_ReconstructsLongGitlinkPath()
+    {
+        var previousPath = new string('p', 300);
+        var gitlinkPath = new string('q', 400);
+        var bytes = BuildV4Index(
+        [
+            (RegularFileMode, previousPath),
+            (GitLinkMode, gitlinkPath)
+        ]);
+
+        using var stream = new MemoryStream(bytes);
+        var ok = GitWizardRepository.TryScanIndexGitlinks(stream, out var gitlinks);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ok, Is.True);
+            Assert.That(gitlinks, Is.EqualTo([gitlinkPath]));
+        }
+    }
+
+    [TestCaseSource(nameof(CorruptIndexes))]
+    public void TryScanIndexGitlinks_CorruptEntryOrExtension_ReturnsFalseForFallback(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+
+        Assert.That(GitWizardRepository.TryScanIndexGitlinks(stream, out _), Is.False);
+    }
+
+    [Test]
+    public void TryScanIndexGitlinks_MissingLockedOrNonSeekableInput_ReturnsFalseForFallback()
+    {
+        using var directory = new TempDirectory();
+        var indexPath = Path.Combine(directory.Path, "index");
+        var missing = GitWizardRepository.TryScanIndexGitlinks(indexPath, out _);
+        File.WriteAllBytes(indexPath, BuildV2OrV3Index(2, []));
+        using var locked = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        var lockedResult = GitWizardRepository.TryScanIndexGitlinks(indexPath, out _);
+        using var nonSeekable = new DeflateStream(new MemoryStream(), CompressionMode.Decompress);
+        var nonSeekableResult = GitWizardRepository.TryScanIndexGitlinks(nonSeekable, out _);
+        using var positionedAtEnd = new MemoryStream(BuildV2OrV3Index(2, []));
+        positionedAtEnd.Position = positionedAtEnd.Length;
+        var positionedAtEndResult = GitWizardRepository.TryScanIndexGitlinks(positionedAtEnd, out _);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(missing, Is.False);
+            Assert.That(lockedResult, Is.False);
+            Assert.That(nonSeekableResult, Is.False);
+            Assert.That(positionedAtEndResult, Is.False);
+        }
+    }
+
+    [Test]
+    public void FindIndexGitlinks_LockedIndexFile_FallsBackToLibGit2Index()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        using var repository = new Repository(fixture.Path);
+        var tree = repository.ObjectDatabase.CreateTree(
+            TreeDefinition.From(repository.Head.Tip.Tree)
+                .Add("dep", repository.Head.Tip.Id, Mode.GitLink));
+        repository.Index.Replace(tree);
+        repository.Index.Write();
+        Assert.That(repository.Index.Count, Is.EqualTo(2));
+
+        var indexPath = Path.Combine(repository.Info.Path, "index");
+        using var locked = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var gitlinks = GitWizardRepository.FindIndexGitlinks(repository);
+
+        Assert.That(gitlinks, Is.EqualTo(["dep"]));
+    }
+
+    static IEnumerable<TestCaseData> CorruptIndexes()
+    {
+        var missingTerminator = BuildV2OrV3Index(2, [(GitLinkMode, "sub/mod", false)]);
+        missingTerminator[12 + 62 + 7] = 1;
+        yield return new TestCaseData(missingTerminator).SetName("CorruptIndex_MissingShortNameTerminator");
+
+        using (var truncatedFixed = new MemoryStream())
+        {
+            WriteHeader(truncatedFixed, 2, 1);
+            truncatedFixed.Write(new byte[10]);
+            truncatedFixed.Write(new byte[20]);
+            yield return new TestCaseData(truncatedFixed.ToArray()).SetName("CorruptIndex_TruncatedFixedPart");
+        }
+
+        using (var truncatedExtended = new MemoryStream())
+        {
+            WriteHeader(truncatedExtended, 3, 1);
+            var fixedHeader = new byte[62];
+            BinaryPrimitives.WriteUInt16BigEndian(fixedHeader.AsSpan(60, 2), 0x4000);
+            truncatedExtended.Write(fixedHeader);
+            yield return new TestCaseData(truncatedExtended.ToArray()).SetName("CorruptIndex_TruncatedExtendedFlags");
+        }
+
+        using (var truncatedV4Strip = new MemoryStream())
+        {
+            WriteHeader(truncatedV4Strip, 4, 1);
+            truncatedV4Strip.Write(new byte[62]);
+            yield return new TestCaseData(truncatedV4Strip.ToArray()).SetName("CorruptIndex_TruncatedVersion4Strip");
+        }
+
+        using (var skipPastEnd = new MemoryStream())
+        {
+            WriteHeader(skipPastEnd, 2, 1);
+            var fixedHeader = new byte[62];
+            BinaryPrimitives.WriteUInt32BigEndian(fixedHeader.AsSpan(24, 4), RegularFileMode);
+            BinaryPrimitives.WriteUInt16BigEndian(fixedHeader.AsSpan(60, 2), 30);
+            skipPastEnd.Write(fixedHeader);
+            yield return new TestCaseData(skipPastEnd.ToArray()).SetName("CorruptIndex_SkipPastEnd");
+        }
+
+        using (var truncatedShortName = new MemoryStream())
+        {
+            WriteHeader(truncatedShortName, 2, 1);
+            var fixedHeader = new byte[62];
+            BinaryPrimitives.WriteUInt32BigEndian(fixedHeader.AsSpan(24, 4), GitLinkMode);
+            BinaryPrimitives.WriteUInt16BigEndian(fixedHeader.AsSpan(60, 2), 30);
+            truncatedShortName.Write(fixedHeader);
+            truncatedShortName.Write(new byte[20]);
+            yield return new TestCaseData(truncatedShortName.ToArray()).SetName("CorruptIndex_TruncatedShortName");
+        }
+
+        var truncatedExtension = BuildV2OrV3Index(2, []);
+        yield return new TestCaseData(truncatedExtension[..^20].Concat([.. "TREE"u8, .. new byte[20]]).ToArray())
+            .SetName("CorruptIndex_TruncatedExtensionHeader");
+
+        var oversizedExtension = BuildV2OrV3Index(2, [], trailingExtension: ("TREE", []));
+        BinaryPrimitives.WriteUInt32BigEndian(oversizedExtension.AsSpan(16, 4), 1);
+        yield return new TestCaseData(oversizedExtension).SetName("CorruptIndex_ExtensionSkipsPastEnd");
+
+        var missingLongTerminator = BuildV2OrV3Index(2, [(GitLinkMode, new string('x', 5000), false)]);
+        Array.Fill(missingLongTerminator, (byte)'x', 12 + 62, missingLongTerminator.Length - 12 - 62);
+        yield return new TestCaseData(missingLongTerminator).SetName("CorruptIndex_MissingLongNameTerminator");
+
+        var excessiveStrip = BuildV4Index([(RegularFileMode, "short"), (GitLinkMode, "x")]);
+        excessiveStrip[12 + 62 + 1 + "short".Length + 1 + 62] = 6;
+        yield return new TestCaseData(excessiveStrip).SetName("CorruptIndex_Version4StripExceedsPreviousPath");
+
+        var missingVersion4Terminator = BuildV4Index([(GitLinkMode, "x")]);
+        Array.Fill(missingVersion4Terminator, (byte)'x', 12 + 62, missingVersion4Terminator.Length - 12 - 62);
+        missingVersion4Terminator[12 + 62] = 0;
+        yield return new TestCaseData(missingVersion4Terminator).SetName("CorruptIndex_MissingVersion4NameTerminator");
+
+        using (var overflowingStrip = new MemoryStream())
+        {
+            WriteHeader(overflowingStrip, 4, 1);
+            overflowingStrip.Write(new byte[62]);
+            overflowingStrip.Write(Enumerable.Repeat((byte)0xFF, 8).ToArray());
+            overflowingStrip.Write(new byte[20]);
+            yield return new TestCaseData(overflowingStrip.ToArray()).SetName("CorruptIndex_Version4StripOverflow");
         }
     }
 

@@ -67,6 +67,8 @@ sealed class HelperPipes : IAsyncDisposable
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             inner.WriteAsync(buffer, cancellationToken);
 
+        public int CloseCount => Volatile.Read(ref _closeCount);
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -89,6 +91,7 @@ sealed class HelperPipes : IAsyncDisposable
     readonly StreamReader _requests;
     readonly StreamReader _frames;
     readonly StreamWriter _helperWriter;
+    readonly StreamWriter _errorWriter;
     readonly TaskCompletionSource _releaseWrites = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource _clientWriteStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     int _terminateCount;
@@ -105,10 +108,12 @@ sealed class HelperPipes : IAsyncDisposable
         _requests = new StreamReader(HelperInput, Encoding.UTF8);
         _frames = new StreamReader(ClientOutput, Encoding.UTF8);
         _helperWriter = new StreamWriter(HelperOutput, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        _errorWriter = new StreamWriter(_stderr.Writer.AsStream(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
     }
 
     public LinuxWatchHelperProcess Process { get; }
     public int TerminateCount => Volatile.Read(ref _terminateCount);
+    public int ClientInputCloseCount => ((CloseNotifyingStream)ClientInput).CloseCount;
 
     /// <summary>False models a process that already became root: the signal is refused and nothing ends.</summary>
     public bool ExitOnTerminate { get; init; } = true;
@@ -151,6 +156,12 @@ sealed class HelperPipes : IAsyncDisposable
     public Task SendFrameAsync(LinuxWatchHelperFrame frame) => SendLineAsync(LinuxWatchHelperProtocol.Serialize(frame));
 
     public Task SendLineAsync(string line) => _helperWriter.WriteLineAsync(line);
+
+    /// <summary>Writes one stderr line as the helper.</summary>
+    public Task SendErrorLineAsync(string line) => _errorWriter.WriteLineAsync(line);
+
+    /// <summary>Ends only stdout, leaving the fake process running.</summary>
+    public Task EndOutputAsync() => _stdout.Writer.CompleteAsync().AsTask();
 
     /// <summary>Writes one raw request line as the client.</summary>
     public async Task SendRequestLineAsync(string line)

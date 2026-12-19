@@ -98,6 +98,15 @@ public class LinuxWatchHelperProtocolTests
     public void Died_RoundTrips() => Assert.That(RoundTrip(new DiedFrame("fanotify event queue overflowed.")).Reason,
         Is.EqualTo("fanotify event queue overflowed."));
 
+    sealed record UnknownFrame : LinuxWatchHelperFrame;
+
+    [Test]
+    public void UnknownFrame_CannotBeSerialized()
+    {
+        Assert.That(() => LinuxWatchHelperProtocol.Serialize(new UnknownFrame()),
+            Throws.ArgumentException.With.Message.Contains(nameof(UnknownFrame)));
+    }
+
     [TestCase("")]
     [TestCase("not json")]
     [TestCase(UndecodableFrame)]
@@ -108,9 +117,12 @@ public class LinuxWatchHelperProtocolTests
     [TestCase("{\"type\":\"arm\"}")]
     [TestCase("{\"type\":\"arm\",\"roots\":[1]}")]
     [TestCase("{\"type\":\"hello\",\"protocol\":\"1\"}")]
+    [TestCase("{\"type\":\"armResult\",\"errors\":[]}")]
     [TestCase("{\"type\":\"armResult\",\"errors\":{\"/a\":1}}")]
+    [TestCase("{\"type\":\"readiness\",\"volumes\":{}}")]
     [TestCase("{\"type\":\"readiness\",\"volumes\":[{\"volume\":\"/a\",\"state\":\"5\",\"origin\":\"Unknown\"}]}")]
     [TestCase("{\"type\":\"readiness\",\"volumes\":[{\"volume\":\"/a\",\"state\":\"CaughtUp\",\"origin\":\"Unknown\",\"watchStateVersion\":\"x\"}]}")]
+    [TestCase("{\"type\":\"batch\",\"volume\":\"/\",\"entries\":{}}")]
     [TestCase("{\"type\":\"batch\",\"volume\":\"/\",\"entries\":[{\"path\":\"/a\",\"kind\":\"Renamed\"}]}")]
     [TestCase("{\"type\":\"driveFailed\",\"volume\":\"/a\"}")]
     [TestCase("{\"type\":\"died\"}")]

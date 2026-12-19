@@ -11,8 +11,10 @@ from pathlib import Path
 
 from bash_resolution import resolve_bash
 from developer_tools import script_paths, validate_inventory
+from test_ci_complete_job import workflow_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
+SCREENSHOT_STEPS = ("Generate headless screenshot", "Upload screenshot")
 
 
 _EXPRESSION_TOKEN = re.compile(r"\s+|==|!=|&&|\|\||[()]|'[^']*'|[A-Za-z0-9_.-]+")
@@ -217,40 +219,16 @@ class DeveloperToolsTests(unittest.TestCase):
                         )
 
     def test_ci_screenshot_steps_only_run_for_eligible_events(self):
-        path = ROOT / ".gitea/workflows/ci.yml"
-        lines = path.read_text(encoding="utf-8").splitlines()
-        start = lines.index("  test-windows:")
-        end = next(
-            (
-                index
-                for index in range(start + 1, len(lines))
-                if lines[index].startswith("  ")
-                and not lines[index].startswith(("    ", "  #"))
-                and lines[index].strip()
-            ),
-            len(lines),
-        )
-        job = lines[start:end]
-        job_if = next(line[7:] for line in job if line.startswith("    if:"))
-        steps = "\n".join(job).split("      - name: ")[1:]
-        names = ("Generate headless screenshot", "Upload screenshot")
-        blocks = [
-            next(step for step in steps if step.startswith(name + "\n"))
-            for name in names
-        ]
-        self.assertLess(steps.index(blocks[0]), steps.index(blocks[1]))
-        conditions = [
-            next(
-                line[11:]
-                for line in block.splitlines()
-                if line.startswith("        if:")
-            )
-            for block in blocks
-        ]
-        forbidden = ("always()", "failure()", "cancelled()", "continue-on-error:")
-        for block in blocks:
-            for token in forbidden:
-                self.assertNotIn(token, block)
+        job = workflow_jobs(self)["test-windows"]
+        job_if = job["if"]
+        names = SCREENSHOT_STEPS
+        steps = [step for step in job["steps"] if step.get("name") in names]
+        self.assertEqual(list(names), [step["name"] for step in steps])
+        conditions = [step["if"] for step in steps]
+        for step in steps:
+            self.assertNotIn("continue-on-error", step)
+            for token in ("always()", "failure()", "cancelled()"):
+                self.assertNotIn(token, str(step))
         keys = (
             "github.event_name",
             "github.ref",
@@ -285,32 +263,33 @@ class DeveloperToolsTests(unittest.TestCase):
                 self.assertEqual(dict.fromkeys(names, expected), outcomes)
 
     def test_screenshot_workflow_uses_bounded_fixture_wrapper(self):
-        for name, output in (("ci.yml", "artifacts/GitWizardUI-ci.png"),):
-            with self.subTest(workflow=name):
-                source = (ROOT / ".gitea/workflows" / name).read_text()
-                steps = source.split("      - name: ")[1:]
-                captures = [
-                    step
-                    for step in steps
-                    if "-File scripts/update-screenshots.ps1" in step
-                ]
-                self.assertEqual(1, len(captures))
-                self.assertNotIn("-Configuration", captures[0])
-                wrapper = (ROOT / "scripts/update-screenshots.ps1").read_text()
-                self.assertIn("[string]$Configuration = 'Release'", wrapper)
-                self.assertIn("timeout-minutes: 10", captures[0])
-                self.assertIn("-TimeoutSeconds 180", captures[0])
-                self.assertIn(f"-OutputPath {output}", captures[0])
-                uploads = [
-                    step
-                    for step in steps
-                    if f"path: {output}" in step and "gitea-upload-artifact@" in step
-                ]
-                self.assertEqual(1, len(uploads))
-                self.assertIn("if-no-files-found: error", uploads[0])
-                self.assertNotIn("always()", uploads[0])
-                self.assertNotIn("continue-on-error: true", uploads[0])
-                self.assertNotIn("dotnet run --project GitWizardUI.Screenshot", source)
+        jobs = workflow_jobs(self)
+        output = "artifacts/GitWizardUI-ci.png"
+        steps_by_name = {step.get("name"): step for step in jobs["test-windows"]["steps"]}
+        capture, upload = (steps_by_name[name] for name in SCREENSHOT_STEPS)
+        steps = [step for job in jobs.values() for step in job.get("steps", [])]
+        captures = [
+            step
+            for step in steps
+            if "-File scripts/update-screenshots.ps1" in step.get("run", "")
+        ]
+        self.assertEqual([capture], captures)
+        self.assertNotIn("-Configuration", capture["run"])
+        wrapper = (ROOT / "scripts/update-screenshots.ps1").read_text(encoding="utf-8")
+        self.assertIn("[string]$Configuration = 'Release'", wrapper)
+        self.assertEqual(10, capture["timeout-minutes"])
+        self.assertIn("-TimeoutSeconds 180", capture["run"])
+        self.assertIn(f"-OutputPath {output}", capture["run"])
+        uploads = [
+            step
+            for step in steps
+            if step.get("with", {}).get("path") == output
+            and "gitea-upload-artifact@" in step.get("uses", "")
+        ]
+        self.assertEqual([upload], uploads)
+        self.assertEqual("error", upload["with"].get("if-no-files-found"))
+        for step in steps:
+            self.assertNotIn("dotnet run --project GitWizardUI.Screenshot", step.get("run", ""))
 
     def test_maintained_tools_are_linked_from_agent_instructions(self):
         instructions = (ROOT / "AGENTS.md").read_text()

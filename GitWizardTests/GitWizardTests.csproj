@@ -11,6 +11,7 @@
          coverlet.runsettings for coverage-collecting runs. -->
     <RunSettingsFilePath>$(MSBuildProjectDirectory)\GitWizardTests.runsettings</RunSettingsFilePath>
     <RunSettingsFilePath Condition="'$(CI_COLLECT_COVERAGE)' != 'false'">$(MSBuildProjectDirectory)\coverlet.runsettings</RunSettingsFilePath>
+    <RunSettingsFilePath Condition="'$(CI_COLLECT_COVERAGE)' != 'false' And $([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildProjectDirectory)\coverlet.windows.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
   <!-- Real time is banned in tests (docs/testing.md, "Wall-clock ban"). -->

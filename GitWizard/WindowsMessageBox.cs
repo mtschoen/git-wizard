@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -16,6 +17,7 @@ public static partial class WindowsMessageBox
 
     [SupportedOSPlatform("windows")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [ExcludeFromCodeCoverage(Justification = "Opens a blocking modal Win32 MessageBoxW dialog; unreachable in automated tests.")]
     [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int MessageBox(IntPtr owner, string text, string caption, uint type);
 }

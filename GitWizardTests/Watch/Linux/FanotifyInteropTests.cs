@@ -370,6 +370,50 @@ public class FanotifyInteropTests
     }
 
     [Test]
+    [Platform("Linux")]
+    [SupportedOSPlatform("linux")]
+    public void NativeInterop_UnprivilegedEntries_ExerciseLinuxSyscalls()
+    {
+        using var directory = new TempDirectory("gw-fanotify-native-");
+        var opened = FanotifyNative.Instance.OpenDirectory(directory.Path);
+        Assert.That(opened.Value, Is.GreaterThanOrEqualTo(0), $"errno {opened.ErrorNumber}");
+        try
+        {
+            var hasFilesystemId = FanotifyNative.Instance.TryReadFilesystemIdentifier(opened.Value, out _);
+            var resolvedLink = FanotifyNative.Instance.ReadLink($"/proc/self/fd/{opened.Value}");
+            var pollResult = FanotifyNative.Instance.Poll(opened.Value, 0);
+            var readBuffer = new byte[16];
+            var readResult = FanotifyNative.Instance.Read(opened.Value, readBuffer, readBuffer.Length);
+            var markResult = FanotifyNative.Instance.Mark(
+                -1,
+                FanotifyConstants.MarkAdd | FanotifyConstants.MarkFilesystem,
+                FanotifyConstants.ProbeEventMask,
+                FanotifyConstants.CurrentWorkingDirectory,
+                directory.Path);
+            var openByHandleResult = FanotifyNative.Instance.OpenByHandle(
+                opened.Value,
+                new byte[16],
+                FanotifyConstants.OpenDirectoryFlags);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(hasFilesystemId, Is.True);
+                Assert.That(resolvedLink, Is.Not.Null.And.Not.Empty);
+                Assert.That(pollResult, Is.GreaterThanOrEqualTo(0));
+                Assert.That(readResult, Is.EqualTo(-1));
+                Assert.That(markResult.Value, Is.EqualTo(-1));
+                Assert.That(markResult.ErrorNumber, Is.GreaterThan(0));
+                Assert.That(openByHandleResult, Is.EqualTo(-1));
+            }
+        }
+        finally
+        {
+            var closed = FanotifyNative.Instance.Close(opened.Value);
+            Assert.That(closed, Is.Zero);
+        }
+    }
+
+    [Test]
     [Category("RequiresRoot")]
     [Platform("Linux")]
     [SupportedOSPlatform("linux")]

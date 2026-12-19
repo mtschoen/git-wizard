@@ -299,9 +299,11 @@ sealed partial class FanotifyNative : IFanotifyNative
         public short Revents;
     }
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "fanotify_init", SetLastError = true)]
     private static partial int FanotifyInitialize(uint flags, uint eventFileFlags);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport(
         "libc",
         EntryPoint = "fanotify_mark",
@@ -314,24 +316,31 @@ sealed partial class FanotifyNative : IFanotifyNative
         int directoryDescriptor,
         string path);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "close")]
     private static partial int CloseDescriptor(int descriptor);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
     private static unsafe partial int NativePoll(PollFd* fds, nuint nfds, int timeout);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
     private static unsafe partial nint NativeRead(int descriptor, byte* buffer, nuint count);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "open_by_handle_at", SetLastError = true)]
     private static unsafe partial int NativeOpenByHandleAt(int mountDescriptor, byte* handle, int flags);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int NativeOpen(string path, int flags);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "fstatfs", SetLastError = true)]
     private static unsafe partial int NativeFilesystemStatistics(int descriptor, byte* buffer);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "readlink", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static unsafe partial nint NativeReadLink(string path, byte* buffer, nuint bufferSize);
 }

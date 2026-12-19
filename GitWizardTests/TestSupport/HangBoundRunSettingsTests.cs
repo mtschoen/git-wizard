@@ -10,6 +10,7 @@ public class HangBoundRunSettingsTests
 {
     const string PlainSettingsFile = "GitWizardTests.runsettings";
     const string CoverageSettingsFile = "coverlet.runsettings";
+    const string WindowsCoverageSettingsFile = "coverlet.windows.runsettings";
 
     static string TestProjectPath(string fileName) => Path.Combine(SourceTree.RepositoryRoot, "GitWizardTests", fileName);
 
@@ -18,6 +19,7 @@ public class HangBoundRunSettingsTests
 
     [TestCase(PlainSettingsFile)]
     [TestCase(CoverageSettingsFile)]
+    [TestCase(WindowsCoverageSettingsFile)]
     public void RunSettings_EnableBlameLoggerAndFullDumpHangCollector(string settingsFile)
     {
         var settings = XDocument.Load(TestProjectPath(settingsFile));
@@ -43,6 +45,34 @@ public class HangBoundRunSettingsTests
     }
 
     [Test]
+    public void CoverageSettings_ExcludeOnlyOtherPlatformLibraryImports_Issue1129()
+    {
+        var baseSettings = XDocument.Load(TestProjectPath(CoverageSettingsFile));
+        var windowsSettings = XDocument.Load(TestProjectPath(WindowsCoverageSettingsFile));
+
+        var baseExcludedFiles = baseSettings.Descendants("ExcludeByFile").Single().Value.Split(',');
+        var windowsExcludedFiles = windowsSettings.Descendants("ExcludeByFile").Single().Value.Split(',');
+        var baseExclude = baseSettings.Descendants("Exclude").Single().Value;
+        var windowsExclude = windowsSettings.Descendants("Exclude").Single().Value;
+        var baseExcludedAttributes = baseSettings.Descendants("ExcludeByAttribute")
+            .SelectMany(element => element.Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            .ToList();
+        var windowsExcludedAttributes = windowsSettings.Descendants("ExcludeByAttribute")
+            .SelectMany(element => element.Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            .ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(baseExcludedFiles, Does.Not.Contain("**/*.g.cs"));
+            Assert.That(windowsExcludedFiles, Does.Not.Contain("**/*.g.cs"));
+            Assert.That(windowsExcludedFiles, Is.EqualTo(baseExcludedFiles));
+            Assert.That(windowsExclude, Is.EqualTo(baseExclude));
+            Assert.That(baseExcludedAttributes, Does.Not.Contain("LinuxOnlyLibraryImportAttribute"));
+            Assert.That(windowsExcludedAttributes, Does.Contain("LinuxOnlyLibraryImportAttribute"));
+        }
+    }
+
+    [Test]
     public void TestProject_SelectsBothSettingsFiles()
     {
         var project = XDocument.Load(TestProjectPath("GitWizardTests.csproj"));
@@ -55,8 +85,10 @@ public class HangBoundRunSettingsTests
         (string Path, string? Condition)[] expected =
         [
             ($"$(MSBuildProjectDirectory)/{PlainSettingsFile}", null),
-            ($"$(MSBuildProjectDirectory)/{CoverageSettingsFile}", "'$(CI_COLLECT_COVERAGE)' != 'false'")
+            ($"$(MSBuildProjectDirectory)/{CoverageSettingsFile}", "'$(CI_COLLECT_COVERAGE)' != 'false'"),
+            ($"$(MSBuildProjectDirectory)/{WindowsCoverageSettingsFile}",
+                "'$(CI_COLLECT_COVERAGE)' != 'false' And $([MSBuild]::IsOSPlatform('Windows'))")
         ];
-        Assert.That(selections, Is.EqualTo(expected), "the coverage override must follow the plain setting");
+        Assert.That(selections, Is.EqualTo(expected), "the coverage overrides must follow the plain setting");
     }
 }

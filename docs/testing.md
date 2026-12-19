@@ -187,7 +187,13 @@ the build outputs, so it does not run when CI reuses results without rebuilding 
 ## Coverage collection
 
 The Coverlet collector (`coverlet.collector`) instruments the assemblies in the test output
-directory. Each instrumented module writes its hit counts to a hits file in the temporary
+directory. Source-generated `*.g.cs` interop stubs stay in the coverage denominator and are
+covered on the platform where their native entry point exists; only stubs unreachable on any
+platform (`WindowsMessageBox.MessageBox`, a blocking modal dialog) carry
+`[ExcludeFromCodeCoverage]`, and Linux-only `[LibraryImport]` stubs carry
+`[LinuxOnlyLibraryImport]` so `GitWizardTests/coverlet.windows.runsettings` omits them on
+Windows while `GitWizardTests/coverlet.runsettings` measures them on Linux.
+Each instrumented module writes its hit counts to a hits file in the temporary
 directory, and the collector reads those files once the session ends. Its in-process
 companion flushes every module loaded at session end before the testhost reports completion.
 A module it misses (one first loaded after that flush, or one whose flush failed) is flushed

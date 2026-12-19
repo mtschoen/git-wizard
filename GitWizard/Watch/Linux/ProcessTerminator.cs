@@ -224,16 +224,20 @@ internal sealed partial class PidfdProcessSignaller : IProcessSignaller
 
         protected override bool ReleaseHandle() => CloseDescriptor(handle.ToInt32()) == 0;
 
+        [LinuxOnlyLibraryImport]
         [LibraryImport("libc", EntryPoint = "close")]
         private static partial int CloseDescriptor(int descriptor);
     }
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "waitid", SetLastError = true)]
     private static partial int WaitIdentifier(int identifierType, uint identifier, byte[] information, int options);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
     private static partial long PidfdOpen(long number, long processId, long flags);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "syscall", SetLastError = true)]
     private static partial long PidfdSendSignal(long number, long descriptor, long signal, IntPtr information, long flags);
 }

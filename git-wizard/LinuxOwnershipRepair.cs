@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using GitWizard.Watch.Linux;
 
 namespace GitWizard.CLI;
 
@@ -214,18 +215,23 @@ internal static partial class LinuxOwnershipRepair
         public uint GroupId;
     }
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "openat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int OpenAt(int directoryDescriptor, string name, int flags);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "close")]
     private static partial void Close(int descriptor);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "fstat", SetLastError = true)]
     private static partial int GetStatus(int descriptor, out FileStatus status);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "fchown", SetLastError = true)]
     private static partial int ChangeOwner(int descriptor, uint userId, uint groupId);
 
+    [LinuxOnlyLibraryImport]
     [LibraryImport("libc", EntryPoint = "getpwuid")]
     private static partial IntPtr GetPasswordEntry(uint userId);
 }

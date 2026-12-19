@@ -373,10 +373,9 @@ public partial class GitWizardRepository
         }
 
         LastCommitDate = repository.Head.Tip?.Author.When;
-        if (LastCommitDate.HasValue)
-        {
-            DaysSinceLastCommit = (int)(RefreshClock.GetLocalNow() - LastCommitDate.Value).TotalDays;
-        }
+        DaysSinceLastCommit = LastCommitDate is { } commitDate
+            ? (int)(RefreshClock.GetLocalNow() - commitDate).TotalDays
+            : null;
     }
 
     internal void RefreshRemoteUrls(IEnumerable<string> urls)

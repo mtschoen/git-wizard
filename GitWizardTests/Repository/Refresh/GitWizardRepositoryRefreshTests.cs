@@ -48,6 +48,26 @@ public class GitWizardRepositoryRefreshTests
     }
 
     [Test]
+    public void Refresh_ClearsDaysSinceLastCommitWhenHeadBecomesUnborn()
+    {
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        using var fixture = TempRepoFixture.CreateWithInitialCommit(clock.GetLocalNow().AddDays(-60));
+        var repository = new GitWizardRepository(fixture.Path) { RefreshClock = clock };
+        repository.Refresh();
+        Assert.That(repository.DaysSinceLastCommit, Is.EqualTo(60));
+
+        TempRepoFixture.RunGit(fixture.Path, "checkout", "--orphan", "unborn");
+        repository.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.RefreshError, Is.Null);
+            Assert.That(repository.LastCommitDate, Is.Null);
+            Assert.That(repository.DaysSinceLastCommit, Is.Null);
+        }
+    }
+
+    [Test]
     public void Refresh_CountsUntrackedFilesInPendingChanges()
     {
         // Regression: a repo whose only changes are untracked files used to

@@ -295,7 +295,7 @@ public sealed class TagInventoryReport : IPartialDiscoveryReport
         var tags = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in output.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries))
         {
-            var tabIndex = line.IndexOf('\t');
+            var tabIndex = line.AsSpan().IndexOf('\t');
             if (tabIndex < 0)
             {
                 continue;

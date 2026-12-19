@@ -31,7 +31,8 @@ static class BlobMergeCheck
             return false;
         }
 
-        if (branchChanges.Patch.Contains(ReplacementCharacter) || baseChanges.Patch.Contains(ReplacementCharacter))
+        if (branchChanges.Patch.Contains(ReplacementCharacter, StringComparison.Ordinal) ||
+            baseChanges.Patch.Contains(ReplacementCharacter, StringComparison.Ordinal))
         {
             return false;
         }

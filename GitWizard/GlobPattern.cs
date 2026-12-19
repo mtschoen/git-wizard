@@ -11,12 +11,14 @@ static class GlobPattern
             return true;
         }
 
-        if (!pattern.Contains('*') && !pattern.Contains('?'))
+        if (pattern.AsSpan().IndexOfAny('*', '?') < 0)
         {
             return string.Equals(value, pattern, StringComparison.Ordinal);
         }
 
-        var regexPattern = "^" + Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
+        var regexPattern = "^" + Regex.Escape(pattern)
+            .Replace(@"\*", ".*", StringComparison.Ordinal)
+            .Replace(@"\?", ".", StringComparison.Ordinal) + "$";
         return Regex.IsMatch(value, regexPattern, RegexOptions.None);
     }
 }

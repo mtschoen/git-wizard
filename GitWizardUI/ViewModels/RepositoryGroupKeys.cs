@@ -80,7 +80,7 @@ static class RepositoryGroupKeys
             return url.ToLowerInvariant();
         }
 
-        var colonIndex = url.IndexOf(':');
+        var colonIndex = url.AsSpan().IndexOf(':');
         if (colonIndex <= 0)
         {
             return url.ToLowerInvariant();

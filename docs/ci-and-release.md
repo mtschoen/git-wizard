@@ -98,6 +98,8 @@ The bar is **0 findings** across every configured analyzer.
 
 - **Analyzers + naming (CA*/IDE*/RCS*)** - `Directory.Build.props` sets `EnableNETAnalyzers`, `AnalysisLevel=latest-Recommended`, `EnforceCodeStyleInBuild`, and **`TreatWarningsAsErrors`**, so a normal `dotnet build`/MSBuild build *is* the gate. Roslynator 4.15.0 contributes only the explicitly pinned RCS1001 and RCS1003 (braces for multi-line statements), RCS1161 (explicit enum values), RCS1168 (contract-consistent parameter names), RCS1238 (no nested conditional operators), and RCS1249 (no unnecessary null-forgiving operator) rules from `.editorconfig`; every other RCS rule remains disabled by default, so dependency updates cannot silently expand the gate. AsyncFixer supplies the async checks, and `CA2000`/`CA1849`/`CA2016` the disposal, blocking-call, and token-forwarding ones (`CA2000` is disabled under `GitWizardTests`). `EnforceCodeStyleInBuild` also turns the `.editorconfig` naming ruleset (IDE1006, at `warning`) into a **build error** - so the editorconfig is the **authoritative naming gate**, not just an IDE hint. MFTLib does not inherit these.
 
+- **String comparisons (CA1307)** - `.editorconfig` sets `warning` for the core, CLI, desktop and headless screenshot projects. `TreatWarningsAsErrors` makes an implicit string comparison a build error in those projects.
+
 ### Formatting and naming
 
 `.editorconfig` defines the canonical C# formatting and naming rules enforced by `dotnet format`, CI, and local on-save hooks.

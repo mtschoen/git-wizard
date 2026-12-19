@@ -102,7 +102,7 @@ public sealed class RemoteInventoryReport : IPartialDiscoveryReport
                 }
                 else
                 {
-                    item.Dirty = status.Output.Contains('\0');
+                    item.Dirty = status.Output.AsSpan().Contains('\0');
                 }
             }
 

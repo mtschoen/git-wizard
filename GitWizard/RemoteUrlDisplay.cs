@@ -24,7 +24,7 @@ internal static class RemoteUrlDisplay
             if (uri.Scheme is "ssh" or "git+ssh" or "ssh+git")
             {
                 var userInfo = uri.UserInfo;
-                var separator = userInfo.IndexOf(':');
+                var separator = userInfo.AsSpan().IndexOf(':');
                 // Git resolves ~/ on the server, so folding ~/../ here can identify a different repository.
                 var original = new Uri(address, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
                 sshTarget = (separator < 0 ? userInfo : userInfo[..separator], original.AbsolutePath);

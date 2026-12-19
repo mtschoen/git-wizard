@@ -196,6 +196,9 @@ dotnet_diagnostic.AsyncFixer03.severity = warning
 dotnet_diagnostic.CA2000.severity = warning
 dotnet_diagnostic.CA1849.severity = warning
 
+[{GitWizard,git-wizard,GitWizardUI,GitWizardUI.Screenshot}/**.cs]
+dotnet_diagnostic.CA1307.severity = warning
+
 [GitWizardTests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1861.severity = none

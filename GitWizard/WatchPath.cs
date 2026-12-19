@@ -154,7 +154,7 @@ public readonly record struct WatchPath
             return false;
         }
 
-        return IsDrivePath(path) || path.Contains('\\');
+        return IsDrivePath(path) || path.AsSpan().Contains('\\');
     }
 
     static string TrimTrailingSeparators(string path, bool isWindows)

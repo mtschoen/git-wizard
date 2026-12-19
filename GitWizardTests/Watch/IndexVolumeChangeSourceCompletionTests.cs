@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -149,6 +150,44 @@ public class IndexVolumeChangeSourceCompletionTests
             Assert.That(status.WatchStateVersion, Is.EqualTo(version));
             Assert.That(source.Readiness.RecentTransitions[^1].State, Is.EqualTo("Recovering"));
             Assert.That(source.Readiness.RecentTransitions.Count(item => item.Version == version), Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task CaughtUpWork_SupersededBeforeItStarts_DoesNotPublishStaleReadiness()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var captured = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        source.ReconciliationCapturedForTest = drive =>
+        {
+            var watch = owner.Indices.Single().Status.Watch;
+            var version = watch.StateVersion + 10;
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(drive,
+                watch with { State = WatchState.CaughtUp, StateVersion = version }, null));
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(drive,
+                watch with { State = WatchState.Recovering, StateVersion = version + 1 }, null));
+            captured.TrySetResult(version);
+        };
+        await using var sourceLifetime = source;
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        var snapshots = new ConcurrentQueue<VolumeReadinessSnapshot>();
+        source.ReadinessChanged += snapshots.Enqueue;
+
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        var staleVersion = await captured.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        await source.WaitForCatchUpWorkForTestAsync();
+
+        Assert.That(source.Readiness.TryGet("X", out var current), Is.True);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(current!.State, Is.EqualTo(VolumeWatchState.CatchingUp));
+            Assert.That(current.WatchStateVersion, Is.EqualTo(staleVersion + 1));
+            Assert.That(snapshots.Any(snapshot => snapshot.TryGet("X", out var status) &&
+                status.State == VolumeWatchState.CaughtUp && status.WatchStateVersion == staleVersion), Is.False);
         }
     }
 

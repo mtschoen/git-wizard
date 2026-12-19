@@ -63,6 +63,41 @@ public class IndexVolumeChangeSourcePreparedIndexTests
     }
 
     [Test]
+    public async Task StrictPreparedSource_MismatchRefusesFreshOpen()
+    {
+        await using var fixture = new IndexOwnerFixture();
+        await fixture.StartAsync();
+        await using var source = IndexVolumeChangeSource.CreatePrepared(fixture.Owner);
+
+        var failure = Assert.ThrowsAsync<InvalidOperationException>(() =>
+            source.ArmAndCatchUpAsync(["Y"], CancellationToken.None));
+
+        Assert.That(failure!.Message, Is.EqualTo("Strict prepared source cannot open a new session."));
+    }
+
+    [Test]
+    public async Task CancellationAfterOpen_DisposesTheFreshOwner()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var owner = new MftIndexSession([], null, ["X"], new Dictionary<string, string>());
+        await AssertCancellationAfterOpenDisposesOwnerAsync(cancellation, owner);
+        Assert.That(owner.IsDisposed, Is.True);
+    }
+
+    static async Task AssertCancellationAfterOpenDisposesOwnerAsync(
+        CancellationTokenSource cancellation, MftIndexSession owner)
+    {
+        await using var source = new IndexVolumeChangeSource(async (_, _, _) =>
+        {
+            await cancellation.CancelAsync();
+            return owner;
+        });
+
+        Assert.CatchAsync<OperationCanceledException>(async () =>
+            await source.ArmAndCatchUpAsync(["X"], cancellation.Token));
+    }
+
+    [Test]
     public async Task NeverArmed_DisposesPreparedIndex()
     {
         await using var fixture = new IndexOwnerFixture();

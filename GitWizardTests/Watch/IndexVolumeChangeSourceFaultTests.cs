@@ -199,6 +199,63 @@ public class IndexVolumeChangeSourceFaultTests
         }
     }
 
+    [Test]
+    public async Task CapacityWarningSubscriberFault_ReachesTheReaderAsAnError()
+    {
+        await using var harness = await FaultHarness.StartAsync('X', 'Y');
+        harness.Source.CapacityWarningsChanged += () => throw new InvalidOperationException("capacity subscriber failed");
+        await harness.Scripted.WatchFor('X').PublishBatchAsync([
+            PackedIndexFixture.Entry(60, 6, "before", SyntheticJournalReason.FileCreate),
+            PackedIndexFixture.Entry((ulong)uint.MaxValue + 1, 6, "huge", SyntheticJournalReason.FileCreate)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1003), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(await harness.ReadAsync(), Is.True);
+        var exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await harness.ReadAsync());
+        Assert.That(exception!.Message, Is.EqualTo("capacity subscriber failed"));
+    }
+
+    [Test]
+    public async Task TerminalFaultSubscriberFailures_ReachTheReaderWithoutSuppressingDeath()
+    {
+        await using var harness = await FaultHarness.StartAsync('X');
+        var deathObserved = false;
+        harness.Source.DriveFailed += (_, _) => throw new InvalidOperationException("drive subscriber failed");
+        harness.Source.SourceDied += _ =>
+        {
+            deathObserved = true;
+            throw new InvalidOperationException("death subscriber failed");
+        };
+        harness.Inject("channel", 'X');
+
+        var exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await harness.ReadAsync());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exception!.Message, Is.EqualTo("drive subscriber failed"));
+            Assert.That(deathObserved, Is.True);
+        }
+    }
+
+    [Test]
+    public async Task WatchStateWarningSubscriberFault_ExcludesTheDrive()
+    {
+        await using var harness = await FaultHarness.StartAsync('X', 'Y');
+        var status = harness.StatusOf('X');
+        var loss = FakeJournalSettingsSource.TrimmedLoss('X', 1024, 4096,
+            detectedDuring: JournalCheckpointLossDetection.LiveWatch);
+        var faulted = status with { VolumeSerial = 12345u, Watch = status.Watch with { CheckpointLoss = loss } };
+        harness.Source.ProcessFaultedDrive(faulted, harness.Owner, new GitWizardConfiguration());
+        harness.Source.JournalWarningDetected += _ => throw new InvalidOperationException("warning subscriber failed");
+
+        harness.Source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X',
+            faulted.Watch with { State = WatchState.Recovering, StateVersion = faulted.Watch.StateVersion + 10 }, null));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(harness.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.Excluded));
+            Assert.That(harness.ReadinessOf('Y'), Is.EqualTo(VolumeWatchState.CaughtUp));
+        }
+    }
+
     [TestCase(WatchFaultKind.Volume, false, true)]
     [TestCase(WatchFaultKind.Apply, false, true)]
     [TestCase(WatchFaultKind.CatchUpLost, false, true)]
@@ -278,6 +335,27 @@ public class IndexVolumeChangeSourceFaultTests
         await harness.WhenAsync(() => harness.ReadinessOf('X') == VolumeWatchState.CaughtUp);
         Assert.That(harness.Owner.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact), TestContext.CurrentContext.CancellationToken)
             .Select(entry => entry.Parent!.Value.Name), Is.EquivalentTo(["repo", "after-cancellation"]));
+    }
+
+    [Test]
+    public async Task SettledCatchUpCallbackFailure_IsContainedAndDriveStillCatchesUp()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner))
+        {
+            StartupCatchUpSettledForTest = _ => throw new IOException("settled callback failed")
+        };
+
+        var result = await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(source.Readiness.CaughtUpVolumes, Is.EqualTo(["X"]));
+        }
     }
 
     [Test]

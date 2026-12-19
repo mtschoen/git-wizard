@@ -59,6 +59,18 @@ public class IndexVolumeChangeSourceLifecycleTests
     }
 
     [Test]
+    [Platform("Win")]
+    public async Task QueryUsnJournalSettings_WithoutTheRequestedIndex_IsRejected()
+    {
+        var owner = new MftIndexSession([], null, ["X"], new Dictionary<string, string>());
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner), owner);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => source.QueryUsnJournalSettings('X'));
+
+        Assert.That(failure!.Message, Is.EqualTo("No index holds drive X."));
+    }
+
+    [Test]
     public async Task GrowUsnJournalAsync_WithoutASession_IsRejected()
     {
         await using var source = SourceWithoutSession();

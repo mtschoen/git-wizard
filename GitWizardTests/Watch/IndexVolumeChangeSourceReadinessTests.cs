@@ -118,6 +118,7 @@ new Dictionary<string, string>());
         }, 1, volume: new VolumeKey('X'), volumeRootDirectory: files.TreePath)), CancellationToken.None);
         var owner = Owner([failedIndex], "X");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        source.ReadinessChanged += _ => throw new InvalidOperationException("readiness subscriber failed");
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         var status = source.Readiness.Volumes.Single();
         using (Assert.EnterMultipleScope())

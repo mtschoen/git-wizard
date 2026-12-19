@@ -570,6 +570,7 @@ new Dictionary<string, string>());
         var openLoss = FakeJournalSettingsSource.TrimmedLoss('X', 32L * 1024 * 1024, 136L * 1024 * 1024);
         source.ProcessFaultedDrive(status with { Watch = status.Watch with { CheckpointLoss = openLoss } }, owner, new GitWizardConfiguration());
         source.ProcessFaultedDrive(status with { Watch = status.Watch with { CheckpointLoss = null } }, owner, new GitWizardConfiguration());
+        source.ProcessFaultedDrive(status with { VolumeSerial = null, Watch = status.Watch with { CheckpointLoss = liveLoss with { } } }, owner, new GitWizardConfiguration());
         Assert.That(warnings, Has.Count.EqualTo(1));
     }
 

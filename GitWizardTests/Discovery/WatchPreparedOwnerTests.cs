@@ -1,6 +1,7 @@
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
+using MFTLib.Index;
 
 namespace GitWizardTests.Discovery;
 
@@ -165,6 +166,57 @@ public class WatchPreparedOwnerTests
         {
             Assert.That(fixture.Owner.IsDisposed, Is.True);
             Assert.That(fixture.ConnectionDisposals, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task OpenFailure_ReturnsUnusableWithoutASource()
+    {
+        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows watch must not crawl."),
+            OpenIndexAsync = (_, _, _, _) => Task.FromException<MftIndexSession>(new IOException("open refused")),
+            ReadListAsync = _ => Task.FromResult<string[]?>([]),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = (_, _) => false,
+            CreateLinuxSource = () => throw new AssertionException("Windows watch must not create a Linux source.")
+        });
+        var retainedRoot = Path.Combine(Path.GetTempPath(), "git-wizard-watch-prepared-owner-open-failure");
+        var request = new DiscoveryRequest(
+            new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, [retainedRoot]);
+
+        await using var startup = await coordinator.PrepareWatchAsync(request, null, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(startup.Source, Is.Null);
+            Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
+            Assert.That(startup.Inventory.Errors.Values, Is.EqualTo(["open refused"]));
+        }
+    }
+
+    [Test]
+    public async Task ArmProgressFailure_DisposesPreparedOwnerAndSource()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var rootPath = SearchPaths.ExpandSearchPath(files.TreePath)!;
+        var index = await files.OpenIndexAsync(root: RootKey.FromDirectory(rootPath));
+        var connection = new CountingOwner();
+        await using var owner = new MftIndexSession([index], connection, [rootPath], new Dictionary<string, string>());
+        var request = new DiscoveryRequest(new GitWizardConfiguration { SearchPaths = { rootPath } },
+            DiscoveryPurpose.Watch, false, false, []);
+        var progress = new ThrowingProgress(WatchStartupPhase.CatchingUp);
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => CreateWindowsCoordinator()
+            .PrepareWatchAsync(request, owner, progress, CancellationToken.None));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(owner.IsDisposed, Is.True);
+            Assert.That(connection.Disposals, Is.EqualTo(1));
         }
     }
 

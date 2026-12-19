@@ -40,6 +40,7 @@ public class IndexDiscoverySupersededEntryTests
         {
             Assert.That(IndexCandidateSelector.TryReadIsDirectory(directory, out _), Is.False);
             Assert.That(IndexCandidateSelector.TryGetScopedParent(directory, scope, out _, out _), Is.False);
+            Assert.That(IndexCandidateSelector.TryGetScopedParent(index.RootEntry(), scope, out _, out _), Is.False);
             Assert.That(IndexCandidateSelector.SelectGitEntries(new FileIndexSet([index]), includeGitFiles: false), Is.Empty);
         }
     }

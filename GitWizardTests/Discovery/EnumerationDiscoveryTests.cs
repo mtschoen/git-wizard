@@ -1,6 +1,7 @@
 using GitWizard;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
+using MFTLibTestExtensions;
 
 namespace GitWizardTests.Discovery;
 
@@ -135,7 +136,7 @@ public class EnumerationDiscoveryTests
         var configuration = new GitWizardConfiguration { IncludeTempDirectories = true };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
 
-        using var cache = new MFTLibTestExtensions.MemoryCacheDirectory(new FrozenCacheClock());
+        using var cache = new MemoryCacheDirectory(new FrozenCacheClock());
         var result = RepositoryDiscoveryDependencies.CreateDefault(cache.Apply)
             .CrawlRootAsync(request, _root, CancellationToken.None).GetAwaiter().GetResult();
 
@@ -157,6 +158,40 @@ public class EnumerationDiscoveryTests
         EnumeratedDiscovery.GetRepositoryPaths(_root, paths, [ignored], includeTempDirectories: true);
 
         Assert.That(paths, Is.EqualTo([SearchPaths.ResolveOnDiskPath(Path.Combine(_root, "kept"))]));
+    }
+
+    [Test]
+    public async Task OpenFailure_IsReportedAsFailedSubtree()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Ordinary, false, true, []);
+
+        var result = await EnumerationDiscovery.DiscoverAsync(request, _root, CancellationToken.None,
+            configureOptions: _ => throw new IOException("open refused"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.FailedSubtrees, Is.EqualTo([_root]));
+            Assert.That(result.Errors[_root], Is.EqualTo("open refused"));
+        }
+    }
+
+    [Test]
+    public async Task FailedRootStatus_IsReportedAsFailedSubtree()
+    {
+        var request = new DiscoveryRequest(new GitWizardConfiguration(), DiscoveryPurpose.Ordinary, false, true, []);
+
+        var result = await EnumerationDiscovery.DiscoverAsync(request, _root, CancellationToken.None,
+            configureOptions: options => SyntheticVolumeFacts.Apply(options with
+            {
+                Producer = ProducerSelection.Automatic,
+                MftSource = SyntheticIndexSource.Create(new SyntheticMftProducer(_ => throw new IOException("scan refused")))
+            }, 1, volume: new VolumeKey('X'), volumeRootDirectory: _root));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.FailedSubtrees, Is.EqualTo([_root]));
+            Assert.That(result.Errors[_root], Is.EqualTo("scan refused"));
+        }
     }
 
     [Test]

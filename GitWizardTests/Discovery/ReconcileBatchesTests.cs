@@ -1,5 +1,7 @@
 using GitWizard;
 using GitWizard.Watch;
+using GitWizardTests.TestSupport;
+using MFTLib.Index;
 
 namespace GitWizardTests.Discovery;
 
@@ -339,6 +341,43 @@ public class ReconcileBatchesTests
             coordinator.ReconcileBatches(batches, null, accumulator, null, new CancellationToken(true)));
 
         Assert.That(recorder.Total, Is.Zero);
+    }
+
+    [Test]
+    public async Task MovedInSubtree_ReconcilesIndexedCandidatesOnce()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        await using var index = await files.OpenIndexAsync();
+        var recorder = new ProbeRecorder { Exists = (_, _) => true };
+        var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Reconcile must not crawl."),
+            ReadListAsync = _ => Task.FromResult<string[]?>([]),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = recorder.Probe,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        });
+        var request = new DiscoveryRequest(new GitWizardConfiguration { IncludeTempDirectories = true },
+            DiscoveryPurpose.Watch, false, false, []);
+        var scope = DiscoveryScope.CreateExpanded(request, [files.TreePath], [], []);
+        var accumulator = new DiscoveryAccumulator(scope, new HashSet<string>(WatchPath.StringComparer));
+        var repository = Path.Combine(files.TreePath, "repo");
+        var batches = new[]
+        {
+            Batch(files.TreePath, VolumeEntryKind.MovedIn),
+            Batch(repository, VolumeEntryKind.MovedIn)
+        };
+
+        coordinator.ReconcileBatches(batches, new FileIndexSet([index]), accumulator, null, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(accumulator.Paths, Does.Contain(repository));
+            Assert.That(recorder.CallsFor(repository), Is.EqualTo(1));
+        }
     }
 
     [Test]

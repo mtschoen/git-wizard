@@ -251,22 +251,30 @@ public class ContainsReportTests
     [Test]
     public void Scan_DoesNotChangeGitFiles()
     {
-        using var repository = GitScenarioRepo.Create();
-        var sha = repository.Sha("main");
-        var before = SnapshotGitFiles(repository.Path);
+        using var repository = TempRepoFixture.CreateWithInitialCommit();
+        string sha;
+        using (var git = new Repository(repository.Path))
+        {
+            sha = git.Head.Tip.Sha;
+        }
 
+        var gitDirectory = Path.Combine(repository.Path, ".git");
+        var before = SnapshotGitFiles(gitDirectory);
         var report = ContainsReport.Scan([repository.Path], [sha]);
+        var after = SnapshotGitFiles(gitDirectory);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(report.Results.Single().Repositories, Has.Count.EqualTo(1));
-            Assert.That(SnapshotGitFiles(repository.Path), Is.EqualTo(before));
+            Assert.That(after, Is.EqualTo(before), () =>
+                $"Removed .git files: {string.Join(", ", before.Keys.Except(after.Keys).Order(StringComparer.Ordinal))}\n" +
+                $"Added .git files: {string.Join(", ", after.Keys.Except(before.Keys).Order(StringComparer.Ordinal))}");
         }
     }
 
-    static Dictionary<string, (long Length, DateTime WriteTime)> SnapshotGitFiles(string path) =>
-        Directory.EnumerateFiles(Path.Combine(path, ".git"), "*", SearchOption.AllDirectories)
-            .ToDictionary(file => file, file =>
+    static Dictionary<string, (long Length, DateTime WriteTime)> SnapshotGitFiles(string gitDirectory) =>
+        Directory.EnumerateFiles(gitDirectory, "*", SearchOption.AllDirectories)
+            .ToDictionary(file => Path.GetRelativePath(gitDirectory, file), file =>
             {
                 var info = new FileInfo(file);
                 return (info.Length, info.LastWriteTimeUtc);

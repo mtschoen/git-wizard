@@ -27,6 +27,17 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
         new(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"), new RecordingLauncher(pipes).Launch,
             clock ?? new FakeTimeProvider(), TestTimeouts.ShortHangGuard, _ => false);
 
+    sealed class ClientInputStream : MemoryStream
+    {
+        public bool WriteAttemptedAfterClose { get; private set; }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            WriteAttemptedAfterClose |= !CanWrite;
+            return base.WriteAsync(buffer, cancellationToken);
+        }
+    }
+
     [Test]
     public async Task CancelDuringRootValidation_DoesNotLaunchAfterTheProbeReturns()
     {
@@ -178,6 +189,64 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
 
         await disposal;
         Assert.That(pipes.TerminateCount, Is.Zero, "After hello the helper is root and is never signalled.");
+    }
+
+    [Test]
+    public async Task DisposeAfterSendAcquiresInputGate_SkipsTheWriteToClosedInput()
+    {
+        await using var pipes = new HelperPipes();
+        await using var input = new ClientInputStream();
+        var clock = new ControlledDelayClock();
+        var resumeSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateAcquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var armCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task WaitToResumeSendAsync(SemaphoreSlim gate, CancellationToken cancellationToken)
+        {
+            await gate.WaitAsync(cancellationToken);
+            if (armCompleted.Task.IsCompleted)
+            {
+                gateAcquired.SetResult();
+                await resumeSend.Task;
+            }
+        }
+
+        var process = pipes.Process with { Input = input };
+        var source = new ElevatedHelperVolumeChangeSource(
+            LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"),
+            _ => process, clock, TestTimeouts.ShortHangGuard, _ => false)
+        {
+            EnterInputGateAsync = WaitToResumeSendAsync
+        };
+        var arm = source.ArmAndCatchUpAsync(["/repos"], CancellationToken.None);
+        await pipes.SendFrameAsync(new HelloFrame(LinuxWatchHelperProtocol.Version));
+        await pipes.SendFrameAsync(new ArmResultFrame(new Dictionary<string, string>()));
+        Assert.That((await arm).Errors, Is.Empty);
+
+        armCompleted.SetResult();
+        await using var watch = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        var next = watch.MoveNextAsync().AsTask();
+        bool hasBatch;
+        try
+        {
+            await gateAcquired.Task;
+            var disposal = source.DisposeAsync();
+            var timer = await clock.NextTimerAsync();
+            await pipes.ExitAsync(LinuxWatchHelperExitCodes.EndOfInput);
+            timer.Fire();
+            await disposal;
+        }
+        finally
+        {
+            resumeSend.SetResult();
+            hasBatch = await next;
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(hasBatch, Is.False, "The watch stream ends on disposal.");
+            Assert.That(input.CanWrite, Is.False, "Disposal closes stdin even while the sender holds the gate.");
+            Assert.That(input.WriteAttemptedAfterClose, Is.False, "The sender must not touch the closed pipe.");
+        }
     }
 
     [Test]

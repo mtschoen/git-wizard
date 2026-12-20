@@ -5,33 +5,18 @@ public sealed partial class ElevatedHelperVolumeChangeSource
 {
     // A write the helper never reads holds the gate until it completes, but its caller returns on
     // cancellation and disposal, and disposal waits for the gate only for a bounded time.
-    async Task SendAsync(LinuxWatchHelperFrame frame, CancellationToken ct)
+    async Task SendAsync(LinuxWatchHelperProcess process, LinuxWatchHelperFrame frame, CancellationToken ct)
     {
-        if (_process is not { } process)
+        var bytes = Utf8WithoutMarker.GetBytes(LinuxWatchHelperProtocol.Serialize(frame) + "\n");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposal.Token);
+        await (EnterInputGateAsync?.Invoke(_inputGate, linked.Token) ?? _inputGate.WaitAsync(linked.Token)).ConfigureAwait(false);
+        if (_inputClosed)
         {
+            _inputGate.Release();
             return;
         }
 
-        var bytes = Utf8WithoutMarker.GetBytes(LinuxWatchHelperProtocol.Serialize(frame) + "\n");
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposal.Token);
-        await _inputGate.WaitAsync(linked.Token).ConfigureAwait(false);
-        Task write;
-        try
-        {
-            if (_inputClosed)
-            {
-                _inputGate.Release();
-                return;
-            }
-
-            write = WriteAsync(process.Input, bytes, _disposal.Token);
-        }
-        catch
-        {
-            _inputGate.Release();
-            throw;
-        }
-
+        var write = WriteAsync(process.Input, bytes, _disposal.Token);
         _ = write.ContinueWith(_ => _inputGate.Release(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try

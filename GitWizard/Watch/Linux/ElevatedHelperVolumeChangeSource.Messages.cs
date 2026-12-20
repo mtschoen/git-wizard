@@ -114,11 +114,6 @@ public sealed partial class ElevatedHelperVolumeChangeSource
         Action<string>? handlers;
         lock (_gate)
         {
-            if (_deathReason is not null)
-            {
-                return;
-            }
-
             _deathReason = reason;
             handlers = _sourceDied;
         }

@@ -9,7 +9,7 @@ namespace GitWizard.Watch.Linux;
 /// and frames keep their order. The session owns and disposes the source.
 /// </summary>
 sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVolumeChangeSource source,
-    LinuxWatchHelperLimits limits) : IDisposable
+    LinuxWatchHelperLimits limits, Func<Func<Task>, CancellationToken, Task>? runRequest = null) : IDisposable
 {
     static readonly UTF8Encoding Utf8WithoutMarker = new(false);
 
@@ -17,6 +17,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
     readonly Channel<byte[]> _outbound = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     readonly CancellationTokenSource _stop = new();
     readonly TaskCompletionSource<int> _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly Func<Func<Task>, CancellationToken, Task> _runRequest = runRequest ?? Task.Run;
     Task? _armTask;
     Task? _watchTask;
     LinuxWatchHelperRootFilter _rootFilter = new([]);
@@ -293,7 +294,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
         }
 
         _rootFilter = new LinuxWatchHelperRootFilter(roots);
-        _armTask = Task.Run(() => ArmAsync(roots), _stop.Token);
+        _armTask = _runRequest(() => ArmAsync(roots), _stop.Token);
     }
 
     async Task ArmAsync(IReadOnlyList<string> roots)
@@ -332,7 +333,7 @@ sealed class LinuxWatchHelperSession(Stream output, TextWriter diagnostics, IVol
 
         // Off the stdin reader, like the arm: a source whose iterator keeps completing synchronously
         // would otherwise run its whole backlog here, and the reader could not see end of input.
-        _watchTask = Task.Run(WatchAsync, _stop.Token);
+        _watchTask = _runRequest(WatchAsync, _stop.Token);
     }
 
     async Task WatchAsync()

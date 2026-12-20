@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -87,6 +86,8 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         _exitWait = exitWait;
         _isConclusivelyMissing = isConclusivelyMissing ?? (root => IsConclusivelyMissing(root, File.GetAttributes));
     }
+
+    internal Func<SemaphoreSlim, CancellationToken, Task>? EnterInputGateAsync { private get; init; }
 
     /// <summary>The helper's launch command, or null when no helper can start.</summary>
     internal ProcessStartInfo? StartInfo => _startInfo;
@@ -191,7 +192,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         ct.ThrowIfCancellationRequested();
         Connecting?.Invoke();
         await using var onCancel = ct.Register(TerminateBeforeHello);
-        if (LaunchUnlessStopped(ct) is { } launchFailure)
+        if (!TryLaunchUnlessStopped(ct, out var process, out var launchFailure))
         {
             ExcludeAll(errors, roots, launchFailure);
             return new VolumeArmResult(errors, []);
@@ -203,7 +204,7 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         {
             if (await Task.WhenAny(_hello.Task, _ended.Task).WaitAsync(ct).ConfigureAwait(false) == _hello.Task)
             {
-                await SendAsync(new ArmRequestFrame(roots), ct).ConfigureAwait(false);
+                await SendAsync(process, new ArmRequestFrame(roots), ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!_helloReceived)
@@ -235,14 +236,14 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
 
     public async IAsyncEnumerable<VolumeChangeBatch> WatchAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        if (_process is null)
+        if (_process is not { } process)
         {
             throw new InvalidOperationException("ArmAndCatchUpAsync must start the helper before WatchAsync.");
         }
 
         if (Interlocked.Exchange(ref _watchRequested, 1) == 0)
         {
-            await SendAsync(new WatchRequestFrame(), ct).ConfigureAwait(false);
+            await SendAsync(process, new WatchRequestFrame(), ct).ConfigureAwait(false);
         }
 
         await foreach (var batch in _batches.Reader.ReadAllAsync(ct).ConfigureAwait(false))
@@ -309,47 +310,6 @@ public sealed partial class ElevatedHelperVolumeChangeSource :
         {
             return false;
         }
-    }
-
-    string? LaunchUnlessStopped(CancellationToken ct)
-    {
-        lock (_launchGate)
-        {
-            // Stop either wins admission or takes ownership of the published pkexec process.
-            ct.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(_disposing, this);
-            return Launch();
-        }
-    }
-
-    // Returns the user-facing failure, or null once the helper's pipes are being read.
-    string? Launch()
-    {
-        if (_startInfo is null)
-        {
-            return _unavailableReason ?? UnknownExecutableMessage;
-        }
-
-        LinuxWatchHelperProcess process;
-        try
-        {
-            process = _launcher(_startInfo);
-        }
-        catch (Win32Exception exception)
-        {
-            GitWizardLog.LogException(exception, $"Starting {_startInfo.FileName} for the elevated Live helper failed.");
-            return exception.NativeErrorCode == FileNotFoundErrorNumber ? PkexecMissingMessage : LaunchFailedMessage;
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
-        {
-            GitWizardLog.LogException(exception, $"Starting {_startInfo.FileName} for the elevated Live helper failed.");
-            return LaunchFailedMessage;
-        }
-
-        _process = process;
-        _readTask = Task.Run(() => ReadMessagesAsync(process), CancellationToken.None);
-        _ = Task.Run(() => DrainErrorAsync(process.Error), CancellationToken.None);
-        return null;
     }
 
     // Excludes, in one readiness snapshot, the roots this process can tell are unwatchable; returns the rest.

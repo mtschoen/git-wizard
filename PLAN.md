@@ -2,7 +2,7 @@
 
 ## Goals
 
-- **Ship MFTLib 0.3 and its consumers** (milestone: 0.3, title: MFTLib 0.3, target: 2027-01-01)
+- **Ship MFTLib 0.3 and its consumers** (milestone: 0.3, title: MFTLib 0.3, target: none)
   Disposition: almost there. Immaculate code, an API that survives without
   breaking changes for the foreseeable future, and performance limited only
   by physics: MFTLib exists to be the fastest possible way to enumerate an
@@ -46,10 +46,7 @@
 
 ## Backlog
 
-Scheduled after MFTLib 0.3.0; items tracked on Gitea carry the `ship:mftlib-0.4.0` label.
-
-Still-live ideas migrated from the legacy `.plan` (2026-06-19) when that pre-Avalonia
-file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when picked up.
+Scheduled after MFTLib 0.3.0: the 0.4 work is [git-wizard issue 526](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/526), [issue 493](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/493) and [issue 64](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/64) (label `ship:mftlib-0.4.0`).
 
 - [ ] ~~**Explore a path-handling library** for `%USERPROFILE%` / `~` aliases.~~
       *Closed (2026-11-06): in-house `SearchPaths.ExpandSearchPath` / `PrettyPrintPath` /

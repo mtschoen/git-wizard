@@ -126,6 +126,10 @@ public class LinuxWatchHelperProtocolTests
     [TestCase("{\"type\":\"batch\",\"volume\":\"/\",\"entries\":[{\"path\":\"/a\",\"kind\":\"Renamed\"}]}")]
     [TestCase("{\"type\":\"driveFailed\",\"volume\":\"/a\"}")]
     [TestCase("{\"type\":\"died\"}")]
+    [TestCase("{\"type\":\"armResult\"}")]
+    [TestCase("{\"type\":\"readiness\"}")]
+    [TestCase("{\"type\":\"batch\",\"volume\":\"/\"}")]
+    [TestCase("{\"type\":\"batch\",\"entries\":[]}")]
     public void MalformedLine_IsRejectedWithAReason(string line)
     {
         Assert.That(LinuxWatchHelperProtocol.TryParse(line, out var frame, out var error), Is.False);

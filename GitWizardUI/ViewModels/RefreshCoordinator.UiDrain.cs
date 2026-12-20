@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GitWizard;
 
 namespace GitWizardUI.ViewModels;
@@ -140,19 +141,23 @@ public sealed partial class RefreshCoordinator
         });
     }
 
-    /// <summary>
-    /// Queues a command for the next batched drain. Shutdown contract: once disposal has begun the
-    /// queue is closed. Commands still pending at that moment are discarded with the view model,
-    /// and a command enqueued afterwards is dropped without throwing into the producer. Nothing
-    /// can be applied after disposal, so a dropped command is never observable as lost work.
-    /// </summary>
+    internal bool CanEnqueueUICommand => !_uiDrainDisposed;
+
     void EnqueueUICommand(RepositoryUICommand command)
     {
-        if (_uiDrainDisposed)
+        if (CanEnqueueUICommand)
         {
-            return;
+            EnqueueAdmittedUICommand(command);
         }
+    }
 
+    /// <summary>
+    /// Queues a command after admission. Shutdown may have closed and cleared the queue since
+    /// admission, so an admitted command can still be discarded without throwing.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void EnqueueAdmittedUICommand(RepositoryUICommand command)
+    {
         _uiCommands.Enqueue(command);
 
         // Re-check after enqueueing: disposal that began between the first check and the enqueue
@@ -357,7 +362,7 @@ public sealed partial class RefreshCoordinator
         IsProgressVisible = count < total;
     }
 
-    enum RepositoryUICommandType
+    internal enum RepositoryUICommandType
     {
         RepositoryCreated = 0,
         SubmoduleCreated = 1,
@@ -366,7 +371,7 @@ public sealed partial class RefreshCoordinator
         RefreshCompleted = 4
     }
 
-    struct RepositoryUICommand
+    internal struct RepositoryUICommand
     {
         public RepositoryUICommandType Type;
         public GitWizardRepository? Repository;

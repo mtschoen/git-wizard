@@ -240,12 +240,13 @@ public class RepositoryNodeViewModelStateTests
         }
     }
 
-    [Test]
-    public void MatchesFilter_UnrecognizedFilter_AcceptsTheRepository()
+    [TestCase((FilterType)(1 << 20), true)]
+    [TestCase((FilterType)(1 << 20) | FilterType.Stashes, false)]
+    public void MatchesFilter_UnrecognizedBits_DoNotAffectMatching(FilterType filter, bool expected)
     {
         var node = new RepositoryNodeViewModel(new GitWizardRepository("/x"));
 
-        Assert.That(node.MatchesFilter((FilterType)(1 << 20)), Is.True);
+        Assert.That(node.MatchesFilter(filter), Is.EqualTo(expected));
     }
 
     [Test]

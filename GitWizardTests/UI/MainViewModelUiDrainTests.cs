@@ -283,6 +283,26 @@ public class MainViewModelUiDrainTests
     }
 
     [Test]
+    public async Task Dispose_BetweenCommandAdmissionAndEnqueue_DiscardsLateCommand()
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        var vm = CreateViewModel(dispatcher, clock);
+        var admitted = vm.Refresh.CanEnqueueUICommand;
+        await vm.DisposeAsync();
+
+        Assert.That(admitted, Is.True);
+        vm.Refresh.EnqueueAdmittedUICommand(new RefreshCoordinator.RepositoryUICommand
+        {
+            Type = RefreshCoordinator.RepositoryUICommandType.RepositoryCreated,
+            Repository = Repo("C:/repos/late")
+        });
+        vm.Refresh.DrainUICommands();
+
+        Assert.That(vm.RepositoryList.Repositories, Is.Empty, "A command that lands after disposal clears the queue must be discarded.");
+    }
+
+    [Test]
     public async Task EveryCommandKind_IsAppliedInOrderByOneDrain()
     {
         var dispatcher = new RecordingUiDispatcher();

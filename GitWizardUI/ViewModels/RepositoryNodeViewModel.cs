@@ -289,35 +289,18 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
     /// </summary>
     public bool MatchesFilter(FilterType filter, string? userEmail = null)
     {
-        foreach (var flag in Enum.GetValues<FilterType>())
-        {
-            if (flag != FilterType.None && filter.HasFlag(flag) && !MatchesSingleFilter(flag, userEmail))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    bool MatchesSingleFilter(FilterType filter, string? userEmail)
-    {
-        return filter switch
-        {
-            FilterType.PendingChanges => HasPendingChangesRecursive(),
-            FilterType.SubmoduleCheckout => HasSubmoduleCheckoutIssues(),
-            FilterType.SubmoduleUninitialized => HasUninitializedSubmodules(),
-            FilterType.SubmoduleConfigIssue => HasSubmoduleConfigIssues(),
-            FilterType.DetachedHead => HasDetachedHeadRecursive(),
-            FilterType.MyRepositories => IsMyRepository(userEmail),
-            FilterType.LocalOnlyCommits => Repository.LocalOnlyBranchCount > 0,
-            FilterType.Stale => Repository.DaysSinceLastCommit > 30,
-            FilterType.DownstreamBranches => HasDownstreamBranches(),
-            FilterType.BehindRemote => Repository.BehindRemoteCount > 0,
-            FilterType.PublishReady => Repository.IsPublishReady,
-            FilterType.Stashes => Repository.StashCount > 0,
-            _ => true
-        };
+        return (!filter.HasFlag(FilterType.PendingChanges) || HasPendingChangesRecursive())
+            && (!filter.HasFlag(FilterType.SubmoduleCheckout) || HasSubmoduleCheckoutIssues())
+            && (!filter.HasFlag(FilterType.SubmoduleUninitialized) || HasUninitializedSubmodules())
+            && (!filter.HasFlag(FilterType.SubmoduleConfigIssue) || HasSubmoduleConfigIssues())
+            && (!filter.HasFlag(FilterType.DetachedHead) || HasDetachedHeadRecursive())
+            && (!filter.HasFlag(FilterType.MyRepositories) || IsMyRepository(userEmail))
+            && (!filter.HasFlag(FilterType.LocalOnlyCommits) || Repository.LocalOnlyBranchCount > 0)
+            && (!filter.HasFlag(FilterType.Stale) || Repository.DaysSinceLastCommit > 30)
+            && (!filter.HasFlag(FilterType.DownstreamBranches) || HasDownstreamBranches())
+            && (!filter.HasFlag(FilterType.BehindRemote) || Repository.BehindRemoteCount > 0)
+            && (!filter.HasFlag(FilterType.PublishReady) || Repository.IsPublishReady)
+            && (!filter.HasFlag(FilterType.Stashes) || Repository.StashCount > 0);
     }
 
     bool IsMyRepository(string? userEmail)

@@ -164,6 +164,99 @@ public class GitWizardLogFlushTests
         }
     }
 
+    [Test]
+    public async Task Log_WhenWriterStopsBeforeBatchReport_PersistsEvictions_Issue1180()
+    {
+        using var sandbox = new TestSupport.LocalFilesSandbox();
+        var logFolder = LocalFiles.GetLogFolderPath();
+        Directory.CreateDirectory(logFolder);
+        var originalEntryCreated = LocalFiles.LocalEntryCreated;
+        LocalFiles.LocalEntryCreated = () =>
+        {
+            for (var index = 0; index < 1001; index++)
+            {
+                GitWizardLog.Log("overflow record");
+            }
+
+            throw new OperationCanceledException();
+        };
+        try
+        {
+            GitWizardLog.Log("start file writer");
+            await GitWizardLog._writerTask!;
+        }
+        finally
+        {
+            LocalFiles.LocalEntryCreated = originalEntryCreated;
+        }
+
+        var contents = await File.ReadAllTextAsync(Directory.GetFiles(logFolder, "GitWizardLog_*.log").Single());
+        Assert.That(contents, Does.Contain("Warning: [GitWizardLog] Log channel full, dropped 1 oldest record(s)."));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task WriteLogToFileAsync_WhenFinalEvictionReportThrows_DisposesWriterAndPreservesFault(bool faultingReader)
+    {
+        using var sandbox = new TestSupport.LocalFilesSandbox();
+        var logFolder = LocalFiles.GetLogFolderPath();
+        Directory.CreateDirectory(logFolder);
+        await CompleteFileWriterAsync();
+
+        var overflowChannel = GitWizardLog.CreateLogChannel();
+        for (var index = 0; index < 1001; index++)
+        {
+            overflowChannel.Writer.TryWrite($"overflow-{index}");
+        }
+
+        var callbackCalls = 0;
+        var originalEntryCreated = LocalFiles.LocalEntryCreated;
+        LocalFiles.LocalEntryCreated = () =>
+        {
+            callbackCalls++;
+            throw new IOException("ownership repair failed");
+        };
+
+        try
+        {
+            if (faultingReader)
+            {
+                var reader = new FaultingChannelReader(new InvalidOperationException("primary fault"));
+                var thrown = Assert.ThrowsAsync<InvalidOperationException>(
+                    () => GitWizardLog.WriteLogToFileAsync(reader, CancellationToken.None));
+                Assert.That(thrown?.Message, Is.EqualTo("primary fault"));
+            }
+            else
+            {
+                await GitWizardLog.WriteLogToFileAsync(overflowChannel.Reader, new CancellationToken(canceled: true));
+            }
+        }
+        finally
+        {
+            LocalFiles.LocalEntryCreated = originalEntryCreated;
+        }
+
+        var logFile = Directory.GetFiles(logFolder, "GitWizardLog_*.log").Single();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(callbackCalls, Is.EqualTo(1));
+            Assert.That(GitWizardLog._logFileWriter, Is.Null);
+            Assert.DoesNotThrow(() => File.Delete(logFile));
+        }
+    }
+
+    sealed class FaultingChannelReader(Exception fault) : System.Threading.Channels.ChannelReader<string>
+    {
+        public override bool TryRead(out string item)
+        {
+            item = string.Empty;
+            return false;
+        }
+
+        public override ValueTask<bool> WaitToReadAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<bool>(fault);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Log_WhenChannelIsCompleted_WarnsOncePerHundredRejectedWrites_Issue1131(bool stderrThrows)

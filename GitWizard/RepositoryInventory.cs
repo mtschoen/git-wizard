@@ -192,20 +192,25 @@ public static class RepositoryInventory
         var workingDirectory = repository.Info.WorkingDirectory ?? repositoryPath;
         var index = SplitRepositoryIndex.Read(repository);
         var declared = GitWizardRepository.ParseGitmodules(workingDirectory).Values;
-        var paths = declared.Concat(index.GitlinkPaths).Union(SplitRepositoryIndex.ReadHeadGitlinkPaths(repository),
-            StringComparer.Ordinal);
-        foreach (var path in paths)
+        var pathGroups = index.GitlinkPaths.Concat(declared)
+            .Union(SplitRepositoryIndex.ReadHeadGitlinkPaths(repository), StringComparer.Ordinal)
+            .GroupBy(path => path, index.PathComparer);
+        foreach (var paths in pathGroups)
         {
-            try
+            foreach (var path in paths)
             {
-                if (GitWizardRepository.ReadSplitIndexSubmoduleHead(workingDirectory, path) != null)
+                try
                 {
-                    CollectCloneAndDescendants(Path.Combine(workingDirectory, path), allClones);
+                    if (GitWizardRepository.ReadSplitIndexSubmoduleHead(workingDirectory, path) != null)
+                    {
+                        CollectCloneAndDescendants(Path.Combine(workingDirectory, path), allClones);
+                        break;
+                    }
                 }
-            }
-            catch (Exception exception)
-            {
-                GitWizardLog.LogException(exception, $"Exception reading submodule for {repositoryPath}");
+                catch (Exception exception)
+                {
+                    GitWizardLog.LogException(exception, $"Exception reading submodule for {repositoryPath}");
+                }
             }
         }
     }

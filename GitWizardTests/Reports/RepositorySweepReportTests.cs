@@ -84,6 +84,71 @@ public class RepositorySweepReportTests
         Assert.That(item.UnpushedBranches.Select(branch => branch.Name), Does.Not.Contain("remote-known"));
     }
 
+    [Category("Slow")]
+    [TestCase("submodule.dep.ignore", "all", true, TestName = "SplitIndexMatchesOrdinaryWithSubmoduleIgnore_Issue1184")]
+    [TestCase("diff.ignoreSubmodules", "all", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreAll_Issue1184")]
+    [TestCase("diff.ignoreSubmodules", "dirty", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreDirty_Issue1184")]
+    [TestCase("diff.ignoreSubmodules", "untracked", true, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreUntracked_Issue1184")]
+    public void SplitIndexMatchesOrdinaryInventorySweepAndRefresh(string ignoreKey, string ignoreValue, bool reportsDirtyChild)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var child = fixture.AddInitializedSubmodule("dep");
+        fixture.ModifyTrackedFile("README.md");
+        File.WriteAllText(Path.Combine(child, "lib.txt"), "dirty submodule");
+        TempRepoFixture.RunGit(fixture.Path, "config", ignoreKey, ignoreValue);
+
+        var ordinaryInventory = RepositoryInventory.ExpandAllClonePaths([fixture.Path]);
+        var ordinarySweep = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+        var ordinaryRefresh = new GitWizardRepository(fixture.Path);
+        ordinaryRefresh.Refresh();
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+        var splitInventory = RepositoryInventory.ExpandAllClonePaths([fixture.Path]);
+        var splitSweep = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+        var splitRefresh = new GitWizardRepository(fixture.Path);
+        splitRefresh.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ordinaryInventory, Is.EquivalentTo([
+                SearchPaths.ResolveOnDiskPath(fixture.Path), SearchPaths.ResolveOnDiskPath(child)
+            ]));
+            Assert.That(splitInventory, Is.EqualTo(ordinaryInventory));
+            Assert.That(ordinarySweep.Error, Is.Null);
+            Assert.That(splitSweep.Error, Is.Null);
+            string[] expectedDirtyFiles = reportsDirtyChild ? ["README.md", "dep"] : ["README.md"];
+            Assert.That(ordinarySweep.DirtyTrackedFiles, Is.EqualTo(expectedDirtyFiles));
+            Assert.That(splitSweep.DirtyTrackedFiles, Is.EqualTo(ordinarySweep.DirtyTrackedFiles));
+            Assert.That(splitSweep.UnpushedBranches.Select(branch => (branch.Name, branch.CommitCount)),
+                Is.EqualTo(ordinarySweep.UnpushedBranches.Select(branch => (branch.Name, branch.CommitCount))));
+            Assert.That(splitSweep.StashCount, Is.EqualTo(ordinarySweep.StashCount));
+            Assert.That(ordinaryRefresh.RefreshError, Is.Null);
+            Assert.That(splitRefresh.RefreshError, Is.Null);
+            Assert.That(ordinaryRefresh.NumberOfPendingChanges, Is.EqualTo(2));
+            Assert.That(splitRefresh.NumberOfPendingChanges, Is.EqualTo(ordinaryRefresh.NumberOfPendingChanges));
+            Assert.That(splitRefresh.HasPendingChanges, Is.EqualTo(ordinaryRefresh.HasPendingChanges));
+            Assert.That(splitRefresh.Submodules?.Keys, Is.EqualTo(ordinaryRefresh.Submodules?.Keys));
+            Assert.That(splitRefresh.SubmoduleHealth.Select(pair => (pair.Key, pair.Value.Status)),
+                Is.EqualTo(ordinaryRefresh.SubmoduleHealth.Select(pair => (pair.Key, pair.Value.Status))));
+        }
+    }
+
+    [TestCase("unmodeled\0 M later.txt\0", TestName = "ScanRepository_RejectsUnmodeledFirstRecord_Issue1184")]
+    [TestCase(" M first.txt\0unmodeled\0 M later.txt\0", TestName = "ScanRepository_RejectsPartialStatus_Issue1184")]
+    public void ScanRepository_RejectsIncompleteSplitStatus(string output)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+
+        var item = RepositorySweepReport.ScanRepository(fixture.Path, path => new Repository(path),
+            _ => new GitCliResult(true, output));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.DirtyTrackedFiles, Is.Empty);
+            Assert.That(item.Error, Is.Not.Null.And.Contains("split index"));
+        }
+    }
+
     [Test]
     public void Scan_RepositoryWithStash_ReportsStashCount()
     {

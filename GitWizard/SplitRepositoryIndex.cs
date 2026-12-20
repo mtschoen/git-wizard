@@ -3,7 +3,7 @@ using LibGit2Sharp;
 
 namespace GitWizard;
 
-internal sealed partial class SplitRepositoryIndex(ILookup<string, Match> gitlinks)
+internal sealed partial class SplitRepositoryIndex(ILookup<string, Match> gitlinks, StringComparer pathComparer)
 {
     // libgit2 src/libgit2/index.c, read_extension: unknown mandatory index extensions.
     const string UnsupportedLinkExtension = "unsupported mandatory extension: 'link'";
@@ -45,8 +45,10 @@ internal sealed partial class SplitRepositoryIndex(ILookup<string, Match> gitlin
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
         return new SplitRepositoryIndex(GitlinkPattern().Matches(result.Output)
-            .ToLookup(match => match.Groups[3].Value, comparer));
+            .ToLookup(match => match.Groups[3].Value, comparer), comparer);
     }
+
+    internal StringComparer PathComparer { get; } = pathComparer;
 
     internal IEnumerable<string> GitlinkPaths => gitlinks.Select(group => group.Key);
 

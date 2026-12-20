@@ -70,6 +70,35 @@ public class InventoryWalkTests
         Assert.That(expanded, Does.Contain(normalizedWt));
     }
 
+    [Test]
+    [Category("Slow")]
+    public void ExpandAllClonePaths_ListsCaseVariantSubmoduleOnce_Issue1184()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        const string indexedPath = "external/dep";
+        const string declaredPath = "External/Dep";
+        var child = fixture.AddInitializedSubmodule(indexedPath);
+        TempRepoFixture.RunGit(fixture.Path, "config", "core.ignorecase", "true");
+        TempRepoFixture.RunGit(fixture.Path, "config", "-f", ".gitmodules",
+            $"submodule.{indexedPath}.path", declaredPath);
+
+        var alias = Path.Combine(fixture.Path, declaredPath);
+        if (!Directory.Exists(alias))
+        {
+            // On case-sensitive volumes both spellings need a marker for the same checkout.
+            using var repository = new Repository(child);
+            Directory.CreateDirectory(alias);
+            File.WriteAllText(Path.Combine(alias, ".git"), $"gitdir: {repository.Info.Path}\n");
+        }
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+
+        var expanded = RepositoryInventory.ExpandAllClonePaths([fixture.Path]);
+
+        Assert.That(expanded, Is.EquivalentTo([
+            SearchPaths.ResolveOnDiskPath(fixture.Path), SearchPaths.ResolveOnDiskPath(child)
+        ]));
+    }
+
     [Category("Slow")]
     [Test]
     public void ExpandAllClonePaths_DeduplicatesOverlappingPaths()

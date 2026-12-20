@@ -32,13 +32,14 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         return report;
     }
 
-    internal static RepositorySweepItem ScanRepository(string path, Func<string, Repository> openRepository)
+    internal static RepositorySweepItem ScanRepository(string path, Func<string, Repository> openRepository,
+        Func<Repository, GitCliResult>? readSplitStatus = null)
     {
         var item = new RepositorySweepItem { Path = path };
         try
         {
             using var repository = openRepository(path);
-            item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository);
+            item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository, readSplitStatus);
             item.UnpushedBranches = CollectUnpushedBranches(repository);
             item.StashCount = repository.Stashes.Count();
         }
@@ -52,7 +53,7 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         return item;
     }
 
-    static List<string> CollectDirtyTrackedFiles(Repository repository)
+    static List<string> CollectDirtyTrackedFiles(Repository repository, Func<Repository, GitCliResult>? readSplitStatus)
     {
         const FileStatus trackedChanges =
             FileStatus.NewInIndex |
@@ -74,7 +75,7 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         }
         catch (LibGit2SharpException exception) when (SplitRepositoryIndex.IsUnsupported(exception))
         {
-            return CollectSplitIndexDirtyTrackedFiles(repository);
+            return CollectSplitIndexDirtyTrackedFiles(repository, readSplitStatus);
         }
 
         return [.. status
@@ -88,19 +89,47 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
     [GeneratedRegex(@"\G(?:(?:[RC][^\x00]|[^\x00][RC]) (?<path>[^\x00]+)\x00[^\x00]+\x00|[^RC\x00]{2} (?<path>[^\x00]+)\x00)")]
     private static partial Regex TrackedStatusPattern();
 
-    static List<string> CollectSplitIndexDirtyTrackedFiles(Repository repository)
+    static List<string> CollectSplitIndexDirtyTrackedFiles(Repository repository,
+        Func<Repository, GitCliResult>? readSplitStatus)
     {
-        var result = GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
-            "--renames", "--untracked-files=no", "--ignore-submodules=none");
+        var result = readSplitStatus?.Invoke(repository) ?? ReadSplitStatus(repository);
         if (!result.Succeeded)
         {
             throw new InvalidOperationException("Git could not retrieve status for the split index.");
         }
 
-        return [.. TrackedStatusPattern().Matches(result.Output)
+        var matches = TrackedStatusPattern().Matches(result.Output);
+        var lastMatch = matches.Count == 0 ? null : matches[^1];
+        var consumedLength = lastMatch == null ? 0 : lastMatch.Index + lastMatch.Length;
+        if (consumedLength != result.Output.Length)
+        {
+            throw new InvalidOperationException("Git returned unrecognized status output for the split index.");
+        }
+
+        return [.. matches
             .Select(match => match.Groups[1].Value)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
+    }
+
+    static GitCliResult ReadSplitStatus(Repository repository)
+    {
+        var config = GitCli.RunQuiet(repository, "config", "--get", "diff.ignoreSubmodules");
+        var ignore = config.Succeeded ? config.Output.Trim().ToLowerInvariant() : string.Empty;
+        List<string> arguments = ["--no-optional-locks", "status", "--porcelain=v1", "-z",
+            "--renames", "--untracked-files=no"];
+        // An explicit "all" also hides staged gitlinks; Git's configured default keeps them.
+        if (ignore != "all")
+        {
+            arguments.Add(ignore switch
+            {
+                "dirty" => "--ignore-submodules=dirty",
+                "untracked" => "--ignore-submodules=untracked",
+                _ => "--ignore-submodules=none"
+            });
+        }
+
+        return GitCli.RunStatus(repository, [.. arguments]);
     }
 
     static List<UnpushedBranchInfo> CollectUnpushedBranches(Repository repository)

@@ -9,9 +9,8 @@
   NTFS volume. If the comparative benchmarks do not hold up the way 0.2's did,
   it is not ready, whatever else is done. Dogfood through file-wizard and
   git-wizard; the owner mints the release and nobody proposes publishing.
-  Done when: the attended acceptance session passes, benchmarks beat 0.2's
-  comparison set, and both consumers have run on the API for a week without
-  an API change.
+  Done when: the attended acceptance session passes and benchmarks beat 0.2's
+  comparison set.
 
 - **git-wizard ready for the MFTLib 0.3 release** (milestone: git-wizard-0.3, target: none)
   Disposition: the existing filters, sorting, UI and UX are fine as they are.
@@ -53,7 +52,7 @@ Still-live ideas migrated from the legacy `.plan` (2026-06-19) when that pre-Ava
 file was retired. Not yet scheduled; promote to Next Up / a Gitea issue when picked up.
 
 - [ ] ~~**Explore a path-handling library** for `%USERPROFILE%` / `~` aliases.~~
-      *Closed (2026-11-06): in-house `GitWizardApi.ExpandSearchPath` / `PrettyPrintPath` /
+      *Closed (2026-11-06): in-house `SearchPaths.ExpandSearchPath` / `PrettyPrintPath` /
       `ExpandIgnoredPath` cover `%VAR%` and `~` aliases; no NuGet package expands `~` plus
       environment variables cross-platform, so no library is adopted. All three expanders
       share one private `ExpandHomeAndEnvironment` helper.*

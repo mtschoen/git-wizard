@@ -218,23 +218,13 @@ public class WindowsDefenderTests
     [Test]
     public void PowerShellProcess_Kill_StopsChild()
     {
-        var startInfo = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        foreach (var argument in OperatingSystem.IsWindows()
-                     ? new[] { "-NoProfile", "-NonInteractive", "-Command", "while ($true) {}" }
-                     : new[] { "-c", "while :; do :; done" })
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = System.Diagnostics.Process.Start(startInfo)!;
+        using var process = IdleChildProcess.Start(TestContext.CurrentContext.CancellationToken);
         using var adapter = new WindowsDefender.PowerShellProcess(process);
         try
         {
+            // The child announced it is blocked on the standard input this test still holds open, so only Kill() can end it.
+            Assert.That(process.HasExited, Is.False);
+
             adapter.Kill();
             ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
 
@@ -244,7 +234,29 @@ public class WindowsDefenderTests
         {
             if (!process.HasExited)
             {
-                process.Kill();
+                process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [Test]
+    public void IdleChildProcess_EndsWhenItsStandardInputCloses()
+    {
+        using var process = IdleChildProcess.Start(TestContext.CurrentContext.CancellationToken);
+        try
+        {
+            Assert.That(process.HasExited, Is.False);
+
+            process.StandardInput.Close();
+            ChildProcessWaits.WaitForExit(process, TestContext.CurrentContext.CancellationToken);
+
+            Assert.That(process.ExitCode, Is.Zero);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
             }
         }
     }

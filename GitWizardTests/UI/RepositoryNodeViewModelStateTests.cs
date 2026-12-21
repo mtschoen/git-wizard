@@ -1,4 +1,5 @@
 using GitWizard;
+using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 using LibGit2Sharp;
 
@@ -57,6 +58,52 @@ public class RepositoryNodeViewModelStateTests
             Assert.That(node.MatchesFilter(FilterType.PendingChanges), Is.True);
             Assert.That(node.DisplayText, Does.Contain("*"),
                 "A dirty working tree must decorate the row with the pending-changes marker.");
+        }
+    }
+
+    [Test, Category("Slow")]
+    public void SquashMergedLocalBranchWithPushedBase_BadgeFilterAndCliReasonAgreeOnUnpushed()
+    {
+        using var scenario = GitScenarioRepo.Create();
+        scenario.AddOrigin();
+        scenario.NewBranch("feature");
+        scenario.Commit("feature.txt", "feature", "feature work");
+        scenario.Checkout("main");
+        scenario.SquashMerge("feature");
+        scenario.Git("push", "-q", "origin", "main");
+        var repository = new GitWizardRepository(scenario.Path);
+        repository.Refresh(allBranches: true, computeLocalCommitCount: true);
+        var report = new GitWizardReport();
+        report.Repositories[scenario.Path] = repository;
+
+        var node = new RepositoryNodeViewModel(repository);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.LocalOnlyBranchCount, Is.Zero, "the only local-only branch is merged into the base");
+            Assert.That(repository.LocalOnlyCommits, Is.True, "the feature commit is on no remote ref even though its content reached the pushed base");
+            Assert.That(node.DisplayText, Does.Contain("\u2191"), "row badge");
+            Assert.That(GitWizardSummary.FromReport(report).Unpushed, Is.EqualTo(1), "CLI reason");
+            Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.True, "UI filter");
+        }
+    }
+
+    [TestCase(30, false)]
+    [TestCase(31, true)]
+    public void StaleBoundary_BadgeFilterAndCliReasonAgree(int daysSinceLastCommit, bool expectedStale)
+    {
+        var repository = new GitWizardRepository("/x") { DaysSinceLastCommit = daysSinceLastCommit };
+        var report = new GitWizardReport();
+        report.Repositories["/x"] = repository;
+
+        var node = new RepositoryNodeViewModel(repository);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.IsStale, Is.EqualTo(expectedStale));
+            Assert.That(node.MatchesFilter(FilterType.Stale), Is.EqualTo(expectedStale));
+            Assert.That(node.DisplayText.Contains($"({daysSinceLastCommit}d)"), Is.EqualTo(expectedStale));
+            Assert.That(GitWizardSummary.FromReport(report).Stale, Is.EqualTo(expectedStale ? 1 : 0));
         }
     }
 

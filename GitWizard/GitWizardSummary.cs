@@ -36,7 +36,7 @@ public class GitWizardSummary
                 reasons.Add("unpushed");
             }
 
-            if (repository.DaysSinceLastCommit > 30)
+            if (repository.IsStale)
             {
                 summary.Stale++;
                 reasons.Add("stale");

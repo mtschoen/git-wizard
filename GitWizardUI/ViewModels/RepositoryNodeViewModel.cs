@@ -259,10 +259,9 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
             label += $" ↓({behindRemoteCount})";
         }
 
-        var daysSinceLastCommit = Repository.DaysSinceLastCommit;
-        if (daysSinceLastCommit > 30)
+        if (Repository.IsStale)
         {
-            label += $" ({daysSinceLastCommit}d)";
+            label += $" ({Repository.DaysSinceLastCommit}d)";
         }
 
         if (Repository.IsDetachedHead && HasMatchingBranch)
@@ -295,8 +294,8 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
             && (!filter.HasFlag(FilterType.SubmoduleConfigIssue) || HasSubmoduleConfigIssues())
             && (!filter.HasFlag(FilterType.DetachedHead) || HasDetachedHeadRecursive())
             && (!filter.HasFlag(FilterType.MyRepositories) || IsMyRepository(userEmail))
-            && (!filter.HasFlag(FilterType.LocalOnlyCommits) || Repository.LocalOnlyBranchCount > 0)
-            && (!filter.HasFlag(FilterType.Stale) || Repository.DaysSinceLastCommit > 30)
+            && (!filter.HasFlag(FilterType.LocalOnlyCommits) || Repository.LocalOnlyCommits)
+            && (!filter.HasFlag(FilterType.Stale) || Repository.IsStale)
             && (!filter.HasFlag(FilterType.DownstreamBranches) || HasDownstreamBranches())
             && (!filter.HasFlag(FilterType.BehindRemote) || Repository.BehindRemoteCount > 0)
             && (!filter.HasFlag(FilterType.PublishReady) || Repository.IsPublishReady)

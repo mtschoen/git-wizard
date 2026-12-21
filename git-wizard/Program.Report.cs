@@ -314,26 +314,7 @@ public static partial class Program
             return report;
         }
 
-        var filtered = new GitWizardReport
-        {
-            SchemaVersion = report.SchemaVersion,
-            SearchPaths = report.SearchPaths,
-            IgnoredPaths = report.IgnoredPaths,
-            IncludeTempDirectories = report.IncludeTempDirectories,
-            Run = report.Run,
-            BranchScope = report.BranchScope,
-            SkipHiddenDirectories = report.SkipHiddenDirectories
-        };
-
-        foreach (var kvp in report.Repositories)
-        {
-            if (MatchesFilter(kvp.Key, runConfiguration.FilterPattern))
-            {
-                filtered.Repositories[kvp.Key] = kvp.Value;
-            }
-        }
-
-        return filtered;
+        return report.CopyWithRepositories(path => MatchesFilter(path, runConfiguration.FilterPattern));
     }
 
     internal static bool ReportNeedsAttention(GitWizardReport report)

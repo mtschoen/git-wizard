@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -324,6 +325,37 @@ public class GitWizardReportComparerRoundTripTests
             Assert.That(savedRepos[repoKey]!["Worktrees"]!.AsObject().Select(p => p.Key), Is.EqualTo(origRepos[repoKey]!["Worktrees"]!.AsObject().Select(p => p.Key)));
             Assert.That(savedRoot["NonRepositoryProbes"]!.AsObject().Select(p => p.Key),
                 Is.EqualTo(origRoot["NonRepositoryProbes"]!.AsObject().Select(p => p.Key)));
+        }
+    }
+
+    [Test]
+    public void PathSets_Deserialized_AreOrdinalRegardlessOfCurrentCulture()
+    {
+        // U+00AD (soft hyphen) is ignorable to culture comparison, so a culture-aware set would
+        // collapse these two distinct directory names; "a" < "B" in culture order, "B" < "a" ordinal.
+        string[] paths = ["b", "B", "a", "foo\u00ADbar", "foobar", "\u00E4", "z"];
+        var json = JsonSerializer.Serialize(new { SearchPaths = paths, IgnoredPaths = paths });
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("sv-SE");
+            var report = JsonSerializer.Deserialize<GitWizardReport>(json)!;
+            var configuration = JsonSerializer.Deserialize<GitWizardConfiguration>(json)!;
+            var created = new GitWizardReport();
+            string[] expected = [.. paths.Order(StringComparer.Ordinal)];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(report.SearchPaths, Is.EqualTo(expected), "report SearchPaths");
+                Assert.That(report.IgnoredPaths, Is.EqualTo(expected), "report IgnoredPaths");
+                Assert.That(configuration.SearchPaths, Is.EqualTo(expected), "configuration SearchPaths");
+                Assert.That(configuration.IgnoredPaths, Is.EqualTo(expected), "configuration IgnoredPaths");
+                Assert.That(created.SearchPaths.Comparer, Is.SameAs(StringComparer.Ordinal));
+                Assert.That(created.IgnoredPaths.Comparer, Is.SameAs(StringComparer.Ordinal));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
         }
     }
 

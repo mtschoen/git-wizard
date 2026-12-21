@@ -29,8 +29,12 @@ public class GitWizardConfiguration
         WriteIndented = true
     };
 
-    public SortedSet<string> SearchPaths { get; set; } = [];
-    public SortedSet<string> IgnoredPaths { get; init; } = [];
+    // Ordinal, never culture-aware; see GitWizardReport.SearchPaths.
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public SortedSet<string> SearchPaths { get; set; } = new(StringComparer.Ordinal);
+
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public SortedSet<string> IgnoredPaths { get; init; } = new(StringComparer.Ordinal);
 
     [JsonPropertyName("ignoredJournalWarnings")]
     public SortedSet<ulong> IgnoredJournalWarnings { get; init; } = [];

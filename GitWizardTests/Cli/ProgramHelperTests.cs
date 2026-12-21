@@ -194,6 +194,48 @@ public class ProgramHelperTests
         }
     }
 
+    [Test]
+    public void ApplyFilter_FilteredJson_DiffersFromUnfilteredOnlyInRepositories()
+    {
+        var report = JsonSerializer.Deserialize<GitWizardReport>("""
+            {
+              "BranchScope": "all",
+              "SearchPaths": ["/search"],
+              "IgnoredPaths": ["/ignored"],
+              "SkipHiddenDirectories": true,
+              "IncludeTempDirectories": true,
+              "DeletedPaths": ["/gone"],
+              "NonRepositoryPaths": ["/not-a-repo"],
+              "NonRepositoryProbes": { "/probe": { "LastWriteTimeUtc": "2026-01-01T00:00:00+00:00", "LastUsedUtc": "2026-01-02T00:00:00+00:00", "PolicyVersion": 2 } },
+              "run": { "created": 1, "refreshed": 2, "skipped": 3, "warnings": ["w"] }
+            }
+            """)!;
+        report.Repositories["/repo/alpha"] = CreateRepoWithFlags();
+        report.Repositories["/repo/beta"] = CreateRepoWithFlags();
+        var json = new RunConfiguration { Json = true };
+
+        var filtered = Program.ApplyFilter(new RunConfiguration { Json = true, FilterPattern = "alpha" }, report);
+
+        var unfilteredMembers = ReportMembersWithoutRepositories(json, report);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(unfilteredMembers, Does.ContainKey("DeletedPaths").And.ContainKey("NonRepositoryPaths").And.ContainKey("NonRepositoryProbes"),
+                "The fixture must populate every report-level member or the comparison proves nothing.");
+            Assert.That(ReportMembersWithoutRepositories(json, filtered), Is.EqualTo(unfilteredMembers));
+            Assert.That(filtered.Repositories.Keys, Is.EqualTo(new[] { "/repo/alpha" }));
+        }
+    }
+
+    static Dictionary<string, string> ReportMembersWithoutRepositories(RunConfiguration json, GitWizardReport report)
+    {
+        using var writer = new StringWriter();
+        Program.WriteReportJson(json, report, writer);
+        using var document = JsonDocument.Parse(writer.ToString());
+        return document.RootElement.EnumerateObject()
+            .Where(member => member.Name != nameof(GitWizardReport.Repositories))
+            .ToDictionary(member => member.Name, member => member.Value.GetRawText());
+    }
+
     #endregion
 
     #region ParseExplicitPaths

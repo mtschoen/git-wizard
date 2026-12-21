@@ -48,7 +48,7 @@ public class RepositoryPruneViewModelTests
     }
 
     [Test]
-    public void LocalOnlyFilter_IgnoresRepositoriesWhoseUnpushedBranchesAreAllMerged()
+    public void LocalOnlyFilter_FollowsLocalOnlyCommitsNotTheUnmergedBranchCount()
     {
         var repository = new GitWizardRepository("/x")
         {
@@ -57,10 +57,11 @@ public class RepositoryPruneViewModelTests
         };
         var node = Node(repository);
 
-        Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.False);
-
-        repository.LocalOnlyBranchCount = 1;
         Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.True);
+
+        repository.LocalOnlyCommits = false;
+        repository.LocalOnlyBranchCount = 1;
+        Assert.That(node.MatchesFilter(FilterType.LocalOnlyCommits), Is.False);
     }
 
     [Test]

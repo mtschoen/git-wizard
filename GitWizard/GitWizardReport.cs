@@ -45,8 +45,14 @@ public partial class GitWizardReport : IAsyncDisposable
     /// </summary>
     public string? BranchScope { get; set; }
 
-    public SortedSet<string> SearchPaths { get; set; } = [];
-    public SortedSet<string> IgnoredPaths { get; set; } = [];
+    // Ordinal, never culture-aware: a culture comparer collapses names that differ only by ignorable
+    // characters and orders the saved file by the machine's locale. Populate keeps the ordinal instance
+    // when the JSON is read.
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public SortedSet<string> SearchPaths { get; set; } = new(StringComparer.Ordinal);
+
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public SortedSet<string> IgnoredPaths { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether this report's scan should skip directories whose last path segment

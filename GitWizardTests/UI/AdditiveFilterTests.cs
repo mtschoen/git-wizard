@@ -10,8 +10,8 @@ namespace GitWizardTests;
 /// </summary>
 public class AdditiveFilterTests
 {
-    static RepositoryNodeViewModel Node(string path, int stashCount, int localOnlyBranchCount)
-        => new(new GitWizardRepository(path) { StashCount = stashCount, LocalOnlyBranchCount = localOnlyBranchCount });
+    static RepositoryNodeViewModel Node(string path, int stashCount, bool localOnlyCommits)
+        => new(new GitWizardRepository(path) { StashCount = stashCount, LocalOnlyCommits = localOnlyCommits });
 
     static MainViewModel ViewModelWithThreeRepositories()
     {
@@ -19,7 +19,7 @@ public class AdditiveFilterTests
         viewModel.RepositoryList.AddRepository(new GitWizardRepository("C:/repos/neither"), streaming: false);
         viewModel.RepositoryList.AddRepository(new GitWizardRepository("C:/repos/stash-only") { StashCount = 1 }, streaming: false);
         viewModel.RepositoryList.AddRepository(
-            new GitWizardRepository("C:/repos/stash-and-local") { StashCount = 1, LocalOnlyBranchCount = 1 }, streaming: false);
+            new GitWizardRepository("C:/repos/stash-and-local") { StashCount = 1, LocalOnlyCommits = true }, streaming: false);
         return viewModel;
     }
 
@@ -29,8 +29,8 @@ public class AdditiveFilterTests
     [Test]
     public void MatchesFilter_CombinedFlags_RequiresEveryFlag()
     {
-        var stashOnly = Node("/a", stashCount: 1, localOnlyBranchCount: 0);
-        var both = Node("/b", stashCount: 1, localOnlyBranchCount: 1);
+        var stashOnly = Node("/a", stashCount: 1, localOnlyCommits: false);
+        var both = Node("/b", stashCount: 1, localOnlyCommits: true);
         const FilterType combined = FilterType.Stashes | FilterType.LocalOnlyCommits;
 
         using (Assert.EnterMultipleScope())

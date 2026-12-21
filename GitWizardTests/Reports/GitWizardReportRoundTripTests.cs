@@ -19,6 +19,7 @@ public class GitWizardReportRoundTripTests
         (typeof(GitWizardRepository), nameof(GitWizardRepository.IsRefreshing)),
         (typeof(GitWizardRepository), nameof(GitWizardRepository.RenameRemotes)),
         (typeof(GitWizardRepository), nameof(GitWizardRepository.HasComputedSizeOnDisk)),
+        (typeof(GitWizardRepository), nameof(GitWizardRepository.IsStale)),
     ];
 
     static readonly HashSet<(Type DeclaringType, string PropertyName)> DerivedPersistedProperties =

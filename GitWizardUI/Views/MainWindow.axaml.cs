@@ -55,17 +55,8 @@ public partial class MainWindow : Window, IAsyncDisposable
         Closed += MainWindow_Closed;
     }
 
-    async void MainWindow_Closed(object? sender, EventArgs e)
-    {
-        try
-        {
-            await DisposeAsync();
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception, "Exception during MainWindow disposal on close.");
-        }
-    }
+    void MainWindow_Closed(object? sender, EventArgs e)
+        => _ = DisposeAsync().AsTask().RunAndLogFaults("Disposing the main window on close");
 
     public async ValueTask DisposeAsync()
     {

@@ -335,7 +335,7 @@ public partial class GitWizardRepository
         Step(() =>
         {
             RefreshPendingChangesStatus(repository, deepRefresh, splitIndex: splitIndex);
-            AddModifiedSubmodulesToPendingChanges(refreshedSubmoduleKeys);
+            AddModifiedSubmodulesToPendingChanges(repository, refreshedSubmoduleKeys);
         });
         Step(() => RefreshRemoteUrls(repository.Network.Remotes.Select(remote => remote.Url)));
         _localOnlyTipShas = null;

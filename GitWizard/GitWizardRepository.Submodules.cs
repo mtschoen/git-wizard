@@ -140,7 +140,7 @@ public partial class GitWizardRepository
     }
 
     /// <summary>The key under which <see cref="Submodules"/> stores the child at <paramref name="relativePath"/>.</summary>
-    static string SubmoduleKey(string workingDirectory, string relativePath)
+    internal static string SubmoduleKey(string workingDirectory, string relativePath)
     {
         var path = Path.Combine(workingDirectory, relativePath);
         return RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? path.ToLowerInvariant() : path;

@@ -35,6 +35,17 @@ public class RepositoryPendingChangesStatusTests
         Assert.That(status.UntrackedPaths, Is.EquivalentTo(expectedPaths));
     }
 
+    [TestCase("", false)]
+    [TestCase("? only untracked\0", false)]
+    [TestCase("! ignored\0", false)]
+    [TestCase("1 .M N... 100644 100644 100644 a b tracked\0", true)]
+    [TestCase("? untracked\01 M. N... 100644 100644 100644 a b tracked\0", true)]
+    [TestCase("u UU N... 100644 100644 100644 100644 a b c conflict\0", true)]
+    public void Parse_ReportsWhetherAnythingBeyondUntrackedFilesChanged(string output, bool expectedTracked)
+    {
+        Assert.That(RepositoryPendingChangesStatus.Parse(output).HasTrackedChanges, Is.EqualTo(expectedTracked));
+    }
+
     [Test]
     public void Parse_MapsBothColumnsIndependently(
         [Values('.', 'M', 'A', 'D', 'R', 'C', 'T', 'U')] char index,

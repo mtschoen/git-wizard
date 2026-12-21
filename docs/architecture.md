@@ -152,7 +152,13 @@ GitWizard stores config and cache in `~/.GitWizard/` (overridable by `GITWIZARD_
   refresh. Both paths exclude submodule working trees and restore staged
   gitlink changes through direct HEAD/index lookups at declared submodule paths. Removed
   gitlinks do not count an initialized child's untracked directory placeholder separately.
-   Child refresh results supply submodule working-tree changes. CLI failures on ordinary
+   Child refresh results supply submodule working-tree changes, filtered by each submodule's
+   ignore value resolved in process with Git's precedence (`submodule.<name>.ignore` in the
+   repository configuration, then in `.gitmodules`, then `diff.ignoreSubmodules`): `all` counts
+   neither the child's changes nor a checkout that differs from the gitlink, `dirty` counts only
+   the differing checkout, `untracked` also counts the child's tracked changes, `none` counts
+   all. The configuration is read once per parent refresh and only when a submodule is a
+   candidate. CLI failures on ordinary
    indexes fall back to LibGit2Sharp with one warning per repository object, recording the
    fallback status time and clearing `UseCliStatus`. Split-index failures report a refresh
    error. Counts sum the staged and worktree

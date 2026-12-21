@@ -1,9 +1,19 @@
+using System.Text.Json.Serialization;
 using LibGit2Sharp;
 
 namespace GitWizard;
 
 public partial class GitWizardRepository
 {
+    // Unaltered is zero, so it needs no mask bit.
+    const FileStatus UntrackedOrIgnored = FileStatus.NewInWorkdir | FileStatus.Ignored | FileStatus.Nonexistent;
+
+    /// <summary>
+    /// True when the pending changes include anything beyond untracked files. Set by the status step of
+    /// the latest refresh; the parent's submodule <c>ignore=untracked</c> rule reads it.
+    /// </summary>
+    [JsonIgnore] internal bool HasTrackedPendingChanges { get; private set; }
+
     bool _statusFallbackLogged;
 
     internal void RefreshPendingChangesStatus(Repository repository, bool deepRefresh,
@@ -56,6 +66,7 @@ public partial class GitWizardRepository
                 var startTimestamp = clock.GetTimestamp();
                 var status = repository.RetrieveStatus(new StatusOptions { ExcludeSubmodules = true });
                 HasPendingChanges = status.IsDirty;
+                HasTrackedPendingChanges = status.Any(entry => (entry.State & ~UntrackedOrIgnored) != 0);
                 NumberOfPendingChanges = 0;
                 if (HasPendingChanges)
                 {
@@ -98,6 +109,7 @@ public partial class GitWizardRepository
             {
                 var status = RepositoryPendingChangesStatus.Parse(result.Output, repository.Info.WorkingDirectory);
                 HasPendingChanges = status.IsDirty;
+                HasTrackedPendingChanges = status.HasTrackedChanges;
                 NumberOfPendingChanges = status.Count;
                 AddStagedSubmoduleChangesToPendingChanges(repository,
                     path => status.UntrackedPaths.Contains($"{path}/"), _ => false, splitIndex);

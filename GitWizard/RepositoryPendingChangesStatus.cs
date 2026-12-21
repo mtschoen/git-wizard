@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace GitWizard;
 
 internal readonly record struct RepositoryPendingChangesStatus(bool IsDirty, int Count,
-    IReadOnlySet<string> UntrackedPaths)
+    IReadOnlySet<string> UntrackedPaths, bool HasTrackedChanges)
 {
     internal const int TrackedFileThreshold = 70000;
     internal const double StatusTimeThresholdSeconds = 1.0;
@@ -11,6 +11,7 @@ internal readonly record struct RepositoryPendingChangesStatus(bool IsDirty, int
     internal static RepositoryPendingChangesStatus Parse(string output, string? workingDirectory = null)
     {
         var dirty = false;
+        var hasTrackedChanges = false;
         var count = 0;
         var untrackedPaths = new HashSet<string>(StringComparer.Ordinal);
         var records = output.Split('\0');
@@ -32,6 +33,7 @@ internal readonly record struct RepositoryPendingChangesStatus(bool IsDirty, int
                 case 'u':
                     // Conflicted is dirty, but RepositoryStatus has no counted conflict group.
                     dirty = true;
+                    hasTrackedChanges = true;
                     break;
                 case '1':
                 case '2':
@@ -43,6 +45,7 @@ internal readonly record struct RepositoryPendingChangesStatus(bool IsDirty, int
                     var index = record[2];
                     var workingTree = record[3];
                     dirty |= index != '.' || workingTree != '.';
+                    hasTrackedChanges |= index != '.' || workingTree != '.';
                     // X: M=Staged, A=Added, D=Removed, R=RenamedInIndex.
                     // C is Added: libgit2 does not detect copies, so the destination is new.
                     // Y: M=Modified, A=IntentToAdd (Added in index, plus Modified when the
@@ -71,7 +74,8 @@ internal readonly record struct RepositoryPendingChangesStatus(bool IsDirty, int
             }
         }
 
-        return new RepositoryPendingChangesStatus(dirty, count, untrackedPaths.ToFrozenSet(StringComparer.Ordinal));
+        return new RepositoryPendingChangesStatus(dirty, count, untrackedPaths.ToFrozenSet(StringComparer.Ordinal),
+            hasTrackedChanges);
     }
 
     static bool IsNonEmptyWorkingTreeFile(string? workingDirectory, string record)

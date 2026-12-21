@@ -123,7 +123,7 @@ public class RepositorySweepReportTests
             Assert.That(splitSweep.StashCount, Is.EqualTo(ordinarySweep.StashCount));
             Assert.That(ordinaryRefresh.RefreshError, Is.Null);
             Assert.That(splitRefresh.RefreshError, Is.Null);
-            Assert.That(ordinaryRefresh.NumberOfPendingChanges, Is.EqualTo(2));
+            Assert.That(ordinaryRefresh.NumberOfPendingChanges, Is.EqualTo(reportsDirtyChild ? 2 : 1));
             Assert.That(splitRefresh.NumberOfPendingChanges, Is.EqualTo(ordinaryRefresh.NumberOfPendingChanges));
             Assert.That(splitRefresh.HasPendingChanges, Is.EqualTo(ordinaryRefresh.HasPendingChanges));
             Assert.That(splitRefresh.Submodules?.Keys, Is.EqualTo(ordinaryRefresh.Submodules?.Keys));

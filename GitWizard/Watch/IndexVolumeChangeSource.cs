@@ -63,8 +63,15 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
         return index.QueryUsnJournalSettings();
     }
 
-    public long QueryMaximumRecommendedSize(VolumeKey volume) =>
-        UsnJournalSettings.QueryMaximumRecommendedSize(volume);
+    public long QueryMaximumRecommendedSize(VolumeKey volume)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("USN journals require Windows.");
+        }
+
+        return UsnJournalSettings.QueryMaximumRecommendedSize(volume);
+    }
 
     public Task<UsnJournalGrowthResult> GrowUsnJournalAsync(
         VolumeKey volume,

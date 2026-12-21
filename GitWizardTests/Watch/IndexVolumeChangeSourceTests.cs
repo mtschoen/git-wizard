@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.Versioning;
 using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
@@ -59,6 +60,7 @@ public class IndexVolumeChangeSourceTests
 
     [Test]
     [Platform("Win")]
+    [SupportedOSPlatform("windows")]
     public async Task QueryMaximumRecommendedSizeReadsHostVolumeCap()
     {
         await using var source = new IndexVolumeChangeSource((_, _, _) =>

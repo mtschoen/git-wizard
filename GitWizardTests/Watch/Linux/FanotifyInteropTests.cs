@@ -15,12 +15,6 @@ public class FanotifyInteropTests
     static readonly string ExistingDirectoryPath = TempDirectory.SystemTempPath;
 
     [Test]
-    public void MinimumKernelVersion_IsLinuxFivePointNine()
-    {
-        Assert.That(FanotifyInterop.MinimumKernelVersion, Is.EqualTo(new Version(5, 9)));
-    }
-
-    [Test]
     public void ProbeFlags_MatchLinuxUapiValues()
     {
         using (Assert.EnterMultipleScope())

@@ -21,7 +21,7 @@ purpose, operator, and executable CI check.
 | `scripts/elevation-heads-up.ps1` | Show the system-modal heads-up dialog and make the single elevated launch for the scripts | Dot-sourced by scripts that elevate | PowerShell parser; ci/script-tests/elevation-heads-up.tests.ps1 |
 | `scripts/run-preview.ps1` | Download and launch a published desktop preview | Maintainers on Windows or Linux with PowerShell | PowerShell parser |
 | `scripts/run-preview.sh` | Download and launch a published Linux desktop preview | Linux maintainers | bash -n |
-| `scripts/verify-windows.sh` | Run remote Windows non-admin verification | Maintainers with an authorized Windows host | bash -n; ci/test_verify_windows.py |
+| `scripts/verify-windows.sh` | Run remote Windows non-admin verification (`HOST` and `REMOTE` are required environment variables) | Maintainers with an authorized Windows host | bash -n; ci/test_verify_windows.py |
 | `scripts/format-on-save.py` | Apply C# whitespace formatting after edits | Claude/AGY hooks and maintainers | python -m py_compile; ci/test_format_on_save.py |
 | `scripts/generate_test_report.py` | Generate the deterministic CI summary from TRX and Cobertura artifacts | CI publish-report and maintainers with an explicit output path | Python parser; ci/test_generate_test_report.py |
 

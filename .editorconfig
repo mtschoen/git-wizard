@@ -1,4 +1,4 @@
-# Canonical C# fleet .editorconfig — naming + style standard.
+# Canonical C# fleet .editorconfig - naming + style standard.
 # Source of truth: ~/.claude/notes/idioms_csharp_naming.md
 # Drop into each in-scope repo root as `.editorconfig`, kept in sync from this template.
 # Naming severity is `warning`; it becomes a build error per-repo via
@@ -142,7 +142,7 @@ dotnet_naming_rule.parameters_locals_camel.severity = warning
 #### Per-project relaxations ####
 # Test project: CA1707 (underscores in member names) is the NUnit
 # Method_Scenario_Expected convention, and CA1861 (constant-array-arg perf) is
-# irrelevant in one-shot test calls — both are noise here. All other analyzers
+# irrelevant in one-shot test calls - both are noise here. All other analyzers
 # (incl. naming) still apply to tests.
 
 [*.cs]

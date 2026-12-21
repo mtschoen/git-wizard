@@ -31,8 +31,6 @@ public readonly record struct FanotifyCapabilityResult(
 /// </summary>
 public static class FanotifyInterop
 {
-    public static Version MinimumKernelVersion { get; } = new(5, 9);
-
     /// <summary>
     /// Probes fanotify support for the filesystem containing the existing directory
     /// identified by <paramref name="path"/>. A result requiring elevation remains supported

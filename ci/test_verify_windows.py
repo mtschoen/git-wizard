@@ -86,7 +86,23 @@ class VerifyWindowsTests(unittest.TestCase):
     def test_missing_reference_prints_usage_and_fails(self):
         result = subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("usage: verify-windows.sh <ref>", result.stderr)
+        self.assertIn("verify-windows.sh <ref>", result.stderr)
+
+    def test_missing_host_or_remote_prints_usage_and_exits_two_before_any_remote_call(self):
+        for environment in ({}, {"HOST": "operator@example"}, {"REMOTE": "C:/checkout"}):
+            with self.subTest(environment=environment):
+                base = {key: value for key, value in os.environ.items() if key not in ("HOST", "REMOTE")}
+                base.update(environment)
+                result = subprocess.run(
+                    [BASH, str(SCRIPT), "abcdef1"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=base,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("usage: HOST=<user@host> REMOTE=<checkout path> verify-windows.sh <ref>", result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_unresolvable_reference_fails_before_any_remote_call(self):
         result = subprocess.run(
@@ -167,7 +183,7 @@ class VerifyWindowsTests(unittest.TestCase):
                     f'echo $count > "{counter_path.as_posix()}"\n'
                     f'cat > "{stub_path.as_posix()}/step-$count.ps1"\necho Passed!\nexit 0\n'
                 },
-                extra_env={"HOST": "operator@example"},
+                extra_env={"HOST": "operator@example", "REMOTE": "C:/checkout"},
                 strip_env=("DOTNET_GENERATE_ASPNET_CERTIFICATE",),
             )
             steps = [path.read_text(encoding="utf-8") for path in sorted(stub_path.glob("step-*.ps1"))]
@@ -188,7 +204,7 @@ class VerifyWindowsTests(unittest.TestCase):
                     "ssh": "#!/usr/bin/env bash\n"
                     f'printf "%s\\n" "${{@: -1}}" >> "{log_path.as_posix()}"\ncat >/dev/null\nexit 1\n'
                 },
-                extra_env={"HOST": "o@e"},
+                extra_env={"HOST": "o@e", "REMOTE": "C:/checkout"},
             )
             command = log_path.read_text(encoding="utf-8").splitlines()[0]
         prefix = 'powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "'

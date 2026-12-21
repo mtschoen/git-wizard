@@ -1,9 +1,7 @@
 namespace GitWizard;
 
-[Serializable]
 public class GitWizardSummary
 {
-    public string SchemaVersion { get; set; } = GitWizardReport.CurrentSchemaVersion;
     public int TotalRepositories { get; set; }
     public int Dirty { get; set; }
     public int Unpushed { get; set; }
@@ -16,7 +14,6 @@ public class GitWizardSummary
     {
         var summary = new GitWizardSummary
         {
-            SchemaVersion = report.SchemaVersion,
             TotalRepositories = report.Repositories.Count
         };
 
@@ -73,7 +70,6 @@ public class GitWizardSummary
     }
 }
 
-[Serializable]
 public class AttentionItem
 {
     public string Path { get; set; } = string.Empty;

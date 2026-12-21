@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Windows verification gate for plan 4 (git-wizard packed-index port).
 #
-#   verify-windows.sh <ref>
+#   HOST=<user@host> REMOTE=<checkout path> verify-windows.sh <ref>
 #
-# Runs the WINDOWS NON-ADMIN suite on chonkers. This exists because platform-specific tests
+# Runs the WINDOWS NON-ADMIN suite on the Windows host named by HOST and REMOTE. This exists because platform-specific tests
 # only execute on their matching OS (such as IndexVolumeChangeSourceWindowsTests on Windows
 # or fanotify tests on Linux), creating the requirement to run both OS jobs.
 #
@@ -19,14 +19,14 @@
 #     uniquely named temp .ps1, runs it and deletes it. No scp/sftp and nothing is left installed.
 #     The script's `exit N` is ssh's exit status under cmd and Git Bash login shells; under a
 #     PowerShell login shell it collapses to 0/1, so a step that needs the precise code prints it.
-#   - on chonkers `origin` is the GitHub mirror; only the `gitea` remote has feature branches.
+#   - on the Windows host `origin` is the GitHub mirror; only the `gitea` remote has feature branches.
 set -euo pipefail
 
-# HOST and REMOTE default to this fleet's Windows box but are environment overrides, so a
-# different machine or checkout needs no edit:  HOST=user@box REMOTE=D:/src/git-wizard ...
-REF="${1:?usage: verify-windows.sh <ref>}"
-HOST="${HOST:-mtsch@chonkers}"
-REMOTE="${REMOTE:-C:/Users/mtsch/git-wizard}"
+# HOST (the ssh target) and REMOTE (the checkout path on that host) have no defaults; the caller
+# names the machine:  HOST=user@box REMOTE=D:/src/git-wizard verify-windows.sh <ref>
+REF="${1:?usage: HOST=<user@host> REMOTE=<checkout path> verify-windows.sh <ref>}"
+HOST="${HOST:-}"
+REMOTE="${REMOTE:-}"
 # .gitmodules uses the relative URL ../MFTLib.git, which resolves against the SUPERPROJECT's
 # origin. On this fleet's Windows box that origin is the GitHub mirror, which lags gitea, so a
 # plain `git submodule update` fails with "upload-pack: not our ref" on a pin that only gitea has.
@@ -49,6 +49,12 @@ fi
 if ! [[ "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
     echo "ERROR: Validated commit SHA contains invalid characters (got: $COMMIT_SHA)" >&2
     exit 1
+fi
+
+if [[ -z "$HOST" || -z "$REMOTE" ]]; then
+    echo "usage: HOST=<user@host> REMOTE=<checkout path> verify-windows.sh <ref>" >&2
+    echo "ERROR: HOST (the ssh target) and REMOTE (the checkout path on it) must both be set" >&2
+    exit 2
 fi
 
 # Configurable values enter the remote script as single-quoted PowerShell literals, which cannot

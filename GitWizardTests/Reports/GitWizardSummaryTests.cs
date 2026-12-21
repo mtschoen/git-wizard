@@ -19,7 +19,6 @@ public class GitWizardSummaryTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(summary.TotalRepositories, Is.EqualTo(1));
-            Assert.That(summary.SchemaVersion, Is.EqualTo("2.1"));
         }
     }
 

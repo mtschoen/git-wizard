@@ -49,9 +49,12 @@ static partial class CliParser
                 MergeRootOptionsIntoSubcommand(selectedSubcommand, rootOnlyOptions);
             }
 
+            // The builder validates arguments and writes its own diagnostics, so it must not
+            // run once help is requested: McMaster has already printed the usage text.
+            var selectedHandle = subcommands.FirstOrDefault(subcommand => subcommand.Application == selectedSubcommand);
             parsed = selectedSubcommand is null
                 ? ExecuteHandler(rootOptions, app.Error)
-                : subcommands.FirstOrDefault(subcommand => subcommand.Application == selectedSubcommand)?.Build();
+                : BuildUnlessHelpRequested(selectedHandle);
         }
         catch (CommandParsingException ex)
         {
@@ -80,6 +83,9 @@ static partial class CliParser
 
         return parsed ?? new RunConfiguration();
     }
+
+    static RunConfiguration? BuildUnlessHelpRequested(SubcommandHandle? handle) =>
+        handle is null || handle.HelpOption.HasValue() ? null : handle.Build();
 
     static bool AcceptsOption(CommandLineApplication subcommand, CommandOption rootOption) =>
         subcommand.Options.Any(option => option.LongName == rootOption.LongName);

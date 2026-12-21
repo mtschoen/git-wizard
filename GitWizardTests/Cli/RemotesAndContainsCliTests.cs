@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using GitWizard;
 using GitWizard.CLI;
 
@@ -85,6 +86,44 @@ public class RemotesAndContainsCliTests
         {
             Assert.That(result.Command, Is.EqualTo(CommandKind.HelpPrinted));
             Assert.That(output.ToString(), Does.Contain(expected));
+        }
+    }
+
+    [TestCase("tags")]
+    [TestCase("branches")]
+    [TestCase("prune")]
+    [TestCase("remotes")]
+    [TestCase("remotes", "--regex", "--match", "[invalid")]
+    [TestCase("contains")]
+    public void Parse_ExplicitHelp_PrintsUsageOnceWithNothingOnStandardError(params string[] arguments)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var result = CliParser.Parse([.. arguments, "--help"], output, error);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Command, Is.EqualTo(CommandKind.HelpPrinted));
+            Assert.That(result.HasParseError, Is.False);
+            Assert.That(Regex.Count(output.ToString(), "Usage: git-wizard "), Is.EqualTo(1));
+            Assert.That(error.ToString(), Is.Empty);
+        }
+    }
+
+    [Test]
+    public void Parse_ContainsWithoutRevisionOrHelp_PrintsUsageAndHintAndReportsParseError()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var result = CliParser.Parse(["contains"], output, error);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.HasParseError, Is.True);
+            Assert.That(output.ToString(), Does.Contain("Usage: git-wizard contains"));
+            Assert.That(error.ToString(), Does.Contain("Specify --help for more information."));
         }
     }
 

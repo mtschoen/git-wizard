@@ -28,7 +28,8 @@ static class SubmoduleIgnoreSettings
             return false;
         }
 
-        if (ContainsIgnoreKey(repository.Config))
+        using var repositoryConfig = SharedGitDirectories.OpenCommonConfiguration(repository);
+        if (repositoryConfig != null && ContainsIgnoreKey(repositoryConfig))
         {
             return true;
         }

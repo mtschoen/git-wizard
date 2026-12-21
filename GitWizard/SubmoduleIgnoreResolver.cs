@@ -38,11 +38,7 @@ static class SubmoduleIgnoreResolver
         var declared = GitWizardRepository.ParseGitmodules(workingDirectory);
         var gitmodulesPath = Path.Combine(workingDirectory, GitmodulesFileName);
         using var gitmodules = File.Exists(gitmodulesPath) ? Configuration.BuildFrom(gitmodulesPath) : null;
-        // Never touch repository.Config: in LibGit2Sharp 0.32.0 the first access installs a
-        // configuration built from <Info.Path>/config onto the native handle, dropping a linked
-        // worktree's shared <common>/config and wiping its remotes and tracking entries.
-        var configPath = Path.Combine(SharedGitDirectories.ResolveCommonDirectory(repository).Path, "config");
-        using var repositoryConfig = File.Exists(configPath) ? Configuration.BuildFrom(configPath) : null;
+        using var repositoryConfig = SharedGitDirectories.OpenCommonConfiguration(repository);
         var fallback = Parse(repositoryConfig?.Get<string>("diff.ignoreSubmodules")?.Value) ?? SubmoduleIgnore.None;
         foreach (var (name, declaredPath) in declared)
         {

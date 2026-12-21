@@ -85,6 +85,54 @@ public class RepositorySweepReportTests
     }
 
     [Category("Slow")]
+    [TestCase(false, TestName = "Scan_LinkedWorktreeHonorsSharedSubmoduleIgnore_Issue1221")]
+    [TestCase(true, TestName = "Scan_LinkedWorktreePreservesUpstreamWhenGitmodulesDeclaresIgnore_Issue1221")]
+    public void Scan_LinkedWorktreeUsesSharedSubmoduleIgnoreAndPreservesUpstream(bool declareInGitmodules)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddInitializedSubmodule("dep");
+        fixture.AddOriginRemoteAndPush();
+        string defaultBranchName;
+        using (var repository = new Repository(fixture.Path))
+        {
+            defaultBranchName = repository.Head.FriendlyName;
+        }
+
+        const string branchName = "sweep-worktree";
+        fixture.CommitOnNewBranch(branchName, "local.txt");
+        TempRepoFixture.RunGit(fixture.Path, "config", "submodule.dep.ignore", "all");
+
+        using var worktree = new TempDirectory("gw-sweep-worktree-", create: false);
+        TempRepoFixture.RunGit(fixture.Path, "worktree", "add", worktree.Path, branchName);
+        TempRepoFixture.RunGit(worktree.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init");
+        if (declareInGitmodules)
+        {
+            TempRepoFixture.RunGit(worktree.Path, "config", "-f", ".gitmodules", "submodule.dep.ignore", "none");
+        }
+
+        File.WriteAllText(Path.Combine(worktree.Path, "dep", "lib.txt"), "dirty submodule");
+        File.WriteAllText(Path.Combine(worktree.Path, "README.md"), "dirty worktree");
+
+        string? upstream = null;
+        var item = RepositorySweepReport.ScanRepository(worktree.Path, path => new Repository(path), repository =>
+        {
+            upstream = repository.Branches[defaultBranchName].TrackedBranch?.FriendlyName;
+            return GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+                "--untracked-files=no");
+        });
+
+        using (Assert.EnterMultipleScope())
+        {
+            string[] expectedDirtyFiles = declareInGitmodules ? [".gitmodules", "README.md"] : ["README.md"];
+            Assert.That(item.Error, Is.Null);
+            Assert.That(item.DirtyTrackedFiles, Is.EqualTo(expectedDirtyFiles));
+            Assert.That(upstream, Is.EqualTo($"origin/{defaultBranchName}"));
+            Assert.That(item.UnpushedBranches.Select(branch => (branch.Name, branch.CommitCount)),
+                Is.EqualTo([(branchName, 1)]));
+        }
+    }
+
+    [Category("Slow")]
     [TestCase("submodule.dep.ignore", "all", false, TestName = "SplitIndexMatchesOrdinaryWithSubmoduleIgnore_Issue1184")]
     [TestCase("diff.ignoreSubmodules", "all", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreAll_Issue1184")]
     [TestCase("diff.ignoreSubmodules", "dirty", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreDirty_Issue1184")]

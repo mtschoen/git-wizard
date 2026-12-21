@@ -65,4 +65,12 @@ static class SharedGitDirectories
         return (Path.GetFullPath(Path.Combine(gitDirectory, target))
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), false);
     }
+
+    internal static Configuration? OpenCommonConfiguration(Repository repository)
+    {
+        // LibGit2Sharp 0.32.0 installs <Info.Path>/config on first access to Repository.Config.
+        // Open the shared config separately so a linked worktree keeps its remotes and upstreams.
+        var configPath = Path.Combine(ResolveCommonDirectory(repository).Path, "config");
+        return File.Exists(configPath) ? Configuration.BuildFrom(configPath) : null;
+    }
 }

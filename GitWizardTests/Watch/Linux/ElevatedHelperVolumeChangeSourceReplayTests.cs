@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using GitWizard.Watch;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 
@@ -23,7 +21,7 @@ public class ElevatedHelperVolumeChangeSourceReplayTests
     }
 
     static ElevatedHelperVolumeChangeSource CreateSource(HelperPipes pipes, TimeProvider clock) =>
-        new(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"), (ProcessStartInfo _) => pipes.Process,
+        new(LinuxWatchHelperLaunch.CreatePkexecStartInfo("/opt/git-wizard/GitWizardUI"), _ => pipes.Process,
             clock, TestTimeouts.ShortHangGuard, _ => false);
 
     [Test]

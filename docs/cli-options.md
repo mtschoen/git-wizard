@@ -12,7 +12,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | `--verbose` | Enable verbose logging (`-v`). |
 | `--silent` | Suppress console logging (`-s`). |
 | `--rebuild-report` | Build the report instead of loading the cached report. |
-| `--no-refresh` | Print cached report without refreshing repositories. |
+| `--no-refresh` | Use the cached report when available for an ordinary run without `--paths`. On a cache miss, refresh repositories from the cached list or discovery. Explicit `--paths` runs refresh the supplied repositories. |
 | `--rebuild-repo-list` | Discover current membership instead of reading the cached list. |
 | `--rebuild-all` | Rebuild both list and report. |
 | `--setup-defender` | Configure Windows process-name exclusions, with UAC; refuses with exit 1 without elevating when Windows Defender is not the active antivirus (such as on managed machines). |
@@ -32,7 +32,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | `--watch` | Stream repository changes and readiness; verbose adds timestamps and drive/startup detail. |
 | `--filter` | Case-insensitive path substring (`-f <PATTERN>`). |
 | `--paths` | Explicit repositories: newline-separated file or comma-separated list (`-p <PATHS>`). |
-| `--save-path` | Write report to the supplied path. |
+| `--save-path` | Save JSON by atomically moving a temporary file from the destination directory to the supplied path. An ordinary `--no-refresh` cache hit only displays the cached report. |
 | `--config-path` | Read the supplied configuration file. |
 
 ## Inventory subcommands
@@ -45,7 +45,7 @@ no-mft, verbose, silent and help from the table above. Those root options mean t
 | `--match` | tags | Tag glob (`-m`), default `*`. |
 | `--match` | remotes | Remote URL glob (`-m`), default `*`; matches credential-stripped fetch and push URLs case-insensitively. |
 | `--regex` | remotes | Treat the match pattern as an unanchored .NET regular expression instead of a glob. |
-| `REVISION...` | contains | One or more required positional object ids, short ids or refs. Missing revisions are a parse error. |
+| `REVISION...` | contains | One or more required positional object ids, short ids or refs. With no revisions, `contains` prints usage and exits 2. |
 | `--not-merged` | branches | Keep only branches not merged into the supplied branch (a value is required). Without the flag no merged filter is applied and each repository's default branch is the divergence base. |
 | `--local-only` | branches | Keep unmerged branches with commits on no remote-tracking ref, and unmerged stashes. |
 | `--branches` | prune | Consider local branches (neither flag means branches and stashes). |

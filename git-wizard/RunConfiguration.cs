@@ -98,7 +98,7 @@ sealed record RunConfiguration
     public bool PruneStashes { get; init; }
 
     /// <summary>
-    /// Prune command: delete eligible branches (otherwise a dry run). Merged stashes are only reported.
+    /// Prune command: delete eligible branches and drop eligible stashes (otherwise a dry run).
     /// </summary>
     public bool PruneApply { get; init; }
 

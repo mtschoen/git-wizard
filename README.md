@@ -23,17 +23,10 @@ Scan, organize, and manage all the git repositories on your machine. Find duplic
 
 The GitWizardUI build is available as an asset on the [releases page](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases).
 
-Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page, or build from source. GitWizard depends on [MFTLib](https://github.com/mtschoen/MFTLib), pulled in as a git submodule and built from source until it ships on NuGet - see [building and testing](docs/testing.md#build) for the shared native and managed recipe:
-
-```bash
-git submodule update --init
-
-# CLI
-dotnet build git-wizard/git-wizard.csproj
-
-# Desktop GUI (Windows / macOS / Linux)
-dotnet build GitWizardUI/GitWizardUI.csproj
-```
+Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page,
+or run `.\init.ps1 -Build` on Windows or `./init.sh --build` on Linux to build from source.
+The build uses [MFTLib](https://github.com/mtschoen/MFTLib) from a Git submodule. See
+[building and testing](docs/testing.md#build) for the required native and managed build steps.
 
 On first run, configure your search paths in Settings. GitWizard will scan those paths for git repositories and cache the results for fast subsequent launches.
 
@@ -43,10 +36,11 @@ ordering warnings. Dirty, unpushed, stale, merged-branch, behind-remote and inde
 shown. Use `git-wizard --json > report.json` for a strict JSON report, or add
 `--minified` for compact JSON. Progress and verbose debug logging use stderr during
 report execution; report warnings are retained in the report's `run.warnings` array.
-`--save-path` always writes JSON, and `--silent` suppresses successful console output
-without suppressing saved run metadata. `--no-refresh` displays the cached generation's
-run metadata. Automation commands (`--sweep`, `tags`, `branches`, `remotes`, `contains`) continue to emit their
-existing JSON schemas and accept their existing compact-output flag.
+Reports saved with `--save-path` are JSON, and `--silent` suppresses successful console
+output without suppressing saved run metadata. `--no-refresh` uses the cached report
+and its run metadata when available; on a cache miss it generates a report. Automation
+commands (`--sweep`, `tags`, `branches`, `remotes`, `contains`, `prune`) emit JSON and
+accept `--minified` for compact output.
 
 Before pushing source changes, run `bash tools/ci-preflight.sh --all` to execute
 the host's shared CI gates. See [local CI preflight](docs/ci-and-release.md#local-ci-preflight) for
@@ -130,8 +124,8 @@ Clearing never stops Live or releases prepared discovery owners. Stop Live and
 close index-owning instances before retrying an `InUse` result. MFTLib owns
 locking and deletion; persistent `.lock` siblings, policy directories, retired
 siblings and unrelated files remain. Do not manually delete the lock files.
-The old **Clear Cache** / `--clear-cache` still only clears report/list files.
-**Delete All Local Files** still refuses while the `mft-index` subtree exists,
+**Clear Cache** / `--clear-cache` clears only the report and repository list files.
+**Delete All Local Files** refuses while the `mft-index` subtree exists,
 including after successful block clearing. Configuration and report/list files
 are not removed by **Clear Index Cache**. Recursive discovery on Linux and with
 `--no-mft` walks the root into an uncached enumeration index on every run.
@@ -177,9 +171,10 @@ automatic crawl or second elevation attempt. Partial reports the failed drives, 
 watching healthy ones, and retains cached entries for failed or unobserved scope when
 reconciling the list; a partial zero-result is never globally empty. A full-inventory CLI
 report or `prune --apply` run whose discovery cannot publish a full inventory exits `3`;
-read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) and `--scan-only`
-scan a partial discovery and exit `5` instead, exiting `3` (`1` for `--scan-only`) only when
-discovery is unusable (see [the report schema](docs/report-schema.md#exit-codes)); explicit
+read-only inventory verbs (`--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run
+`prune`) and `--scan-only` can report a partial discovery with exit `5` instead. When
+discovery is unusable, those inventory verbs exit `3` and `--scan-only` exits `1`
+(see [the report schema](docs/report-schema.md#exit-codes)); explicit
 `--paths` runs are unaffected. On Linux, Live and `--watch` install fanotify marks before one recursive
 discovery pass per start, then consume queued events; that per-start crawl adds
 filesystem-scan latency and uses no MFT cache.
@@ -208,8 +203,9 @@ runs is logged at Debug instead of Error.
 ### Live monitoring
 
 CLI `--watch` arms the platform source first (the Windows index session, or Linux fanotify
-marks), then reconciles repository membership against the exact session it watches and
-replaces `repositories.txt` only with a publishable outcome. Cached repositories retained
+marks), then reconciles repository membership against the exact session it watches.
+Partial discovery can update an existing `repositories.txt` while retaining entries
+in incompletely observed scope. Cached repositories retained
 outside the configured search roots stay in scope, including their drives. Repositories
 created since the previous cache write are therefore tracked without a rename, and journal
 changes captured during arming are delivered after membership is ready instead of being
@@ -364,7 +360,7 @@ git-wizard tags -m 'archive/2026-01' --minified
 # Output: {"SchemaVersion":"1.0","MatchPattern":"archive/2026-01","Repositories":[]}
 ```
 
-`remotes` and `contains` are read-only and never fetch. Remote output includes the current branch and tracked-only dirty state. `contains` checks object presence before walking branches, deduplicates linked worktrees into `SharedBy`, and exits 0 with an empty repository list when an object is found nowhere.
+`remotes` and `contains` are read-only and never fetch. Remote output includes the current branch and tracked-only dirty state. `contains` checks object presence before walking branches and groups linked worktrees into one result with `SharedBy`. With complete discovery and no save failure, an absent revision is a successful result with an empty repository list unless there were inspection errors to report.
 
 See the [inventory schemas](docs/report-schema.md#tag-inventory-output-tags), including [remote](docs/report-schema.md#remote-inventory-output-remotes) and [commit containment](docs/report-schema.md#commit-containment-output-contains), for JSON details.
 

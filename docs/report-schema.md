@@ -6,8 +6,8 @@ The `SchemaVersion` field at the top of every report indicates the schema versio
 
 ## Version history
 
-- **2.1** - Behind-remote detection ([#78](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/78)). Added repository `BehindRemoteCount` / `AheadOfRemoteCount` (the checked-out branch vs its upstream - see the disambiguation note under **Repository object** below), `LastFetchTime`, and `IsPublishReady`, plus summary `BehindRemote` / the `"behind-remote"` attention reason.
-- **2.0** - Per-branch divergence. Added repository `Branches` (`BranchInfo[]`) and top-level `BranchScope`, plus repository `DefaultBranch`, `MatchingBranchName`, and `SizeOnDisk`, and summary `MergedBranches` / the `"merged-branches"` attention reason.
+- **2.1** - Behind-remote detection. Added repository `BehindRemoteCount` / `AheadOfRemoteCount` (the checked-out branch vs its upstream), `LastFetchTime`, and `IsPublishReady`.
+- **2.0** - Per-branch divergence. Added repository `Branches` (`BranchInfo[]`) and top-level `BranchScope`, plus repository `DefaultBranch`, `MatchingBranchName`, and `SizeOnDisk`.
 - **1.1** - `NumberOfPendingChanges` counts untracked + added + renamed files (matches `HasPendingChanges`); added `LocalCommitCount`.
 - **1.0** - Initial schema.
 
@@ -76,7 +76,7 @@ untouched; the merge never publishes over a report it could not read.
 | `SearchPaths` | `string[]` | Configured search paths |
 | `IgnoredPaths` | `string[]` | Configured ignored paths |
 | `IncludeTempDirectories` | `bool` | Whether this report's scan included temp directories. Absent when unset (the default: excluded). |
-| `SkipHiddenDirectories` | `bool` | Whether discovery is configured to skip directories starting with `.`. Absent when unset (the default: included). Explicit `--paths` bypass discovery. |
+| `SkipHiddenDirectories` | `bool` | Whether discovery is configured to skip directories starting with `.` or carrying the Windows Hidden attribute. Absent when unset (the default: included). Explicit `--paths` bypass discovery. |
 | `Repositories` | `object` | Map of repo path to repository object |
 | `DeletedPaths` | `string[]` | Repo paths removed from the cache during the last refresh (no longer on disk). Usually empty/absent. |
 | `NonRepositoryPaths` | `string[]` | Existing candidates confirmed not to be Git repositories and pruned from `Repositories` during the last refresh. |
@@ -102,7 +102,7 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `WorkingDirectory` | `string` | yes | Absolute path to repo working directory |
 | `CurrentBranch` | `string` | yes | Current branch name |
 | `IsDetachedHead` | `bool` | no | Whether HEAD is detached |
-| `HasPendingChanges` | `bool` | no | Whether the index or working tree has uncommitted changes. Repositories at or above 70,000 tracked index entries or routed by previous status timing use Git CLI status; other repositories use LibGit2Sharp. |
+| `HasPendingChanges` | `bool` | no | Whether the index or working tree has uncommitted changes. Split indexes, repositories at or above 70,000 tracked index entries and repositories routed by previous status timing use Git CLI status. Ordinary indexes fall back to LibGit2Sharp if CLI status fails. |
 | `NumberOfPendingChanges` | `int` | no | Sum of modified + staged + removed + added + untracked + renamed groups, including deleted tracked files whether or not the deletion is staged. A file changed in both index and working tree counts twice. Conflicts and type changes can be dirty with a count of zero. |
 | `IsWorktree` | `bool` | no | Whether this is a git worktree |
 | `LocalOnlyCommits` | `bool` | no | Whether any local branch has unpushed commits |
@@ -122,8 +122,8 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `LastFetchTime` | `string` (ISO 8601) | yes | When GitWizard itself last completed a successful `fetchRemotes` refresh for this repository. Null if GitWizard has never fetched it - in that case `BehindRemoteCount`/`AheadOfRemoteCount` reflect whatever remote-tracking state happens to be cached locally (possibly from a manual `git fetch`, possibly stale) rather than a comparison GitWizard can vouch for. |
 | `IsPublishReady` | `bool` | no | `true` when the checkout is clean (`!HasPendingChanges`), not behind its remote (`BehindRemoteCount == 0`), currently on a non-empty `DefaultBranch` (`CurrentBranch == DefaultBranch`), and recursively free of submodule health issues (no `SubmoduleHealth` entry with `Status` other than `Healthy`, i.e. `Uninitialized`, `WrongRef`, `MissingFromIndex`, `MissingFromGitmodules`, or `StaleUpstream`, on this repository or any nested initialized submodule in `Submodules`). Derived from those fields at read time (not a separately refreshed field), so it can go stale the same way `BehindRemoteCount` can; check `LastFetchTime` for freshness. |
 | `SizeOnDisk` | `long` (bytes) | no | Logical bytes of every file under the working directory, `.git` included (0/absent if not computed). A refresh that follows an MFT discovery takes it from the index; a repository the index cannot size completely, or a refresh that fetches, walks the directory instead |
-| `RefreshTimeSeconds` | `float` | no | How long the last refresh took |
-| `StatusTimeSeconds` | `float` | no | Duration of the last pending-changes status check that ran (Git CLI or LibGit2Sharp), in seconds, excluding deep-refresh index updates and failed CLI attempts before fallback. A previous value over 1 second routes small repositories to the Git CLI; the current value also feeds stale-index detection. Absent or zero on older reports. |
+| `RefreshTimeSeconds` | `double` | no | How long the last refresh took |
+| `StatusTimeSeconds` | `double` | no | Duration of the last pending-changes status check that ran (Git CLI or LibGit2Sharp), in seconds, excluding deep-refresh index updates and failed CLI attempts before fallback. A previous value over 1 second routes small repositories to the Git CLI; the current value also feeds stale-index detection. Absent or zero on older reports. |
 | `UseCliStatus` | `bool` | no | Whether pending-changes status stays routed to the Git CLI after a previous status check exceeded 1 second, keeping small repositories that become fast under the CLI from flipping back to LibGit2Sharp |
 | `IndexRefreshReason` | `string` | yes | `DeadIndexLock` when the resolved Git directory's `index.lock` is older than 10 minutes; otherwise `StaleIndex` when the current status check took over 1 second and at least one stat-dirty tracked file still matches its indexed checkout content. Evaluated after both Git CLI and LibGit2Sharp status, including time-routed small repositories. Only slow repositories run `git --no-optional-locks diff-files --name-only -z --no-ext-diff --ignore-submodules=all --`, followed by in-process comparison of checkout-filtered indexed content with the working files. Fast repositories skip the evidence probe. Index-file age is irrelevant. Absent when neither condition holds or no unchanged-content evidence can be read. Detection does not refresh or write the index. |
 | `RefreshError` | `string` | yes | Error message if refresh failed |
@@ -164,7 +164,7 @@ A local branch's relationship to the repository's default branch. By default the
 | `AheadOfDefault` | `int` | Commits on this branch not reachable from the default branch |
 | `BehindDefault` | `int` | Commits in the default branch not reachable from this branch |
 | `LastCommitDate` | `string` (ISO 8601) | Author timestamp of the branch tip; null if the branch has no commits |
-| `HasUpstream` | `bool` | True when the branch tracks a remote (false implies unpushed local work). A branch whose `branch.<name>.remote` is a URL or names a remote that is not configured reports false (git-wizard#185), matching git, which does not treat a URL-valued remote as tracking anything. |
+| `HasUpstream` | `bool` | True when the branch has a resolved upstream. A URL-valued or missing `branch.<name>.remote` reports false. This field does not indicate whether the branch has unpushed commits. |
 
 ## BranchDivergenceCacheEntry object
 
@@ -264,13 +264,24 @@ Each option has one spelling: an unknown option such as `--summary`, `--print-mi
 | `1` | A complete report was produced and at least one repo has pending changes, unpushed commits, or is behind its remote (`BehindRemoteCount > 0`); human display of stale or merged-only reasons does not alter exit status. Also a run that failed before producing a report, for example when no configured search path is usable, and `--scan-only` when discovery is unusable |
 | `2` | Command-line parsing or usage errors |
 | `3` | A full-inventory report or `prune --apply` run's discovery cannot publish a full inventory (partial or unusable outcome); `--sweep`, `tags`, `branches`, `remotes`, `contains` and dry-run `prune` exit 3 only for an unusable outcome (nothing usable discovered). The previous `~/.GitWizard/report.json` and any requested `--save-path` file are left untouched, no full-report JSON document is emitted, and the prior `repositories.txt` is preserved per the list-reconciliation rules. Runs scoped by explicit `--paths` never produce this code |
-| `4` | The report could not be written (to `~/.GitWizard/report.json`, `--save-path`, or the `--merge` target). An error diagnostic is written to stderr. The ordinary report and `--merge` emit no report on stdout; the inventory verbs (`--sweep`, `tags`, `branches`, `remotes`, `contains`, `prune`) print their JSON report to stdout before attempting `--save-path` (unless `--silent`) |
-| `5` | A machine-wide `--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial: a configured search path does not exist or subtrees were access-denied. The output is produced and carries the partial marker. A complete run exits `0`; an unusable discovery exits `3` for the inventory verbs and `1` for `--scan-only` |
+| `4` | The report could not be saved. The command writes a diagnostic to stderr. See [Save failures](#save-failures) for what each command prints. |
+| `5` | A machine-wide `--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run `prune` or `--scan-only` run completed over the repositories it discovered, but its discovery was partial. Inventory JSON carries a `Discovery` object; `--scan-only` prints paths on stdout and partial-discovery diagnostics on stderr. |
 
 Exit 3 is distinct from exit 1 on purpose: a report-producing exit 1 means "a valid, complete report was
 produced and repositories need attention", while exit 3 means "no trustworthy full inventory
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
 it clears the repository list and publishes an empty report.
+
+### Save failures
+
+- An ordinary report saves `~/.GitWizard/report.json` first and then the requested
+  `--save-path`, if supplied. If either save fails, no report is printed to stdout.
+- `--merge` writes the merged report to its required `--save-path` and does not
+  print a report to stdout.
+- `--sweep`, `tags`, `branches`, `remotes`, `contains` and `prune` (dry run or `--apply`)
+  print their JSON to stdout before attempting `--save-path`, unless `--silent`
+  suppresses stdout. A save failure takes precedence over partial-discovery exit 5.
+  For `prune --apply`, exit 4 does not undo repository changes already recorded in the report.
 
 ## Partial discovery of the inventory verbs
 
@@ -392,8 +403,11 @@ The automation-focused sweep is a separate contract from the cached report above
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `SchemaVersion` | `string` | Contract version, currently `"1.0"` |
+| `MatchPattern` | `string` | Pattern used to match fetch and push URLs |
 | `MatchKind` | `string` | `glob` or `regex` |
 | `Repositories` | `RepositoryRemoteItem[]` | Path-sorted repositories with at least one matching remote, or an unreadable repository |
+| `Path` | `string` | Path to the checkout or module directory |
 | `Kind` | `string` | `repository`, `worktree`, `submodule` or `module-directory` |
 | `Remotes` | `RemoteInventoryInfo[]` | Matching remotes with `Name`, credential-stripped `Url` and optional `PushUrl` |
 | `CurrentBranch` | `string` | Current local branch; null for detached HEAD |
@@ -402,7 +416,7 @@ The automation-focused sweep is a separate contract from the cached report above
 
 ## Commit containment output (`contains`)
 
-`git-wizard contains <REVISION>...` resolves each argument independently in each object store. Full-length object ids use in-process object-database presence checks whenever LibGit2Sharp can open the repository; no branch walk or git process occurs for an absent object. Orphan module directories whose missing working copy prevents that open use `git cat-file -t` for presence and type before any branch walk. Short ids and refs are resolved per repository. Only present objects are listed. Commits then use `git for-each-ref --contains` over local heads only. Linked worktrees share one result and appear in `SharedBy`. Borrowed alternate objects count as present. No match and no network access are both successful outcomes.
+`git-wizard contains <REVISION>...` resolves each argument independently in each object store. Full-length object ids use in-process object-database presence checks whenever LibGit2Sharp can open the repository; no branch walk or git process occurs for an absent object on that path. Orphan module directories whose missing working copy prevents that open use `git cat-file -t` for presence and type before any branch walk. Short ids and refs are resolved per repository. Results include objects found and any inspection errors. Commits then use `git for-each-ref --contains` over local heads only. Linked worktrees share one result and appear in `SharedBy`. Borrowed alternate objects count as present. The command does not query remotes; finding no matches is a successful result on complete discovery.
 
 ```json
 {
@@ -427,11 +441,14 @@ The automation-focused sweep is a separate contract from the cached report above
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `SchemaVersion` | `string` | Contract version, currently `"1.0"` |
 | `Requested` | `string[]` | Arguments in command-line order |
 | `Results` | `ContainsResult[]` | One result per argument |
-| `Repositories` | `ContainsRepositoryItem[]` | Object stores holding the resolved object; empty means found nowhere |
+| `Argument` | `string` | The original revision argument for this result |
+| `Repositories` | `ContainsRepositoryItem[]` | Object stores holding the resolved object or reporting an inspection error; empty when neither was found |
+| `Path` | `string` | Path used to represent the object store |
 | `SharedBy` | `string[]` | Other worktree paths sharing this object store |
-| `Sha` | `string` | Resolved full object id |
+| `Sha` | `string` | Resolved full object id, empty if an error prevented resolution |
 | `Branches` | `string[]` | Local branches reaching a commit; empty for other object types or tag-only commits |
 | `BranchWalk` | `string` | `complete`, `timeout` or `failed`; a failed walk never means absent |
 | `Error` | `string` | Optional inspection or branch-walk error |
@@ -462,8 +479,11 @@ The automation-focused sweep is a separate contract from the cached report above
 |-------|------|-------------|
 | `SchemaVersion` | `string` | Contract version, currently `"1.1"` |
 | `Applied` | `bool` | True when `--apply` was passed |
+| `Candidates` | `PruneCandidate[]` | Branch and stash results |
+| `Repository` | `string` | Path of the repository holding the candidate |
 | `Kind` | `string` | `branch` or `stash` |
 | `Name` | `string` | Branch name, or `stash@{n}` |
+| `Sha` | `string` | Inspected branch tip or stash commit SHA, empty when unavailable |
 | `MergedBy` | `string` | Tier from the branch inventory; null when unmerged |
 | `Action` | `string` | `would-delete`, `deleted` or `skipped` |
 | `SkipReason` | `string` | `not-merged`, `base-branch`, `checked-out`, `checked-out-in-worktree`, `worktree-list-failed`, `symbolic-ref`, `delete-failed`, `not-confirmed` (library callers that restrict a run to confirmed SHAs, such as the UI's Clean button; the CLI never emits it), `stash-mismatch` (`git stash drop` removed another entry or did not name the dropped SHA; what it removed was stored back, or a repository error says where it is), `stash-missing` (the stash left the list before its drop), `stash-drops-stopped` (the repository has an unreadable stash, or a stash could not be archived, listed or restored), or `unreadable` (this stash commit or its index or recorded untracked parent commit is missing from the object database) |

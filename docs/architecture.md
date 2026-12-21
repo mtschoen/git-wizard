@@ -76,7 +76,7 @@ repositories are selected from `.git` markers. Directory walking uses the same
 all-name index format and candidate selection, with GitWizard's walk pruning policy.
 
 - **Desktop single instance:** `GitWizardUI.Program.Run` dispatches the MFTLib
-  broker and Defender child modes before evaluating the mutex name or touching
+  broker, Defender and Linux watch helper child modes before evaluating the mutex name or touching
   Avalonia. `DesktopInstance` uses a stable named mutex scoped to the current OS
   user across sessions; Windows names include the user's SID. Ownership is taken
   with `WaitOne(0)` and held synchronously through the desktop lifetime, released
@@ -115,7 +115,7 @@ Every discovery reports one of four outcomes that govern list publication, repor
 - Otherwise partial paths are usable for the current run without updating `repositories.txt`.
 - A partial zero-result is never globally empty.
 - An ordinary report whose discovery cannot publish exits **3** (`GetDiscoveryExitCode`); explicit `--paths` runs are unaffected.
-- The read-only inventory verbs (`--sweep`, `tags`, `branches`, dry-run `prune`) scan a partial discovery's repositories, mark the report with `Discovery` (`PartialDiscoverySummary`) and exit **5**.
+- The read-only inventory verbs (`--sweep`, `tags`, `branches`, `remotes`, `contains`, dry-run `prune`) scan a partial discovery's repositories, mark the report with `Discovery` (`PartialDiscoverySummary`) and exit **5** if the report is written successfully.
 - `--scan-only` prints the discovered paths and exits **5**.
 - Machine-wide `prune --apply` still exits **3** on partial discovery; an unusable discovery exits **3** for the inventory verbs and **1** for `--scan-only`.
 - Report schema stays **2.1**.
@@ -159,9 +159,15 @@ GitWizard stores config and cache in `~/.GitWizard/` (overridable by `GITWIZARD_
   groups independently, so one path
   can contribute twice; conflicts and type changes are dirty but contribute zero.
   Git's `status.renames` configuration governs CLI rename detection. Deep refresh still
-   refreshes the index first. Clone inventory and sweep try LibGit2Sharp directly.
-   When it rejects a split index, inventory checks declared, indexed and HEAD gitlink
-   paths for initialized checkouts, and sweep uses Git's read-only tracked status.
+   refreshes the index first. When LibGit2Sharp rejects a split index, clone inventory
+   checks declared, indexed and HEAD gitlink paths for initialized checkouts. The sweep
+   uses Git status for dirty files when the working tree has a `.gitmodules` file and
+   `submodule.<name>.ignore` is declared there or in the repository configuration.
+   Otherwise it uses LibGit2Sharp status, falling back to Git status if it rejects a
+   split index. Both routes to Git run `git --no-optional-locks status --porcelain=v1 -z
+   --renames --untracked-files=no` without an ignore override. Git gives the configured
+   per-submodule setting precedence over `.gitmodules`, then `diff.ignoreSubmodules`,
+   while keeping staged gitlink changes visible.
 - **Avalonia buttons call view model methods from code-behind:** the view models expose plain methods (async where needed) plus `bool` busy properties (`LiveWatch.CanToggleLive`, `IndexCache.IsIdle`), not `ICommand` objects, so Avalonia buttons wire `Click=` handlers that call the method. Async calls go fire-and-forget through `GitWizardUI.Services.TaskFaultLogging.RunAndLogFaults` (`_ = vm.FooAsync().RunAndLogFaults("...")`), which logs any fault to `GitWizardLog` instead of leaving it unobserved. Filter/Group/Sort sidebar buttons carry their enum value in `Tag` (set via `{x:Static}` in MainWindow.axaml) and share one Click handler per row that routes it to `ToggleFilter`/`ToggleGroupMode`/`SetSortMode`.
 - **Avalonia bindings don't apply the target property's `TypeConverter`** - binding a *string* to a `Thickness` property - e.g. `RepositoryNodeViewModel.ItemPaddingString` -> `Padding` - throws `InvalidCastException` on every realized row during scroll. Avalonia's default converter *does* handle string->primitive, string->enum (`FontWeight`), and string->`IBrush` (`StatusColorHex`->`Foreground`), but NOT `Thickness`. Use an explicit `IValueConverter` (`StringToThicknessConverter`) and keep the VM framework-agnostic (string in, convert in the view).
 - **`LibGit2Sharp.Repository.IsValid(path)` is not fully non-throwing:** it returns `false` for a plain non-repo directory, but *throws* `LibGit2SharpException` for other conditions - notably git's "repository path ... is not owned by current user" ownership protection and unsupported repository formats (`extensions.refstorage` for `reftable`, `unknown object format 'sha256'`). `GitWizardRepository.Refresh` guards `new Repository(...)` with `IsValid` to skip stale/non-repo cache entries without spamming first-chance `RepositoryNotFoundException`, and that check lives **inside** the existing try so `IsValid` exceptions reach the catch block. Only paths where `IsValid` returns `false` enter non-repository probe memory; ownership-blocked repositories (`ownership-blocked: needs safe.directory`), unsupported-format repositories, unreadable indexes, and missing-object failures remain visible in `Repositories` with `RefreshError` and never enter probe memory. Don't hoist the `IsValid` call outside the try.

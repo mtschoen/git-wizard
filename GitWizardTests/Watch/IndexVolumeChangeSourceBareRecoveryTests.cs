@@ -25,6 +25,8 @@ public class IndexVolumeChangeSourceBareRecoveryTests
 
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
         await signals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var catchingUp) &&
+            catchingUp.State != VolumeWatchState.CaughtUp);
         Directory.Delete(Path.Combine(files.TreePath, "oldrepo"), recursive: true);
         files.AddBareRepository("newrepo");
         release.SetResult();
@@ -75,6 +77,8 @@ public class IndexVolumeChangeSourceBareRecoveryTests
         };
         scripted.WatchFor('X').FailVolume(new IOException("X failed"));
         await signals.WhenAsync(() => owner.Indices.Single().Status.Watch.State == WatchState.Recovering);
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var catchingUp) &&
+            catchingUp.State != VolumeWatchState.CaughtUp);
         Directory.Delete(Path.Combine(files.TreePath, "oldrepo"), recursive: true);
         files.AddBareRepository("newrepo");
         release.SetResult();

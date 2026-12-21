@@ -222,7 +222,7 @@ public class ProgramHelperTests
             Assert.That(unfilteredMembers, Does.ContainKey("DeletedPaths").And.ContainKey("NonRepositoryPaths").And.ContainKey("NonRepositoryProbes"),
                 "The fixture must populate every report-level member or the comparison proves nothing.");
             Assert.That(ReportMembersWithoutRepositories(json, filtered), Is.EqualTo(unfilteredMembers));
-            Assert.That(filtered.Repositories.Keys, Is.EqualTo(new[] { "/repo/alpha" }));
+            Assert.That(filtered.Repositories.Keys.Single(), Is.EqualTo("/repo/alpha"));
         }
     }
 

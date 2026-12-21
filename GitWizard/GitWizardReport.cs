@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GitWizard.Discovery;
@@ -77,8 +78,13 @@ public partial class GitWizardReport : IAsyncDisposable
 
     /// <summary>Non-repository probe outcomes retained by normalized full path and directory write time.</summary>
     [JsonInclude]
-    public SortedDictionary<string, NonRepositoryProbeEntry> NonRepositoryProbes { get; private set; } =
-        new(global::GitWizard.SearchPaths.PathComparer);
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    [AllowNull]
+    public SortedDictionary<string, NonRepositoryProbeEntry> NonRepositoryProbes
+    {
+        get;
+        private set => field = value ?? new(global::GitWizard.SearchPaths.PathComparer);
+    } = new(global::GitWizard.SearchPaths.PathComparer);
 
     /// <summary>Immutable inventory from the discovery pass, or null if explicit paths were used or report was deserialized.</summary>
     [JsonIgnore]

@@ -117,6 +117,7 @@ public class GitWizardReportComparerRoundTripTests
         var repoUmlaut = Path.Combine(root.Path, "repoä");
         var savePath = Path.Combine(root.Path, "report.json");
 
+        const string untouchedProbe = "/probes/UntouchedDir";
         var seed = new JsonObject
         {
             ["SchemaVersion"] = GitWizardReport.CurrentSchemaVersion,
@@ -124,6 +125,10 @@ public class GitWizardReportComparerRoundTripTests
             {
                 [repoUmlaut] = new JsonObject { ["CurrentBranch"] = "untouched-umlaut", ["CustomMarker"] = "kept-ä" },
                 [repoA] = new JsonObject { ["CurrentBranch"] = "untouched-a", ["CustomMarker"] = "kept-a" },
+            },
+            ["NonRepositoryProbes"] = new JsonObject
+            {
+                [untouchedProbe] = new JsonObject { ["PolicyVersion"] = NonRepositoryProbeEntry.CurrentPolicyVersion },
             },
         };
         await File.WriteAllTextAsync(savePath, seed.ToJsonString());
@@ -134,6 +139,8 @@ public class GitWizardReportComparerRoundTripTests
             options: new GitWizardReportOptions { ComputeLocalCommitCount = false });
 
         string[] expectedOrder = [repoB, repoA, repoZ, repoUmlaut];
+        var flippedProbe = ToggleLastSegmentCase(untouchedProbe);
+        var probeFlippedMatches = SearchPaths.PathComparer.Equals(untouchedProbe, flippedProbe);
         var onDiskRepos = JsonNode.Parse(await File.ReadAllTextAsync(savePath))!["Repositories"]!.AsObject();
         using (Assert.EnterMultipleScope())
         {
@@ -142,6 +149,10 @@ public class GitWizardReportComparerRoundTripTests
             Assert.That(merged.Repositories.ContainsKey(repoB), Is.True);
             Assert.That(merged.Repositories.TryGetValue(repoUmlaut, out _), Is.True);
             Assert.That(merged.Repositories.ContainsKey(ToggleLastSegmentCase(repoB)), Is.False);
+            Assert.That(merged.NonRepositoryProbes.Comparer, Is.EqualTo(SearchPaths.PathComparer));
+            Assert.That(merged.NonRepositoryProbes.ContainsKey(untouchedProbe), Is.True);
+            Assert.That(merged.NonRepositoryProbes.TryGetValue(untouchedProbe, out _), Is.True);
+            Assert.That(merged.NonRepositoryProbes.ContainsKey(flippedProbe), Is.EqualTo(probeFlippedMatches));
             Assert.That(onDiskRepos.Select(pair => pair.Key), Is.EqualTo(expectedOrder));
             Assert.That((string?)onDiskRepos[repoUmlaut]!["CustomMarker"], Is.EqualTo("kept-ä"));
             Assert.That((string?)onDiskRepos[repoA]!["CurrentBranch"], Is.EqualTo("untouched-a"));
@@ -159,6 +170,8 @@ public class GitWizardReportComparerRoundTripTests
         var savedRepo = JsonNode.Parse(savedJson)!["Repositories"]!["/plain"]!.AsObject();
         var loadedPlain = JsonSerializer.Deserialize<GitWizardReport>(savedJson)!;
         var loadedNulls = JsonSerializer.Deserialize<GitWizardReport>("{\"Repositories\":{\"/r\":{\"Submodules\":null,\"Worktrees\":null}}}")!;
+        var loadedEmpty = JsonSerializer.Deserialize<GitWizardReport>("{}")!;
+        var loadedNullProbes = JsonSerializer.Deserialize<GitWizardReport>("{\"NonRepositoryProbes\":null}")!;
 
         using (Assert.EnterMultipleScope())
         {
@@ -168,9 +181,17 @@ public class GitWizardReportComparerRoundTripTests
             Assert.That(loadedPlain.Repositories["/plain"].Worktrees, Is.Null);
             Assert.That(loadedNulls.Repositories["/r"].Submodules, Is.Null);
             Assert.That(loadedNulls.Repositories["/r"].Worktrees, Is.Null);
+            Assert.That(loadedEmpty.NonRepositoryProbes, Is.Not.Null);
+            Assert.That(loadedEmpty.NonRepositoryProbes, Is.Empty);
+            Assert.That(loadedEmpty.NonRepositoryProbes.Comparer, Is.EqualTo(SearchPaths.PathComparer));
+            Assert.That(loadedNullProbes.NonRepositoryProbes, Is.Not.Null);
+            Assert.That(loadedNullProbes.NonRepositoryProbes, Is.Empty);
+            Assert.That(loadedNullProbes.NonRepositoryProbes.Comparer, Is.EqualTo(SearchPaths.PathComparer));
             Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GitWizardReport>("{\"Repositories\":[]}"));
             Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GitWizardReport>("{\"Repositories\":{\"/r\":{\"Submodules\":[]}}}"));
             Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GitWizardReport>("{\"Repositories\":{\"/r\":{\"Worktrees\":123}}}"));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GitWizardReport>("{\"NonRepositoryProbes\":[]}"));
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GitWizardReport>("{\"NonRepositoryProbes\":123}"));
         }
     }
 
@@ -207,6 +228,13 @@ public class GitWizardReportComparerRoundTripTests
         return new GitWizardReport
         {
             Repositories = { ["/repos/repoä"] = new("/repos/repoä"), ["/repos/repoz"] = new("/repos/repoz"), ["/repos/repoa"] = new("/repos/repoa"), ["/repos/RepoB"] = repoB },
+            NonRepositoryProbes =
+            {
+                ["/probes/probeä"] = new NonRepositoryProbeEntry { PolicyVersion = NonRepositoryProbeEntry.CurrentPolicyVersion },
+                ["/probes/probez"] = new NonRepositoryProbeEntry { PolicyVersion = NonRepositoryProbeEntry.CurrentPolicyVersion },
+                ["/probes/probea"] = new NonRepositoryProbeEntry { PolicyVersion = NonRepositoryProbeEntry.CurrentPolicyVersion },
+                ["/probes/ProbeB"] = new NonRepositoryProbeEntry { PolicyVersion = NonRepositoryProbeEntry.CurrentPolicyVersion },
+            },
         };
     }
 
@@ -237,10 +265,30 @@ public class GitWizardReportComparerRoundTripTests
         AssertDictionaryParity(genRepo.Submodules!["/repos/RepoB/SubB"]!.Submodules!, loadRepo.Submodules!["/repos/RepoB/SubB"]!.Submodules,
             ["/repos/RepoB/SubB/NestedB", "/repos/RepoB/SubB/nesteda", "/repos/RepoB/SubB/nestedz", "/repos/RepoB/SubB/nestedä"]);
         AssertDictionaryParity(genRepo.Worktrees!, loadRepo.Worktrees, ["/worktrees/WtB", "/worktrees/wta", "/worktrees/wtz", "/worktrees/wtä"]);
+        AssertNonRepositoryProbesParity(generated.NonRepositoryProbes, loaded.NonRepositoryProbes);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(loadRepo.Submodules!.TryGetValue("/repos/RepoB/SubUninit", out var uninit), Is.True);
             Assert.That(uninit, Is.Null);
+        }
+    }
+
+    static void AssertNonRepositoryProbesParity(
+        SortedDictionary<string, NonRepositoryProbeEntry> expected,
+        SortedDictionary<string, NonRepositoryProbeEntry> actual)
+    {
+        var probeKey = expected.Keys.First();
+        var flippedKey = ToggleLastSegmentCase(probeKey);
+        var flippedMatches = SearchPaths.PathComparer.Equals(probeKey, flippedKey);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(expected.Comparer, Is.EqualTo(SearchPaths.PathComparer));
+            Assert.That(actual.Comparer, Is.EqualTo(SearchPaths.PathComparer));
+            Assert.That(actual.Keys, Is.EqualTo(expected.Keys));
+            Assert.That(actual.ContainsKey(probeKey), Is.True);
+            Assert.That(actual.TryGetValue(probeKey, out _), Is.True);
+            Assert.That(actual.ContainsKey(flippedKey), Is.EqualTo(flippedMatches));
+            Assert.That(actual.TryGetValue(flippedKey, out _), Is.EqualTo(flippedMatches));
         }
     }
 
@@ -265,13 +313,17 @@ public class GitWizardReportComparerRoundTripTests
 
     static void AssertJsonKeyOrderMatches(string originalJson, string resavedJson, string repoKey)
     {
-        var origRepos = JsonNode.Parse(originalJson)!["Repositories"]!.AsObject();
-        var savedRepos = JsonNode.Parse(resavedJson)!["Repositories"]!.AsObject();
+        var origRoot = JsonNode.Parse(originalJson)!;
+        var savedRoot = JsonNode.Parse(resavedJson)!;
+        var origRepos = origRoot["Repositories"]!.AsObject();
+        var savedRepos = savedRoot["Repositories"]!.AsObject();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(savedRepos.Select(p => p.Key), Is.EqualTo(origRepos.Select(p => p.Key)));
             Assert.That(savedRepos[repoKey]!["Submodules"]!.AsObject().Select(p => p.Key), Is.EqualTo(origRepos[repoKey]!["Submodules"]!.AsObject().Select(p => p.Key)));
             Assert.That(savedRepos[repoKey]!["Worktrees"]!.AsObject().Select(p => p.Key), Is.EqualTo(origRepos[repoKey]!["Worktrees"]!.AsObject().Select(p => p.Key)));
+            Assert.That(savedRoot["NonRepositoryProbes"]!.AsObject().Select(p => p.Key),
+                Is.EqualTo(origRoot["NonRepositoryProbes"]!.AsObject().Select(p => p.Key)));
         }
     }
 

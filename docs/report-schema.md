@@ -118,9 +118,9 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `LocalOnlyBranchCount` | `int` | no | Local branches with commits on no remote-tracking ref that are not merged into the base branch. 0 when local-commit counting was skipped (`--no-local-commit-count`). |
 | `OldestLocalOnlyBranchDate` | `string` (ISO 8601) | yes | Tip author date of the oldest branch counted in `LocalOnlyBranchCount`. |
 | `BehindRemoteCount` | `int` | no | Commits on the checked-out branch's **upstream remote-tracking branch** not reachable from the checked-out branch - how far behind the remote this checkout is. 0 when there is no upstream or HEAD is detached. See disambiguation note below. |
-| `AheadOfRemoteCount` | `int` | no | Commits on the checked-out branch not reachable from its upstream - unpushed commits on the branch actually checked out (narrower than `LocalOnlyCommits`, which sums across *all* local branches). 0 when there is no upstream or HEAD is detached. |
+| `AheadOfRemoteCount` | `int` | no | Commits on the checked-out branch not reachable from its upstream - unpushed commits on the branch actually checked out (narrower than `LocalOnlyCommits`, which considers every local branch in one walk). 0 when there is no upstream or HEAD is detached. |
 | `LastFetchTime` | `string` (ISO 8601) | yes | When GitWizard itself last completed a successful `fetchRemotes` refresh for this repository. Null if GitWizard has never fetched it - in that case `BehindRemoteCount`/`AheadOfRemoteCount` reflect whatever remote-tracking state happens to be cached locally (possibly from a manual `git fetch`, possibly stale) rather than a comparison GitWizard can vouch for. |
-| `IsPublishReady` | `bool` | no | `true` when the checkout is clean (`!HasPendingChanges`), not behind its remote (`BehindRemoteCount == 0`), currently on a non-empty `DefaultBranch` (`CurrentBranch == DefaultBranch`), and recursively free of submodule health issues (no `SubmoduleHealth` entry with `Status` other than `Healthy`, i.e. `Uninitialized`, `WrongRef`, `MissingFromIndex`, or `StaleUpstream`, on this repository or any nested initialized submodule in `Submodules`). Derived from those fields at read time (not a separately refreshed field), so it can go stale the same way `BehindRemoteCount` can; check `LastFetchTime` for freshness. |
+| `IsPublishReady` | `bool` | no | `true` when the checkout is clean (`!HasPendingChanges`), not behind its remote (`BehindRemoteCount == 0`), currently on a non-empty `DefaultBranch` (`CurrentBranch == DefaultBranch`), and recursively free of submodule health issues (no `SubmoduleHealth` entry with `Status` other than `Healthy`, i.e. `Uninitialized`, `WrongRef`, `MissingFromIndex`, `MissingFromGitmodules`, or `StaleUpstream`, on this repository or any nested initialized submodule in `Submodules`). Derived from those fields at read time (not a separately refreshed field), so it can go stale the same way `BehindRemoteCount` can; check `LastFetchTime` for freshness. |
 | `SizeOnDisk` | `long` (bytes) | no | Logical bytes of every file under the working directory, `.git` included (0/absent if not computed). A refresh that follows an MFT discovery takes it from the index; a repository the index cannot size completely, or a refresh that fetches, walks the directory instead |
 | `RefreshTimeSeconds` | `float` | no | How long the last refresh took |
 | `StatusTimeSeconds` | `float` | no | Duration of the last pending-changes status check that ran (Git CLI or LibGit2Sharp), in seconds, excluding deep-refresh index updates and failed CLI attempts before fallback. A previous value over 1 second routes small repositories to the Git CLI; the current value also feeds stale-index detection. Absent or zero on older reports. |
@@ -131,6 +131,8 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `AuthorEmails` | `string[]` | yes | Unique author emails from the first 200 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `RecentCommits` | `CommitInfo[]` | yes | First 10 commits of an unsorted walk from HEAD (ancestry order, which on a linear history follows parent links, not timestamps) |
 | `Submodules` | `object` | yes | Map of path to repository object (null if uninitialized) |
+| `HasSubmoduleIssues` | `bool` | no | `true` when `SubmoduleHealth` has at least one entry, so at least one submodule of this repository is unhealthy. Stored in the report and set at refresh. Not recursive: it ignores the `SubmoduleHealth` of nested submodules in `Submodules`. `IsPublishReady` reads `SubmoduleHealth` itself, not this field. |
+| `SubmoduleHealth` | `object` | no | Map of submodule path to `SubmoduleHealthInfo` for each submodule of this repository that is not healthy. Healthy submodules have no entry; the map is empty (`{}`) when there are none or the repository is bare. Built by reconciling `.gitmodules` with the gitlinks in the index and the checked-out commits. See [SubmoduleHealthInfo object](#submodulehealthinfo-object). |
 | `Worktrees` | `object` | yes | Map of path to repository object |
 
 ### `BehindDefault`/`AheadOfDefault` vs `BehindRemoteCount`/`AheadOfRemoteCount`
@@ -176,6 +178,20 @@ An internal cache entry on `Repository.BranchDivergenceCache` that avoids recomp
 | `Ahead` | `int` | Commits on `BranchTipSha` not reachable from `ComparisonTipSha` |
 | `Behind` | `int` | Commits on `ComparisonTipSha` not reachable from `BranchTipSha` |
 | `MergedBy` | `string` | Cheap merge tier (`ancestor` or `content`) against `BaseTipSha`, or null when unmerged |
+
+## SubmoduleHealthInfo object
+
+One unhealthy submodule in `Repository.SubmoduleHealth`, keyed by the submodule path. A healthy submodule has no entry.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `Path` | `string` | Submodule path relative to the working directory |
+| `Status` | `int` | The problem found, serialized as the enum's number (`Healthy` is 0 and never appears in an entry): `1` `Uninitialized` (declared and in the index but not checked out), `2` `WrongRef` (checked-out commit differs from the commit the index records), `3` `MissingFromIndex` (declared in `.gitmodules` but no gitlink in the index), `4` `MissingFromGitmodules` (gitlink in the index but not declared in `.gitmodules`), `5` `StaleUpstream` (checkout matches the gitlink, but the gitlink is behind the tip of the submodule's default branch or its remote-tracking branch) |
+| `ExpectedCommitSha` | `string` | Commit the index records for the submodule; populated only for `WrongRef` and `StaleUpstream` (null for `Uninitialized`, `MissingFromIndex`, and `MissingFromGitmodules`) |
+| `ActualCommitSha` | `string` | Commit checked out in the submodule; populated only for `WrongRef` and `StaleUpstream` (null for `Uninitialized`, `MissingFromIndex`, and `MissingFromGitmodules`) |
+| `GitLinkSha` | `string` | Full SHA of the gitlink commit recorded in the index; null when `ExpectedCommitSha` is null |
+| `BehindUpstreamCount` | `int` | Commits the gitlink commit is behind the tip of the submodule's default branch (or its remote-tracking branch). Non-zero only for `StaleUpstream` |
+| `Issues` | `string[]` | Human-readable descriptions of the problem |
 
 ## CommitInfo object
 

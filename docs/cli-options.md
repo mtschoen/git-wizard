@@ -18,7 +18,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | `--setup-defender` | Configure Windows process-name exclusions, with UAC; refuses with exit 1 without elevating when Windows Defender is not the active antivirus (such as on managed machines). |
 | `--scan-only` | Print discovered paths and exit; implies membership rebuild. |
 | `--no-mft` | Select uncached WalkOnly indexes, without MFT scanning, elevation or NTFS journal watch. |
-| `--no-local-commit-count` | Skip per-branch local commit counting. |
+| `--no-local-commit-count` | Skip the single walk that counts local commits absent from every remote-tracking branch. |
 | `--json` | Print the ordinary report as strict JSON. |
 | `--sweep` | Print automation JSON for tracked dirty files, unique branch commits and stashes. |
 | `--merge` | Merge explicit paths into the report at the required save path. |

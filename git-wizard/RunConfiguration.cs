@@ -134,8 +134,8 @@ sealed record RunConfiguration
     public bool AllBranches { get; init; }
 
     /// <summary>
-    /// When true, skip the expensive per-branch local-commit-count iteration
-    /// in each repository refresh. Defaults to false (compute counts).
+    /// When true, skip the expensive single walk that counts local commits absent from every
+    /// remote-tracking branch in each repository refresh. Defaults to false (compute counts).
     /// </summary>
     public bool NoLocalCommitCount { get; init; }
 

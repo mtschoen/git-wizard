@@ -139,7 +139,7 @@ GitWizard stores config and cache in `~/.GitWizard/` (overridable by `GITWIZARD_
 
 ## Tips
 
-- `deepRefresh` parameter skips expensive `git update-index --refresh` during auto-refresh; per-repo refresh button triggers it on demand.
+- `git update-index --refresh` is expensive, so it runs only when `deepRefresh` (`GitWizardReportOptions.DeepRefresh`) is true and is skipped otherwise. The desktop sets it for refreshes that fetch remotes and for the per-repo deep refresh button; the CLI never sets it.
 - Pending changes use read-only
   `git --no-optional-locks status --porcelain=v2 -z --untracked-files=all --ignore-submodules=all`
   at or above 70,000 tracked index entries (`TrackedFileThreshold`), or when the repository's

@@ -147,7 +147,7 @@ static partial class CliParser
         var setupDefenderOption = app.Option("--setup-defender", "Add Windows Defender process exclusions for dotnet, git, git-lfs, git-wizard and GitWizardUI (triggers UAC prompt; unavailable when Windows Defender is not active)", CommandOptionType.NoValue);
         var scanOnlyOption = app.Option("--scan-only", "Print discovered repository paths (one per line) and exit without refreshing", CommandOptionType.NoValue);
         var noMftOption = app.Option("--no-mft", "Use uncached directory-walk indexes (WalkOnly), without MFT scanning, elevation, or NTFS journal watch", CommandOptionType.NoValue);
-        var noLocalCommitCountOption = app.Option("--no-local-commit-count", "Skip the expensive per-branch local-commit-count iteration in each repository refresh", CommandOptionType.NoValue);
+        var noLocalCommitCountOption = app.Option("--no-local-commit-count", "Skip the expensive walk that counts local commits absent from every remote-tracking branch in each repository refresh", CommandOptionType.NoValue);
         var jsonOption = app.Option("--json", "Print the ordinary report as strict JSON", CommandOptionType.NoValue);
         var sweepOption = app.Option("--sweep", "Output automation-focused JSON: tracked dirty files, branches with commits absent from all remote-tracking refs, and stash counts", CommandOptionType.NoValue);
         var mergeOption = app.Option("--merge", "Targeted single-repo refresh: merge the repos named by --paths into the existing report at --save-path (insert/update those entries, leave all others intact), then write back atomically. Requires --paths and --save-path.", CommandOptionType.NoValue);

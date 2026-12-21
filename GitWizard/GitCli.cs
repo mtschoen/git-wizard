@@ -22,7 +22,8 @@ internal static class GitCli
     readonly record struct InvocationOptions(
         string? GitDirectory = null, string? WorkingDirectory = null, TimeProvider? TimeProvider = null,
         int? TimeoutMilliseconds = null, bool StatusOutput = false, bool IndexRefresh = false,
-        bool DiscardOutput = false);
+        bool DiscardOutput = false, bool RawOutput = false, string? DisplayCommand = null,
+        CancellationToken CancellationToken = default);
 
     // Git environment variables that redirect repository, worktree, index, object-store or config
     // lookup. Clearing them ensures child git commands operate on the target repository rather than
@@ -91,6 +92,26 @@ internal static class GitCli
     internal static GitCliResult RunStatus(Repository repository, params string[] arguments) =>
         RunCore(repository, logNonZeroExit: false, arguments, new InvocationOptions(StatusOutput: true));
 
+    /// <summary>
+    /// Run git in the repository with a caller-chosen timeout and stdout returned byte-faithfully
+    /// (no line re-joining), so NUL-terminated and multi-line values survive. Non-zero exits are not logged.
+    /// </summary>
+    internal static GitCliResult RunRawQuiet(Repository repository, int timeoutMilliseconds, params string[] arguments) =>
+        RunCore(repository, logNonZeroExit: false, arguments,
+            new InvocationOptions(TimeoutMilliseconds: timeoutMilliseconds, RawOutput: true));
+
+    /// <summary>
+    /// Run git outside any repository (for example <c>ls-remote</c>). <paramref name="displayCommand"/>
+    /// replaces the command line in log messages, so a caller whose arguments carry credentials keeps them out of the log.
+    /// Cancelling <paramref name="cancellationToken"/> kills the process tree and throws
+    /// <see cref="OperationCanceledException"/>; a timeout kills it and returns <see cref="GitCliResult.TimedOut"/>.
+    /// </summary>
+    internal static Task<GitCliResult> RunDetachedAsync(int timeoutMilliseconds, TimeProvider? timeProvider,
+        string displayCommand, CancellationToken cancellationToken, params string[] arguments) =>
+        RunCoreAsync(null, logNonZeroExit: false, arguments,
+            new InvocationOptions(TimeProvider: timeProvider, TimeoutMilliseconds: timeoutMilliseconds,
+                DisplayCommand: displayCommand, CancellationToken: cancellationToken));
+
     internal static GitCliResult RunGitDirectory(string gitDirectory, params string[] arguments) =>
         RunCore(null, logNonZeroExit: false, arguments, new InvocationOptions(GitDirectory: gitDirectory));
 
@@ -148,8 +169,9 @@ internal static class GitCli
             startInfo.ArgumentList.Add(argument);
         }
 
-        var commandLine = $"git {string.Join(' ', arguments)}";
-        if (repository is not null || options.GitDirectory is not null || options.WorkingDirectory is not null)
+        var commandLine = options.DisplayCommand ?? $"git {string.Join(' ', arguments)}";
+        if (options.DisplayCommand is null &&
+            (repository is not null || options.GitDirectory is not null || options.WorkingDirectory is not null))
         {
             commandLine += $" ({options.WorkingDirectory ?? workingDirectory ?? options.GitDirectory ?? repository?.Info.Path})";
         }
@@ -158,7 +180,7 @@ internal static class GitCli
         {
             return await RunProcess(startInfo, commandLine, logNonZeroExit, options).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!IsCallerCancellation(exception, options))
         {
             if (!options.StatusOutput)
             {
@@ -185,7 +207,8 @@ internal static class GitCli
         using var timeout = new CancellationTokenSource(
             TimeSpan.FromMilliseconds(options.TimeoutMilliseconds ?? DefaultTimeoutMilliseconds),
             options.TimeProvider ?? TimeProvider.System);
-        var cancellationToken = timeout.Token;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, options.CancellationToken);
+        var cancellationToken = linked.Token;
         if (options.DiscardOutput)
         {
             return await RunDiscardOutputProcessAsync(process, cancellationToken).ConfigureAwait(false);
@@ -196,7 +219,7 @@ internal static class GitCli
         using var outputToDiscard = options.IndexRefresh ? process.StandardOutput : null;
         var outputDrain = outputToDiscard?.BaseStream.CopyToAsync(Stream.Null, cancellationToken) ?? Task.CompletedTask;
         Task<string>? rawOutput = null;
-        if (options.StatusOutput)
+        if (options.StatusOutput || options.RawOutput)
         {
             rawOutput = process.StandardOutput.ReadToEndAsync(cancellationToken);
         }
@@ -222,6 +245,8 @@ internal static class GitCli
                 process.Kill(entireProcessTree: true);
             }
 
+            options.CancellationToken.ThrowIfCancellationRequested();
+
             if (!options.StatusOutput)
             {
                 GitWizardLog.Log($"{commandLine} timed out", GitWizardLog.LogType.Warning);
@@ -245,6 +270,9 @@ internal static class GitCli
 
         return new GitCliResult(true, output);
     }
+
+    static bool IsCallerCancellation(Exception exception, InvocationOptions options) =>
+        exception is OperationCanceledException && options.CancellationToken.IsCancellationRequested;
 
     static async Task<GitCliResult> RunDiscardOutputProcessAsync(Process process, CancellationToken cancellationToken)
     {

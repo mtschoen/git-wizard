@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using JetBrains.Annotations;
 using LibGit2Sharp;
 
@@ -172,122 +171,39 @@ public sealed class TagInventoryReport : IPartialDiscoveryReport
 
     static readonly char[] LineSeparators = ['\r', '\n'];
 
+    const int LsRemoteTimeoutMilliseconds = 10_000;
+
     internal static async Task<IReadOnlySet<string>> FetchRemoteTagsAsync(
         string remoteUrl,
-        Func<ProcessStartInfo, CancellationToken, Task<(string Output, int ExitCode)>>? runGit = null,
-        Func<CancellationToken, Task>? waitForTimeout = null,
+        TimeProvider? timeProvider = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var displayUrl = RemoteUrlDisplay.WithoutUserInfo(remoteUrl);
-        string output;
-        int exitCode;
 
-        try
+        // The display command keeps URL credentials out of GitCli's log messages.
+        var result = await GitCli.RunDetachedAsync(LsRemoteTimeoutMilliseconds, timeProvider,
+            $"git ls-remote --tags {displayUrl}", cancellationToken, "ls-remote", "--tags", remoteUrl)
+            .ConfigureAwait(false);
+
+        if (result.TimedOut)
         {
-            using var lookupCancellation = new CancellationTokenSource();
-            using var delayCancellation = new CancellationTokenSource();
-            var completionTask = (runGit ?? RunLsRemoteAsync)(CreateLsRemoteStartInfo(remoteUrl), lookupCancellation.Token);
-            var timeoutTask = waitForTimeout?.Invoke(delayCancellation.Token)
-                ?? Task.Delay(TimeSpan.FromSeconds(10), delayCancellation.Token);
-
-            try
-            {
-                var completedTask = await Task.WhenAny(completionTask, timeoutTask)
-                    .WaitAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (completedTask == timeoutTask)
-                {
-                    await lookupCancellation.CancelAsync().ConfigureAwait(false);
-                    var timeoutMessage = $"git ls-remote timed out for {displayUrl}";
-                    GitWizardLog.Log(timeoutMessage, GitWizardLog.LogType.Warning);
-                    throw new TimeoutException(timeoutMessage);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                await lookupCancellation.CancelAsync().ConfigureAwait(false);
-                throw;
-            }
-            finally
-            {
-                await delayCancellation.CancelAsync().ConfigureAwait(false);
-            }
-
-            (output, exitCode) = await completionTask.ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not TimeoutException
-            && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-        {
-            var message = RemoteUrlDisplay.InMessage(exception.Message, remoteUrl, displayUrl);
-            var errorMessage = $"Failed to fetch remote tags for {displayUrl}: {message}";
-            GitWizardLog.Log(errorMessage, GitWizardLog.LogType.Error);
-            throw new InvalidOperationException(errorMessage, exception);
+            throw new TimeoutException($"git ls-remote timed out for {displayUrl}");
         }
 
-        if (exitCode != 0)
+        if (result.ExitCode is { } exitCode)
         {
             throw new InvalidOperationException($"git ls-remote failed with exit code {exitCode} for {displayUrl}");
         }
 
-        return ParseLsRemoteOutput(output);
-    }
-
-    static async Task<(string Output, int ExitCode)> RunLsRemoteAsync(
-        ProcessStartInfo startInfo, CancellationToken cancellationToken)
-    {
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("git process did not start.");
-        await using var registration = cancellationToken.Register(static state =>
+        if (!result.Succeeded)
         {
-            if (state is Process runningProcess)
-            {
-                TryKillProcess(runningProcess);
-            }
-        }, process);
-
-        var readOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var readErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await Task.WhenAll(process.WaitForExitAsync(cancellationToken), readOutputTask, readErrorTask).ConfigureAwait(false);
-        return (await readOutputTask.ConfigureAwait(false), process.ExitCode);
-    }
-
-    static ProcessStartInfo CreateLsRemoteStartInfo(string remoteUrl)
-    {
-        var processStartInfo = new ProcessStartInfo
-        {
-            FileName = "git",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        GitCli.ClearRepositoryEnvironment(processStartInfo);
-        processStartInfo.ArgumentList.Add("ls-remote");
-        processStartInfo.ArgumentList.Add("--tags");
-        processStartInfo.ArgumentList.Add(remoteUrl);
-        return processStartInfo;
-    }
-
-    static void TryKillProcess(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill();
-            }
+            var errorMessage = $"Failed to fetch remote tags for {displayUrl}: git could not be started.";
+            GitWizardLog.Log(errorMessage, GitWizardLog.LogType.Error);
+            throw new InvalidOperationException(errorMessage);
         }
-        catch (InvalidOperationException ex)
-        {
-            GitWizardLog.Log($"git ls-remote already exited during cleanup: {ex.Message}", GitWizardLog.LogType.Verbose);
-        }
-        catch (Exception ex)
-        {
-            GitWizardLog.Log($"Failed to kill git ls-remote during cleanup: {ex.Message}", GitWizardLog.LogType.Verbose);
-        }
+
+        return ParseLsRemoteOutput(result.Output);
     }
 
     static HashSet<string> ParseLsRemoteOutput(string output)

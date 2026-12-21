@@ -139,6 +139,56 @@ public class GitWizardRepositoryInvalidUpstreamTests
             Is.True, "The diagnostic names the offending config value.");
     }
 
+    [TestCase("GIT_DIR")]
+    [TestCase("GIT_CONFIG_COUNT")]
+    public void Refresh_UrlValuedRemote_IgnoresRepositoryEnvironmentInheritedFromTheLauncher(string variable)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        using var decoy = TempRepoFixture.CreateWithInitialCommit();
+        fixture.CommitOnNewBranch("env-remote", "env-remote.txt");
+        SetUpstreamRemote(fixture.Path, "env-remote", "https://example.invalid/owner/repo.git");
+        const string decoyRemote = "https://decoy.invalid/other/repo.git";
+        SetUpstreamRemote(decoy.Path, "env-remote", decoyRemote);
+        var inherited = variable == "GIT_DIR"
+            ? new Dictionary<string, string> { ["GIT_DIR"] = Path.Combine(decoy.Path, ".git") }
+            : new Dictionary<string, string>
+            {
+                ["GIT_CONFIG_COUNT"] = "1",
+                ["GIT_CONFIG_KEY_0"] = "branch.env-remote.remote",
+                ["GIT_CONFIG_VALUE_0"] = decoyRemote
+            };
+        var previous = inherited.Keys.ToDictionary(name => name, name => Environment.GetEnvironmentVariable(name));
+        var repo = new GitWizardRepository(fixture.Path);
+
+        try
+        {
+            foreach (var (name, value) in inherited)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
+            repo.Refresh(allBranches: true);
+        }
+        finally
+        {
+            foreach (var (name, value) in previous)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repo.Branches?.FirstOrDefault(b => b.Name == "env-remote")?.HasUpstream, Is.False);
+            Assert.That(DiagnosticsFor("env-remote"), Is.EqualTo(1));
+            Assert.That(_loggedMessages.Any(m => m.Contains("https://example.invalid/owner/repo.git", StringComparison.Ordinal)),
+                Is.True, "The diagnostic names the target repository's value.");
+            Assert.That(_loggedMessages.Any(m => m.Contains(decoyRemote, StringComparison.Ordinal)),
+                Is.False, "The inherited environment must not redirect the lookup.");
+            Assert.That(ExceptionRecordsFor("env-remote"), Is.Zero);
+        }
+    }
+
     [Test]
     public void Refresh_BranchWithRemoteValueLargerThanPipeBuffer_IsReportedAsUntrackedWithOneDiagnostic()
     {

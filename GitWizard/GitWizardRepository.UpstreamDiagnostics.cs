@@ -5,6 +5,8 @@ namespace GitWizard;
 
 public partial class GitWizardRepository
 {
+    const int UpstreamRemoteLookupTimeoutMilliseconds = 5_000;
+
     // git-wizard#185 and its includeIf follow-up: branch.<name>.remote may hold a URL (git's
     // "fetch from this URL" form) or a stale remote name instead of naming a configured remote,
     // and either can also be true only through a "gitdir:" conditional include that a
@@ -111,75 +113,19 @@ public partial class GitWizardRepository
     // directory) rather than duplicating git's config-layering logic in managed code.
     static string? GetEffectiveUpstreamRemoteViaGit(Repository repository, Branch branch)
     {
-        var workingDirectory = repository.Info.WorkingDirectory;
-        var psi = new System.Diagnostics.ProcessStartInfo
+        // Raw stdout: --null ends the value with one NUL, so line re-joining would corrupt it.
+        var result = GitCli.RunRawQuiet(repository, UpstreamRemoteLookupTimeoutMilliseconds,
+            "config", "--null", "--get", $"branch.{branch.FriendlyName}.remote");
+        if (!result.Succeeded)
         {
-            FileName = "git",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-
-        if (!string.IsNullOrEmpty(workingDirectory))
-        {
-            psi.ArgumentList.Add("-C");
-            psi.ArgumentList.Add(workingDirectory);
-        }
-        else
-        {
-            psi.ArgumentList.Add("--git-dir");
-            psi.ArgumentList.Add(Path.GetFullPath(repository.Info.Path));
-        }
-
-        psi.ArgumentList.Add("config");
-        psi.ArgumentList.Add("--null");
-        psi.ArgumentList.Add("--get");
-        psi.ArgumentList.Add($"branch.{branch.FriendlyName}.remote");
-
-        try
-        {
-            using var process = System.Diagnostics.Process.Start(psi);
-            if (process == null)
-            {
-                return null;
-            }
-
-            process.BeginErrorReadLine(); // drained but unused: only to keep a full stderr buffer from blocking WaitForExit.
-
-            // Drain stdout while git runs: a value larger than the pipe buffer otherwise blocks
-            // git until the timeout below kills it (a 131,096-char value stalled 5 s).
-            var standardOutput = process.StandardOutput;
-            var outputTask = Task.Run(standardOutput.ReadToEnd);
-
-            var timedOut = !process.WaitForExit(5000);
-            if (timedOut)
-            {
-                process.Kill();
-            }
-
-            // Waits for the error-stream callback, which the timed overload can outrun. Once git
-            // has exited or been killed its end of the pipe is closed, so the stdout read ends
-            // too and is collected here, before the process is disposed.
-            process.WaitForExit();
-            var output = outputTask.GetAwaiter().GetResult();
-
-            if (timedOut || process.ExitCode != 0)
-            {
-                return null;
-            }
-
-            // --null ends the value with one NUL, so it is read raw and never trimmed: git already
-            // dropped unquoted whitespace, and a quoted " origin " must not match a real "origin".
-            var value = output.EndsWith('\0') ? output[..^1] : output;
-            return value.Length > 0 ? value : null;
-        }
-        catch (Exception exception)
-        {
-            GitWizardLog.LogException(exception,
-                $"Exception reading effective branch.{branch.FriendlyName}.remote via git for {workingDirectory ?? repository.Info.Path}");
             return null;
         }
+
+        // The value is never trimmed: git already dropped unquoted whitespace, and a quoted
+        // " origin " must not match a real "origin".
+        var output = result.Output;
+        var value = output.EndsWith('\0') ? output[..^1] : output;
+        return value.Length > 0 ? value : null;
     }
 
     // One diagnostic per (common repository, branch, value) per refresh: every worktree of a

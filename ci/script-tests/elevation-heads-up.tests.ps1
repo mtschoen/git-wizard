@@ -9,6 +9,20 @@ function Assert-Contains([string]$Text, [string]$Expected) {
     if (-not $Text.Contains($Expected)) { throw "Missing '$Expected' in: $Text" }
 }
 
+# Runs the block with MFTLIB_SAMPLE_UNATTENDED set to the value, or absent for $null, and restores the caller's state.
+function Invoke-WithUnattendedVariable([AllowNull()]$Value, [scriptblock]$Block) {
+    $previous = $env:MFTLIB_SAMPLE_UNATTENDED
+    try {
+        if ($null -eq $Value) { Remove-Item Env:MFTLIB_SAMPLE_UNATTENDED -ErrorAction SilentlyContinue }
+        else { $env:MFTLIB_SAMPLE_UNATTENDED = $Value }
+        & $Block
+    }
+    finally {
+        if ($null -eq $previous) { Remove-Item Env:MFTLIB_SAMPLE_UNATTENDED -ErrorAction SilentlyContinue }
+        else { $env:MFTLIB_SAMPLE_UNATTENDED = $previous }
+    }
+}
+
 # Popup seam: no UI is shown. Each answer is (result, elapsed seconds).
 foreach ($case in @(
     @{ Name = 'OK'; Answers = @(,@(1, 5.0)); Calls = 1; Expected = $true },
@@ -39,8 +53,10 @@ foreach ($case in @(
 foreach ($result in -1, 2) {
     & {
         function Invoke-ElevationPopup { [pscustomobject]@{ Result = $result; ElapsedSeconds = 5.0 } }
-        $message = $null
-        try { Start-ElevatedProcess -ScriptName 'fixture.ps1' -Reason 'test' -ArgumentList @('-File', 'x.ps1') -FilePath 'no-such-launcher' } catch { $message = $_.ToString() }
+        $message = Invoke-WithUnattendedVariable $null {
+            Assert-Equal (Test-Path Env:MFTLIB_SAMPLE_UNATTENDED) $false 'unattended variable absent'
+            try { Start-ElevatedProcess -ScriptName 'fixture.ps1' -Reason 'test' -ArgumentList @('-File', 'x.ps1') -FilePath 'no-such-launcher' } catch { $_.ToString() }
+        }
         Assert-Contains $message 'Elevation cancelled'
     }
 }
@@ -51,11 +67,9 @@ foreach ($result in -1, 2) {
     $script:launchCalls = 0
     function Invoke-ElevationPopup { $script:popupCalls++; [pscustomobject]@{ Result = 1; ElapsedSeconds = 5.0 } }
     function Start-Process { $script:launchCalls++ }
-    $previous = $env:MFTLIB_SAMPLE_UNATTENDED
-    $env:MFTLIB_SAMPLE_UNATTENDED = '1'
-    $message = $null
-    try { Start-ElevatedProcess -ScriptName 'fixture.ps1' -Reason 'test' -ArgumentList @('-File', 'x.ps1') } catch { $message = $_.ToString() }
-    $env:MFTLIB_SAMPLE_UNATTENDED = $previous
+    $message = Invoke-WithUnattendedVariable '1' {
+        try { Start-ElevatedProcess -ScriptName 'fixture.ps1' -Reason 'test' -ArgumentList @('-File', 'x.ps1') } catch { $_.ToString() }
+    }
     Assert-Contains $message 'MFTLIB_SAMPLE_UNATTENDED=1'
     Assert-Equal $script:popupCalls 0 'unattended popup calls'
     Assert-Equal $script:launchCalls 0 'unattended launch calls'

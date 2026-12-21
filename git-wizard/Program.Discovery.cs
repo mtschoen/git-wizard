@@ -10,6 +10,9 @@ public static partial class Program
     /// </summary>
     internal const int PartialDiscoveryExitCode = 5;
 
+    /// <summary>The report, inventory result or merge target could not be written to its file.</summary>
+    internal const int SaveFailureExitCode = 4;
+
     /// <summary>
     /// Exit 3 when a full-inventory report run's discovery cannot publish a full inventory (partial or unusable).
     /// </summary>

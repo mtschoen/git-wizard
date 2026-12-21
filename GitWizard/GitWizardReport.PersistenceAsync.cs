@@ -137,7 +137,7 @@ public partial class GitWizardReport
             cancellationToken);
     }
 
-    static Task WriteAtomicAsync(string path, string jsonText, CancellationToken cancellationToken)
+    internal static Task WriteAtomicAsync(string path, string jsonText, CancellationToken cancellationToken)
     {
         return WriteAtomicAsync(path,
             (stream, token) => stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(jsonText), token).AsTask(),
@@ -157,6 +157,11 @@ public partial class GitWizardReport
     internal static async Task WriteAtomicAsync(string path, Func<Stream, CancellationToken, Task> writeContent,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new ArgumentException("The save path cannot be empty or whitespace.", nameof(path));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))

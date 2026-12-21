@@ -75,7 +75,7 @@ public static partial class Program
                 report.Run = updateHandler.CaptureRun();
                 if (!await TrySaveReportAsync(runConfiguration, report, stderr, cancellationToken).ConfigureAwait(false))
                 {
-                    return 4;
+                    return SaveFailureExitCode;
                 }
                 report.Run = updateHandler.CaptureRun();
 
@@ -215,7 +215,7 @@ public static partial class Program
         {
             await stderr.WriteLineAsync($"Failed to save report to {runConfiguration.SavePath}: {exception.Message}")
                 .ConfigureAwait(false);
-            return 4;
+            return SaveFailureExitCode;
         }
     }
 
@@ -257,7 +257,8 @@ public static partial class Program
         CancellationToken cancellationToken)
     {
         // Always save a cache
-        if (!await TrySaveReportFileAsync(report, GitWizardReport.GetCachedReportPath(), stderr, cancellationToken)
+        var cachePath = GitWizardReport.GetCachedReportPath();
+        if (!await TrySaveFileAsync(cachePath, token => report.SaveAsync(cachePath, token), stderr, cancellationToken)
                 .ConfigureAwait(false))
         {
             return false;
@@ -270,18 +271,24 @@ public static partial class Program
         }
 
         GitWizardLog.Log($"Saving report to {savePath}");
-        return await TrySaveReportFileAsync(report, savePath, stderr, cancellationToken).ConfigureAwait(false);
+        return await TrySaveFileAsync(savePath, token => report.SaveAsync(savePath, token), stderr, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    static async Task<bool> TrySaveReportFileAsync(
-        GitWizardReport report,
+    /// <summary>
+    /// Runs <paramref name="save"/> and reports a failure on <paramref name="stderr"/> as
+    /// <c>Failed to save report to {path}</c>; every report and inventory save shares it, so the
+    /// message and the exit-4 contract match.
+    /// </summary>
+    static async Task<bool> TrySaveFileAsync(
         string path,
+        Func<CancellationToken, Task> save,
         TextWriter stderr,
         CancellationToken cancellationToken)
     {
         try
         {
-            await report.SaveAsync(path, cancellationToken).ConfigureAwait(false);
+            await save(cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

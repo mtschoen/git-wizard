@@ -102,14 +102,19 @@ public static partial class Program
         }
 
         var json = SerializeInventoryReport(runConfiguration, report);
-        if (runConfiguration.SavePath != null)
-        {
-            await File.WriteAllTextAsync(runConfiguration.SavePath, json, cancellationToken).ConfigureAwait(false);
-        }
 
+        // Print before saving so a failed save never loses the result of work already done (prune --apply).
         if (!runConfiguration.Silent)
         {
             await stdout.WriteLineAsync(json).ConfigureAwait(false);
+        }
+
+        if (runConfiguration.SavePath is { } savePath &&
+            !await TrySaveFileAsync(
+                savePath, token => GitWizardReport.WriteAtomicAsync(savePath, json, token), stderr, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return SaveFailureExitCode;
         }
 
         return partialDiscovery is null ? 0 : PartialDiscoveryExitCode;

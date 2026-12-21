@@ -86,6 +86,63 @@ public class BranchInventoryLocalOnlyTests
         }
     }
 
+    [TestCase(false, false, "origin/a-first", TestName = "Scan_MainCheckout_PreservesTrackingForEveryBranch")]
+    [TestCase(true, false, "origin/a-first", TestName = "Scan_LinkedWorktree_PreservesTrackingForEveryBranch")]
+    [TestCase(true, true, null, TestName = "Scan_LinkedWorktree_HonorsConditionalRemoteOverrides")]
+    public void Scan_PreservesTrackingForEveryBranch(bool linkedWorktree, bool conditionalInclude, string? firstUpstream)
+    {
+        using var scenario = GitScenarioRepo.Create();
+        var origin = scenario.AddOrigin();
+        scenario.Git("remote", "add", "upstream", origin);
+        scenario.NewBranch("a-first");
+        scenario.Commit("first.txt", "published", "first published commit");
+        scenario.Git("push", "-q", "-u", "origin", "a-first");
+        scenario.Commit("first.txt", "local", "first local commit");
+        scenario.Checkout("main");
+        scenario.NewBranch("z-last");
+        scenario.Commit("last.txt", "published", "last published commit");
+        scenario.Git("push", "-q", "-u", "upstream", "z-last");
+        scenario.Commit("last.txt", "local", "last local commit");
+        scenario.Checkout("main");
+        scenario.Write("base.txt", "stashed change");
+        scenario.Git("stash", "push", "-q", "-m", "after branches");
+        var worktreePath = scenario.AddWorktree("a-first");
+        var path = linkedWorktree ? worktreePath : scenario.Path;
+        if (conditionalInclude)
+        {
+            var commonDirectory = Path.Combine(scenario.Path, ".git");
+            var worktreeGitDirectory = Path.Combine(commonDirectory, "worktrees", Path.GetFileName(worktreePath))
+                .Replace('\\', '/');
+            var includeFile = "branch-inventory.config";
+            File.WriteAllText(Path.Combine(commonDirectory, includeFile),
+                "[branch \"a-first\"]\n\tremote = https://example.invalid/team/repository.git\n" +
+                "[branch \"z-last\"]\n\tremote = upstream\n");
+            scenario.Git("config", "branch.z-last.remote", "missing-remote");
+            scenario.Git("config", "--add", $"includeIf.gitdir:{worktreeGitDirectory}.path", includeFile);
+        }
+
+        var repository = BranchInventoryReport.Scan([path]).Repositories.Single();
+
+        Assert.That(repository.Error, Is.Null);
+        var first = repository.Branches.Single(branch => branch.Name == "a-first");
+        var last = repository.Branches.Single(branch => branch.Name == "z-last");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.Path, Is.EqualTo(path));
+            Assert.That(repository.DefaultBranch, Is.EqualTo("origin/main"));
+            Assert.That(repository.Branches.Select(branch => branch.Name), Is.EqualTo(["a-first", "z-last"]));
+            Assert.That(first.HasUpstream, Is.EqualTo(firstUpstream != null));
+            Assert.That(first.UpstreamBranch, Is.EqualTo(firstUpstream));
+            Assert.That(first.AheadOfUpstream, Is.EqualTo(firstUpstream == null ? 0 : 1));
+            Assert.That(last.HasUpstream, Is.True);
+            Assert.That(last.UpstreamBranch, Is.EqualTo("upstream/z-last"));
+            Assert.That(last.AheadOfUpstream, Is.EqualTo(1));
+            Assert.That(repository.Branches.Select(branch => branch.BehindUpstream), Is.EqualTo([0, 0]));
+            Assert.That(repository.Branches.Select(branch => branch.UniqueCommitCount), Is.EqualTo([1, 1]));
+            Assert.That(repository.Stashes.Single().Message, Does.Contain("after branches"));
+        }
+    }
+
     [Test]
     public void LocalOnly_KeepsUnpushedUnmergedBranchAndDropsMergedOrPushedOnes()
     {

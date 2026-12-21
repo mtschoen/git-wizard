@@ -90,9 +90,27 @@ public sealed class BranchInventoryReport : IPartialDiscoveryReport
                 }
             }
 
+            // Branch.RemoteName on a local branch accesses Repository.Config, which replaces
+            // the native handle's shared config with the linked worktree's private config.
+            var configPath = Path.Combine(SharedGitDirectories.ResolveCommonDirectory(repository).Path, "config");
+            using var configuration = Configuration.BuildFrom(File.Exists(configPath) ? configPath : null);
+            var effectiveRemotes = configuration.Any(entry =>
+                entry.Key.StartsWith("includeif.", StringComparison.Ordinal))
+                ? ReadEffectiveBranchRemotes(repository)
+                : null;
+            var remoteNames = repository.Network.Remotes.Select(remote => remote.Name).ToHashSet(StringComparer.Ordinal);
+
             foreach (var branch in localBranches)
             {
-                var branchInfo = CreateBranchInfo(repository, branch, baseBranch, remoteTips);
+                var remoteKey = $"branch.{branch.FriendlyName}.remote";
+                var remoteName = effectiveRemotes == null
+                    ? configuration.Get<string>(remoteKey)?.Value
+                    : effectiveRemotes.GetValueOrDefault(remoteKey);
+                // URL values, stale names and "." do not name configured remotes.
+                var trackedBranch = remoteName is not (null or "" or ".") && remoteNames.Contains(remoteName)
+                    ? branch.TrackedBranch
+                    : null;
+                var branchInfo = CreateBranchInfo(repository, branch, baseBranch, remoteTips, trackedBranch);
                 // A local main behind or equal to origin/main is just stale, but unpushed commits on it are real work.
                 if (BaseBranchResolver.IsBaseOrCounterpart(branch, baseBranch) && branchInfo.UniqueCommitCount == 0)
                 {
@@ -121,11 +139,40 @@ public sealed class BranchInventoryReport : IPartialDiscoveryReport
         }
     }
 
+    static Dictionary<string, string> ReadEffectiveBranchRemotes(Repository repository)
+    {
+        // Standalone config has no gitdir context. Ask Git once for all branch remote values
+        // when a conditional include can change them.
+        var result = GitCli.RunRawQuiet(repository, 5_000, "config", "--null", "--get-regexp", @"^branch\..*\.remote$");
+        if (!result.Succeeded && result.ExitCode != 1)
+        {
+            throw new InvalidOperationException("Could not read branch remotes from effective Git configuration.");
+        }
+
+        var remotes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // Git writes key LF value NUL, omitting LF and value for a valueless key.
+            // Keep the last value, as git config --get would.
+            var separator = entry.IndexOf('\n', StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                remotes[entry] = string.Empty;
+                continue;
+            }
+
+            remotes[entry[..separator]] = entry[(separator + 1)..];
+        }
+
+        return remotes;
+    }
+
     static BranchInventoryInfo CreateBranchInfo(
         Repository repository,
         Branch branch,
         Branch? baseBranch,
-        List<Commit> remoteTips)
+        List<Commit> remoteTips,
+        Branch? trackedBranch)
     {
         var aheadBase = 0;
         var behindBase = 0;
@@ -139,11 +186,6 @@ public sealed class BranchInventoryReport : IPartialDiscoveryReport
             mergedBy = MergeDetector.Detect(repository, branchTip, baseTip);
         }
 
-        var remoteName = branch.RemoteName;
-        // URL-valued branch remotes are valid Git config but cannot be resolved by TrackedBranch.
-        var hasConfiguredRemote = repository.Network.Remotes.Any(remote =>
-            string.Equals(remote.Name, remoteName, StringComparison.Ordinal));
-        var trackedBranch = hasConfiguredRemote ? branch.TrackedBranch : null;
         var hasUpstream = trackedBranch != null;
         var upstreamBranch = trackedBranch?.FriendlyName;
         var aheadUpstream = 0;

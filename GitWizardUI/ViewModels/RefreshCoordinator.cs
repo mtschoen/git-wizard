@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using GitWizard;
 using GitWizard.Discovery;
@@ -15,7 +14,8 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
     readonly StatusHeaderViewModel _statusHeader;
     readonly PreparedDiscoveryIndexStore _preparedDiscoveryIndex;
     readonly ErrorLogViewModel _errorLog;
-    readonly Stopwatch _stopwatch = new();
+    long _scanStartTimestamp;
+    TimeSpan _scanElapsed;
 
     internal RefreshCoordinator(IUiDispatcher ui, TimeProvider timeProvider,
         RepositoryListViewModel repositoryList, StatusHeaderViewModel statusHeader,
@@ -277,10 +277,10 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         GitWizardConfiguration configuration, string[]? repositoryPaths, bool fetchRemotes, bool rebuild = false) =>
         Task.Run(async () =>
         {
-            _stopwatch.Restart();
+            _scanStartTimestamp = _timeProvider.GetTimestamp();
             await using var report = await GitWizardReport.GenerateReportAsync(
                 configuration, repositoryPaths, this, CreateReportOptions(fetchRemotes, rebuild)).ConfigureAwait(false);
-            _stopwatch.Stop();
+            _scanElapsed = _timeProvider.GetElapsedTime(_scanStartTimestamp);
 
             await _preparedDiscoveryIndex.SetAsync(report.DetachDiscoveryIndex()).ConfigureAwait(false);
 
@@ -313,7 +313,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
                 GitWizardLog.Log($"Repository renamed: {path} -> {newHealthyPath}");
             }
 
-            var refreshMsg = $"Refresh completed in {(float)_stopwatch.ElapsedMilliseconds / 1000:F2} seconds";
+            var refreshMsg = $"Refresh completed in {(float)_scanElapsed.TotalMilliseconds / 1000:F2} seconds";
             if (deletedPaths.Count > 0)
             {
                 refreshMsg += $", {deletedPaths.Count} deleted";

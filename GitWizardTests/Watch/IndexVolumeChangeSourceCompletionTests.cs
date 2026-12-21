@@ -4,6 +4,7 @@ using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.Watch;
 
@@ -151,6 +152,30 @@ public class IndexVolumeChangeSourceCompletionTests
             Assert.That(source.Readiness.RecentTransitions[^1].State, Is.EqualTo("Recovering"));
             Assert.That(source.Readiness.RecentTransitions.Count(item => item.Version == version), Is.EqualTo(1));
         }
+    }
+
+    [Test]
+    public async Task RecordedWatchTransition_IsStampedWithTheInjectedClockInstant()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(
+            await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var instant = new DateTimeOffset(2031, 4, 5, 6, 7, 8, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(instant);
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner)) { Clock = clock };
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        var watch = owner.Indices.Single().Status.Watch;
+        var version = watch.StateVersion + 10;
+        clock.Advance(TimeSpan.FromMinutes(3));
+        var fault = SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'X', new IOException("recovering"));
+
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(
+            'X', watch with { State = WatchState.Recovering, StateVersion = version }, fault));
+
+        var transition = source.Readiness.RecentTransitions.Single(item => item.Version == version);
+        Assert.That(transition.ObservedAt, Is.EqualTo(instant + TimeSpan.FromMinutes(3)));
     }
 
     [Test]

@@ -76,7 +76,7 @@ public sealed partial class IndexVolumeChangeSource
                 {
                     _readiness = _readiness.WithTransition(new VolumeWatchTransition(
                         _watchSessionId, drive.ToString(), watch.StateVersion, watch.State.ToString(),
-                        fault?.Exception.Message, DateTimeOffset.UtcNow));
+                        fault?.Exception.Message, Clock.GetUtcNow()));
                 }
             }
             var previous = Readiness.TryGet(drive.ToString(), out var status) ? status : null;

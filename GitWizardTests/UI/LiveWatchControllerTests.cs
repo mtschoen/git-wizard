@@ -82,12 +82,14 @@ public class LiveWatchControllerTests
         Action<string> onStopped,
         Func<bool> isElevated,
         IReadOnlyList<string>? ignoredPaths = null,
-        bool includeTempDirectories = false) =>
+        bool includeTempDirectories = false,
+        TimeProvider? timeProvider = null) =>
         new(
             FakeLiveStartup.Factory(sourceFactory, trackedRoots, searchRoots, ignoredPaths, includeTempDirectories),
             onEvent,
             onStopped,
-            isElevated);
+            isElevated,
+            timeProvider);
     [Test]
     public async Task Start_AfterStopOrCancellation_DoesNotCreateSource()
     {
@@ -323,6 +325,57 @@ public class LiveWatchControllerTests
             Assert.That(firstSource.DisposeCount, Is.EqualTo(1),
                 "the dead source must be disposed before the elevated respawn");
         }
+        return;
+
+        IVolumeChangeSource Factory()
+        {
+            if (++sourceFactoryCallCount >= 2)
+            {
+                respawned.TrySetResult();
+            }
+            return sources.Dequeue();
+        }
+    }
+
+    [Test]
+    public async Task SourceDies_Elevated_RespawnsOnlyAfterTheBackoffElapsesOnTheInjectedClock()
+    {
+        var clock = new TimerSignalingClock();
+        var firstSource = new ScriptedVolumeChangeSource { KeepWatching = true, ReplayDeathToLateSubscribers = true };
+        var secondSource = new ScriptedVolumeChangeSource([]);
+        var sources = new Queue<IVolumeChangeSource>([firstSource, secondSource]);
+        var sourceFactoryCallCount = 0;
+        var respawned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var controller = NewController(
+            Factory,
+            trackedRoots: [],
+            searchRoots: [],
+            onEvent: _ => { },
+            onStopped: _ => { },
+            isElevated: () => true,
+            timeProvider: clock);
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+
+        using var cts = new CancellationTokenSource();
+        var startTask = controller.StartAsync(cts.Token);
+        await firstSource.Armed;
+        firstSource.KillSource("driver hiccup");
+
+        var backoff = await clock.NextTimerAsync(cancellationToken);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(backoff, Is.EqualTo(TimeSpan.FromMilliseconds(250)));
+            Assert.That(sourceFactoryCallCount, Is.EqualTo(1), "No respawn may start while the backoff is pending.");
+        }
+
+        clock.Advance(TimeSpan.FromMilliseconds(249));
+        Assert.That(respawned.Task.IsCompleted, Is.False);
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await respawned.Task;
+        await cts.CancelAsync();
+        await startTask;
+        Assert.That(sourceFactoryCallCount, Is.EqualTo(2));
         return;
 
         IVolumeChangeSource Factory()

@@ -44,7 +44,8 @@ public class MainViewModelGroupingInteractionTests
     public async Task SearchText_DebouncesRapidKeystrokesIntoSingleFilterPass()
     {
         using var dispatcher = new ThreadedUiDispatcher();
-        var vm = TestViewModels.Create(dispatcher: dispatcher);
+        var clock = new TimerSignalingClock();
+        var vm = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
 
         // Hold the count in a StrongBox so the captured variable (the box) is never reassigned -
         // only its contents mutate - which sidesteps AccessToModifiedClosure while the callback
@@ -66,8 +67,20 @@ public class MainViewModelGroupingInteractionTests
         Assert.That(Volatile.Read(ref swapCount.Value), Is.Zero,
             "Filtering must be deferred during the debounce window, not run per keystroke.");
 
-        // The callback runs after the deferred collection swap, so its completion is the condition
-        // this test needs. The timeout only bounds a broken test instead of controlling progress.
+        // One millisecond short of the debounce interval nothing may have fired; at the interval
+        // the single surviving delay completes. The callback runs after the deferred collection
+        // swap, so its completion is the condition this test needs.
+        var debounce = await clock.NextTimerAsync(TestContext.CurrentContext.CancellationToken);
+        clock.Advance(TimeSpan.FromMilliseconds(199));
+        await dispatcher.InvokeAsync(() => { });
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(debounce, Is.EqualTo(TimeSpan.FromMilliseconds(200)));
+            Assert.That(Volatile.Read(ref swapCount.Value), Is.Zero,
+                "The filter pass must wait for the full debounce interval on the injected clock.");
+        }
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
         await swapCompleted.Task;
 
         using (Assert.EnterMultipleScope())

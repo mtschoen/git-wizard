@@ -78,9 +78,10 @@ public static class LinuxWatchHelperHost
     /// Refuses to run unless <paramref name="isRoot"/> holds, before any source is created.
     /// </summary>
     internal static Task<int> RunAsync(Stream input, Stream output, TextWriter diagnostics,
-        Func<bool> isRoot, Func<IVolumeChangeSource> createSource, Func<Task>? startShutdownDeadline = null) =>
+        Func<bool> isRoot, Func<IVolumeChangeSource> createSource, Func<Task>? startShutdownDeadline = null,
+        TimeProvider? clock = null) =>
         RunAsync(input, output, diagnostics, isRoot, createSource,
-            new LinuxWatchHelperOptions(startShutdownDeadline, LinuxWatchHelperLimits.Default));
+            new LinuxWatchHelperOptions(startShutdownDeadline, LinuxWatchHelperLimits.Default, clock));
 
     /// <summary>
     /// As the overload without options, with the shutdown-deadline starter and the session's memory
@@ -94,7 +95,8 @@ public static class LinuxWatchHelperHost
         ArgumentNullException.ThrowIfNull(diagnostics);
         ArgumentNullException.ThrowIfNull(isRoot);
         ArgumentNullException.ThrowIfNull(createSource);
-        var (startShutdownDeadline, limits) = options;
+        var (startShutdownDeadline, limits, clock) = options;
+        clock ??= TimeProvider.System;
 
         if (!isRoot())
         {
@@ -104,7 +106,7 @@ public static class LinuxWatchHelperHost
 
         var deadline = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
         var expired = deadline.Task.Unwrap();
-        void OnStopping() => deadline.TrySetResult(startShutdownDeadline?.Invoke() ?? Task.Delay(TimeSpan.FromSeconds(1)));
+        void OnStopping() => deadline.TrySetResult(startShutdownDeadline?.Invoke() ?? Task.Delay(TimeSpan.FromSeconds(1), clock));
 
         var stopped = Task.Run(async () =>
         {

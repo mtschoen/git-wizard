@@ -55,7 +55,7 @@ public sealed partial class LiveWatchController
                     consecutiveRespawns++;
                     try
                     {
-                        await Task.Delay(RespawnBackoffMilliseconds, ct).ConfigureAwait(false);
+                        await Task.Delay(TimeSpan.FromMilliseconds(RespawnBackoffMilliseconds), _timeProvider, ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {

@@ -40,7 +40,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         var clock = timeProvider ?? TimeProvider.System;
         _ui = ui;
         _dialogs = dialogs;
-        RepositoryList = new RepositoryListViewModel(ui, StatusHeader, ErrorLog);
+        RepositoryList = new RepositoryListViewModel(ui, StatusHeader, ErrorLog, clock);
         Refresh = new RefreshCoordinator(ui, clock, RepositoryList, StatusHeader,
             PreparedDiscoveryIndex, ErrorLog);
         LiveWatch = new LiveWatchViewModel(new UiEnvironment(ui, clock), RepositoryList, Refresh,

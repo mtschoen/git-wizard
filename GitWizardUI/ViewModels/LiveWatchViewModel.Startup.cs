@@ -83,7 +83,8 @@ public sealed partial class LiveWatchViewModel
                 var scanErrorSuffix = FormatLiveScanErrorSuffix(controller);
                 _statusHeader.ShowLiveMessage($"Live watch stopped: {reason}{scanErrorSuffix}", hasScanErrors: scanErrorSuffix.Length > 0);
             }),
-            IsElevated);
+            IsElevated,
+            _timeProvider);
 
     // The prepared discovery owner is always transferred to watch preparation, which decides
     // per platform whether to adopt or dispose it. Withholding it here on a platform check

@@ -29,5 +29,6 @@ readonly record struct LinuxWatchHelperLimits(int MaximumRequestBytes, long Maxi
         bytes > 0 && bytes % (1024 * 1024) == 0 ? $"{bytes / (1024 * 1024)} MiB" : $"{bytes} bytes";
 }
 
-/// <summary>Test seams of one helper run: how the shutdown deadline starts, and the session's memory limits.</summary>
-readonly record struct LinuxWatchHelperOptions(Func<Task>? StartShutdownDeadline, LinuxWatchHelperLimits Limits);
+/// <summary>Test seams of one helper run: how the shutdown deadline starts, the session's memory limits and the clock of the default deadline.</summary>
+readonly record struct LinuxWatchHelperOptions(
+    Func<Task>? StartShutdownDeadline, LinuxWatchHelperLimits Limits, TimeProvider? Clock = null);

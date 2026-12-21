@@ -9,6 +9,9 @@ public sealed partial class IndexVolumeChangeSource
     bool _startupBuffering;
     readonly Dictionary<char, string> _startupErrors = [];
 
+    /// <summary>Stamps watch transitions; tests set a FakeTimeProvider.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     internal MftIndexSession? Session { get; private set; }
     internal FileIndexSet? IndexSet => Session?.IndexSet;
 

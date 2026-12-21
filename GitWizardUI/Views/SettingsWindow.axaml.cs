@@ -47,7 +47,7 @@ public partial class SettingsWindow : Window
             var dispatcher = new AvaloniaUiDispatcher();
             var statusHeader = new StatusHeaderViewModel();
             var errorLog = new ErrorLogViewModel();
-            _repositoryList = new RepositoryListViewModel(dispatcher, statusHeader, errorLog);
+            _repositoryList = new RepositoryListViewModel(dispatcher, statusHeader, errorLog, TimeProvider.System);
             var refresh = new RefreshCoordinator(dispatcher, TimeProvider.System, _repositoryList, statusHeader,
                 _preparedDiscoveryIndex, errorLog);
             LiveWatch = new LiveWatchViewModel(new UiEnvironment(dispatcher, TimeProvider.System), _repositoryList,

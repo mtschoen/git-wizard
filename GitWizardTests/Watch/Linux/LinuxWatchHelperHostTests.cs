@@ -563,6 +563,32 @@ public class LinuxWatchHelperHostTests
     }
 
     [Test]
+    public async Task DefaultShutdownDeadline_ExpiresOnTheInjectedClock()
+    {
+        await using var pipes = new HelperPipes();
+        var output = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
+        await using var writer = output.Writer.AsStream();
+        await using var reader = output.Reader.AsStream();
+        using var lines = new StreamReader(reader);
+        var clock = new TimerSignalingClock();
+        var source = new ReadinessVolumeChangeSource();
+        var host = LinuxWatchHelperHost.RunAsync(pipes.HelperInput, writer, TextWriter.Null, () => true, () => source,
+            startShutdownDeadline: null, clock);
+        await lines.ReadLineAsync();
+        source.FailDrive("/repos", "drive failed");
+        source.KillSource("source ended");
+        await pipes.CloseClientInputAsync();
+
+        var deadline = await clock.NextTimerAsync(TestContext.CurrentContext.CancellationToken);
+        Assert.That(deadline, Is.EqualTo(TimeSpan.FromSeconds(1)));
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        Assert.That(host.IsCompleted, Is.False, "The deadline must not expire before the clock reaches it.");
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.That(await host, Is.EqualTo(LinuxWatchHelperExitCodes.ShutdownTimedOut));
+    }
+
+    [Test]
     public async Task OutputWriteFailure_Exits()
     {
         await using var pipes = new HelperPipes();

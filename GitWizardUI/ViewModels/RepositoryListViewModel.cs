@@ -11,6 +11,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     readonly IUiDispatcher _ui;
     readonly StatusHeaderViewModel _statusHeader;
     readonly ErrorLogViewModel _errorLog;
+    readonly TimeProvider _timeProvider;
 
     internal List<RepositoryNodeViewModel> AllRepositories { get; } = [];
     internal ConcurrentDictionary<string, RepositoryNodeViewModel> RepositoryMap { get; } = new();
@@ -132,9 +133,10 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     public Action? AfterRepositoriesSwap { get; set; }
 
     internal RepositoryListViewModel(IUiDispatcher ui, StatusHeaderViewModel statusHeader,
-        ErrorLogViewModel errorLog)
+        ErrorLogViewModel errorLog, TimeProvider timeProvider)
     {
         _ui = ui;
+        _timeProvider = timeProvider;
         _statusHeader = statusHeader;
         _errorLog = errorLog;
     }
@@ -190,7 +192,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
     {
         try
         {
-            await Task.Delay(SearchDebounceMilliseconds, token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(SearchDebounceMilliseconds), _timeProvider, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

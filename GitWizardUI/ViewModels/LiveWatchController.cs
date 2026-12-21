@@ -21,10 +21,12 @@ public sealed partial class LiveWatchController(
     Func<IProgress<WatchStartupProgress>, CancellationToken, Task<WatchStartupResult>> startupFactory,
     Action<RepositoryChangeEvent> onEvent,
     Action<string> onStopped,
-    Func<bool> isElevated)
+    Func<bool> isElevated,
+    TimeProvider? timeProvider = null)
 {
     readonly Func<IProgress<WatchStartupProgress>, CancellationToken, Task<WatchStartupResult>> _startupFactory = startupFactory ?? throw new ArgumentNullException(nameof(startupFactory));
     readonly Func<bool> _isElevated = isElevated ?? throw new ArgumentNullException(nameof(isElevated));
+    readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public event Action? Started;
     public event Action? ScanErrorsChanged;

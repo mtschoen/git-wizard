@@ -85,7 +85,7 @@ public class RepositorySweepReportTests
     }
 
     [Category("Slow")]
-    [TestCase("submodule.dep.ignore", "all", true, TestName = "SplitIndexMatchesOrdinaryWithSubmoduleIgnore_Issue1184")]
+    [TestCase("submodule.dep.ignore", "all", false, TestName = "SplitIndexMatchesOrdinaryWithSubmoduleIgnore_Issue1184")]
     [TestCase("diff.ignoreSubmodules", "all", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreAll_Issue1184")]
     [TestCase("diff.ignoreSubmodules", "dirty", false, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreDirty_Issue1184")]
     [TestCase("diff.ignoreSubmodules", "untracked", true, TestName = "SplitIndexMatchesOrdinaryWithDiffIgnoreUntracked_Issue1184")]
@@ -132,6 +132,129 @@ public class RepositorySweepReportTests
         }
     }
 
+    [Test]
+    [Category("Slow")]
+    public void SplitIndexSweepHonorsGitmodulesIgnoreAll_Issue1189()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var child = fixture.AddInitializedSubmodule("dep");
+        TempRepoFixture.RunGit(fixture.Path, "config", "-f", ".gitmodules", "submodule.dep.ignore", "all");
+        TempRepoFixture.RunGit(fixture.Path, "add", ".gitmodules");
+        TempRepoFixture.RunGit(fixture.Path, "-c", "user.email=test@example.com", "-c", "user.name=Test",
+            "commit", "-m", "declare ignore in .gitmodules");
+
+        AssertSplitSweepMatchesOrdinaryWithDirtyChild(fixture, child, expectChildReported: false);
+    }
+
+    [Test]
+    [Category("Slow")]
+    public void SplitIndexSweepHonorsSubmoduleIgnoreNoneOverDiffIgnoreAll_Issue1189()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var child = fixture.AddInitializedSubmodule("dep");
+        TempRepoFixture.RunGit(fixture.Path, "config", "diff.ignoreSubmodules", "all");
+        TempRepoFixture.RunGit(fixture.Path, "config", "submodule.dep.ignore", "none");
+
+        AssertSplitSweepMatchesOrdinaryWithDirtyChild(fixture, child, expectChildReported: true);
+    }
+
+    [Test]
+    [Category("Slow")]
+    public void SweepMatchesGitStatusAcrossSubmoduleIgnoreSettings_Issue1189(
+        [Values("unset", "all", "none")] string diffIgnore,
+        [Values("unset", "all", "none")] string configIgnore,
+        [Values("unset", "all")] string gitmodulesIgnore,
+        [Values(false, true)] bool splitIndex)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var child = fixture.AddInitializedSubmodule("dep");
+        if (gitmodulesIgnore != "unset")
+        {
+            TempRepoFixture.RunGit(fixture.Path, "config", "-f", ".gitmodules", "submodule.dep.ignore", gitmodulesIgnore);
+            TempRepoFixture.RunGit(fixture.Path, "add", ".gitmodules");
+            TempRepoFixture.RunGit(fixture.Path, "-c", "user.email=test@example.com", "-c", "user.name=Test",
+                "commit", "-m", "declare ignore in .gitmodules");
+        }
+
+        if (diffIgnore != "unset")
+        {
+            TempRepoFixture.RunGit(fixture.Path, "config", "diff.ignoreSubmodules", diffIgnore);
+        }
+
+        if (configIgnore != "unset")
+        {
+            TempRepoFixture.RunGit(fixture.Path, "config", "submodule.dep.ignore", configIgnore);
+        }
+
+        File.WriteAllText(Path.Combine(child, "lib.txt"), "dirty submodule");
+        if (splitIndex)
+        {
+            TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+        }
+
+        string[] expected;
+        using (var repository = new Repository(fixture.Path))
+        {
+            var gitStatus = GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+                "--untracked-files=no");
+            Assert.That(gitStatus.Succeeded, Is.True);
+            expected = [.. gitStatus.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+                .Select(record => record[3..])
+                .Order(StringComparer.Ordinal)];
+        }
+
+        var item = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Error, Is.Null);
+            Assert.That(item.DirtyTrackedFiles, Is.EqualTo(expected));
+        }
+    }
+
+    [TestCase(false, 0, TestName = "ScanRepository_SubmoduleWithoutIgnoreSetting_StaysOnLibGit2_Issue1189")]
+    [TestCase(true, 1, TestName = "ScanRepository_SubmoduleIgnoreSetting_AsksGit_Issue1189")]
+    public void ScanRepository_RoutesToGitOnlyWhenSubmoduleIgnoreIsDeclared(bool declareIgnore, int expectedGitCalls)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddInitializedSubmodule("dep");
+        if (declareIgnore)
+        {
+            TempRepoFixture.RunGit(fixture.Path, "config", "submodule.dep.ignore", "dirty");
+        }
+
+        var gitCalls = 0;
+        var item = RepositorySweepReport.ScanRepository(fixture.Path, path => new Repository(path), _ =>
+        {
+            gitCalls++;
+            return new GitCliResult(true, string.Empty);
+        });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Error, Is.Null);
+            Assert.That(gitCalls, Is.EqualTo(expectedGitCalls));
+        }
+    }
+
+    static void AssertSplitSweepMatchesOrdinaryWithDirtyChild(TempRepoFixture fixture, string child,
+        bool expectChildReported)
+    {
+        File.WriteAllText(Path.Combine(child, "lib.txt"), "dirty submodule");
+
+        var ordinarySweep = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+        TempRepoFixture.RunGit(fixture.Path, "update-index", "--split-index");
+        var splitSweep = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ordinarySweep.Error, Is.Null);
+            Assert.That(splitSweep.Error, Is.Null);
+            Assert.That(ordinarySweep.DirtyTrackedFiles, Is.EqualTo(expectChildReported ? ["dep"] : Array.Empty<string>()));
+            Assert.That(splitSweep.DirtyTrackedFiles, Is.EqualTo(ordinarySweep.DirtyTrackedFiles));
+        }
+    }
+
     [TestCase("unmodeled\0 M later.txt\0", TestName = "ScanRepository_RejectsUnmodeledFirstRecord_Issue1184")]
     [TestCase(" M first.txt\0unmodeled\0 M later.txt\0", TestName = "ScanRepository_RejectsPartialStatus_Issue1184")]
     public void ScanRepository_RejectsIncompleteSplitStatus(string output)
@@ -145,7 +268,7 @@ public class RepositorySweepReportTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(item.DirtyTrackedFiles, Is.Empty);
-            Assert.That(item.Error, Is.Not.Null.And.Contains("split index"));
+            Assert.That(item.Error, Is.Not.Null.And.Contains("status"));
         }
     }
 

@@ -33,13 +33,13 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
     }
 
     internal static RepositorySweepItem ScanRepository(string path, Func<string, Repository> openRepository,
-        Func<Repository, GitCliResult>? readSplitStatus = null)
+        Func<Repository, GitCliResult>? readGitStatus = null)
     {
         var item = new RepositorySweepItem { Path = path };
         try
         {
             using var repository = openRepository(path);
-            item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository, readSplitStatus);
+            item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository, readGitStatus);
             item.UnpushedBranches = CollectUnpushedBranches(repository);
             item.StashCount = repository.Stashes.Count();
         }
@@ -53,7 +53,7 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         return item;
     }
 
-    static List<string> CollectDirtyTrackedFiles(Repository repository, Func<Repository, GitCliResult>? readSplitStatus)
+    static List<string> CollectDirtyTrackedFiles(Repository repository, Func<Repository, GitCliResult>? readGitStatus)
     {
         const FileStatus trackedChanges =
             FileStatus.NewInIndex |
@@ -68,6 +68,12 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
             FileStatus.Unreadable |
             FileStatus.Conflicted;
 
+        // LibGit2 disagrees with Git about submodule ignore precedence, so Git answers for those.
+        if (SubmoduleIgnoreSettings.AreDeclared(repository))
+        {
+            return CollectGitStatusDirtyTrackedFiles(repository, readGitStatus);
+        }
+
         RepositoryStatus status;
         try
         {
@@ -75,7 +81,7 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         }
         catch (LibGit2SharpException exception) when (SplitRepositoryIndex.IsUnsupported(exception))
         {
-            return CollectSplitIndexDirtyTrackedFiles(repository, readSplitStatus);
+            return CollectGitStatusDirtyTrackedFiles(repository, readGitStatus);
         }
 
         return [.. status
@@ -89,13 +95,13 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
     [GeneratedRegex(@"\G(?:(?:[RC][^\x00]|[^\x00][RC]) (?<path>[^\x00]+)\x00[^\x00]+\x00|[^RC\x00]{2} (?<path>[^\x00]+)\x00)")]
     private static partial Regex TrackedStatusPattern();
 
-    static List<string> CollectSplitIndexDirtyTrackedFiles(Repository repository,
-        Func<Repository, GitCliResult>? readSplitStatus)
+    static List<string> CollectGitStatusDirtyTrackedFiles(Repository repository,
+        Func<Repository, GitCliResult>? readGitStatus)
     {
-        var result = readSplitStatus?.Invoke(repository) ?? ReadSplitStatus(repository);
+        var result = readGitStatus?.Invoke(repository) ?? ReadGitStatus(repository);
         if (!result.Succeeded)
         {
-            throw new InvalidOperationException("Git could not retrieve status for the split index.");
+            throw new InvalidOperationException("Git could not retrieve status.");
         }
 
         var matches = TrackedStatusPattern().Matches(result.Output);
@@ -103,7 +109,7 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         var consumedLength = lastMatch == null ? 0 : lastMatch.Index + lastMatch.Length;
         if (consumedLength != result.Output.Length)
         {
-            throw new InvalidOperationException("Git returned unrecognized status output for the split index.");
+            throw new InvalidOperationException("Git returned unrecognized status output.");
         }
 
         return [.. matches
@@ -112,25 +118,11 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
             .Order(StringComparer.Ordinal)];
     }
 
-    static GitCliResult ReadSplitStatus(Repository repository)
-    {
-        var config = GitCli.RunQuiet(repository, "config", "--get", "diff.ignoreSubmodules");
-        var ignore = config.Succeeded ? config.Output.Trim().ToLowerInvariant() : string.Empty;
-        List<string> arguments = ["--no-optional-locks", "status", "--porcelain=v1", "-z",
-            "--renames", "--untracked-files=no"];
-        // An explicit "all" also hides staged gitlinks; Git's configured default keeps them.
-        if (ignore != "all")
-        {
-            arguments.Add(ignore switch
-            {
-                "dirty" => "--ignore-submodules=dirty",
-                "untracked" => "--ignore-submodules=untracked",
-                _ => "--ignore-submodules=none"
-            });
-        }
-
-        return GitCli.RunStatus(repository, [.. arguments]);
-    }
+    // No ignore flag: Git resolves --ignore-submodules over submodule.<name>.ignore in
+    // config over .gitmodules over diff.ignoreSubmodules, and keeps staged gitlinks visible.
+    static GitCliResult ReadGitStatus(Repository repository) =>
+        GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+            "--renames", "--untracked-files=no");
 
     static List<UnpushedBranchInfo> CollectUnpushedBranches(Repository repository)
     {

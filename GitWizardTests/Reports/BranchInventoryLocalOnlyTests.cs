@@ -143,6 +143,58 @@ public class BranchInventoryLocalOnlyTests
         }
     }
 
+    [TestCase(false, "includeIf.onbranch:main.path", "extra.config", "[user]\n\tname = Other\n", null,
+        TestName = "Scan_ConditionalInclude_WithoutBranchRemotes_TreatsBranchesAsUntracked")]
+    [TestCase(true, "includeIf.onbranch:main.path", "valueless.config", "[branch \"feature\"]\n\tremote\n", null,
+        TestName = "Scan_ConditionalInclude_WithValuelessBranchRemote_ClearsTracking")]
+    [TestCase(true, "includeIf.hasconfig:remote.*.url:**.path", "broken.config", "[broken\n",
+        "Could not read branch remotes from effective Git configuration.",
+        TestName = "Scan_ConditionalInclude_WithMalformedIncludedConfig_ReportsError")]
+    public void Scan_ConditionalInclude_HandlesEffectiveBranchRemoteEdgeCases(
+        bool pushFeatureToOrigin,
+        string includeCondition,
+        string includeFile,
+        string includeContent,
+        string? expectedError)
+    {
+        using var scenario = GitScenarioRepo.Create();
+        if (pushFeatureToOrigin)
+        {
+            scenario.AddOrigin();
+        }
+
+        scenario.NewBranch("feature");
+        scenario.Commit("feature.txt", "published", "feature commit");
+        if (pushFeatureToOrigin)
+        {
+            scenario.Git("push", "-q", "-u", "origin", "feature");
+            scenario.Commit("feature.txt", "local", "local feature commit");
+        }
+
+        scenario.Checkout("main");
+        File.WriteAllText(Path.Combine(scenario.Path, ".git", includeFile), includeContent);
+        scenario.Git("config", "--add", includeCondition, includeFile);
+
+        var repository = BranchInventoryReport.Scan([scenario.Path]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.Error, Is.EqualTo(expectedError));
+            if (expectedError != null)
+            {
+                Assert.That(repository.Branches, Is.Empty);
+            }
+            else
+            {
+                var feature = repository.Branches.Single();
+                Assert.That(feature.Name, Is.EqualTo("feature"));
+                Assert.That(feature.HasUpstream, Is.False);
+                Assert.That(feature.UpstreamBranch, Is.Null);
+                Assert.That(feature.AheadOfUpstream, Is.Zero);
+            }
+        }
+    }
+
     [Test]
     public void LocalOnly_KeepsUnpushedUnmergedBranchAndDropsMergedOrPushedOnes()
     {

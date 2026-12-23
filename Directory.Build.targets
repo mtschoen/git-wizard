@@ -97,14 +97,15 @@
   </Target>
 
   <!-- (2b) Linux native lib - same idea, from the fixed CMake binary dir. Missing .so is a
-       WARNING, not an error: the managed-only build (and the whole test suite) runs fine without
-       native on Linux. Steps that need the runtime native (publish artifacts, preview) build it first. -->
+       MESSAGE, not a warning (warnings fail the build): the managed-only build (and the whole test
+       suite) runs fine without native on Linux. Steps that need the runtime native (publish artifacts, preview) build it first. -->
   <Target Name="CopyMFTLibNativeLinux" AfterTargets="Build"
           Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(TargetFramework)' != '' And $([MSBuild]::IsOSPlatform('Linux'))">
     <ItemGroup>
       <_MFTLibNativeSo Include="$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so" />
     </ItemGroup>
-    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')"
+    <Message Condition="!Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')"
+             Importance="high"
              Text="libMFTLibNative.so not found (external/MFTLib/build/linux). Managed-only build proceeds; to build the native: cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release &amp;&amp; cmake --build external/MFTLib/build/linux" />
     <Copy SourceFiles="@(_MFTLibNativeSo)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
           Condition="Exists('$(MSBuildThisFileDirectory)external/MFTLib/build/linux/libMFTLibNative.so')" />

@@ -232,8 +232,9 @@ public partial class GitWizardRepository
                 return;
             }
 
-            var trackedTip = ResolveTrackedBranch(repository, head)?.Tip;
-            if (trackedTip == null)
+            var tracked = ResolveTrackedBranch(repository, head);
+            var trackedTip = tracked?.Tip;
+            if (trackedTip == null || tracked is { IsRemote: true } && !IsStillOnRemote(tracked))
             {
                 return;
             }

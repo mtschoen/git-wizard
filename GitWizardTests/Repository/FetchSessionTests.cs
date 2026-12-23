@@ -17,8 +17,8 @@ public class FetchSessionTests
             return new GitCliResult(false, string.Empty, ExitCode: 128);
         });
 
-        var first = session.Fetch("checkout", CommonDirectory);
-        var second = session.Fetch("linked-worktree", CommonDirectory);
+        var first = session.Fetch("checkout", CommonDirectory).Failure;
+        var second = session.Fetch("linked-worktree", CommonDirectory).Failure;
 
         using (Assert.EnterMultipleScope())
         {
@@ -34,7 +34,19 @@ public class FetchSessionTests
     {
         var session = new FetchSession(FetchPrompting.Interactive, (_, _, _) => new GitCliResult(false, string.Empty, TimedOut: timedOut));
 
-        Assert.That(session.Fetch("checkout", CommonDirectory), Is.EqualTo(expected));
+        Assert.That(session.Fetch("checkout", CommonDirectory).Failure, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Fetch_WhenTheRemotesCannotSayWhatWasDeleted_IsAFailure()
+    {
+        var session = new FetchSession(FetchPrompting.Interactive,
+            (_, _, _) => new GitCliResult(true, string.Empty), _ => null);
+
+        var outcome = session.Fetch("checkout", CommonDirectory);
+
+        Assert.That(outcome.Failure,
+            Is.EqualTo("Fetch failed: could not ask the remotes which branches were deleted"));
     }
 
     [TestCase(null, false)]

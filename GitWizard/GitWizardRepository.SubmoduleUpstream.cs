@@ -12,7 +12,8 @@ public partial class GitWizardRepository
     /// there is no such branch to compare against, or the comparison cannot be made: an unmade
     /// comparison is never healthy. Nothing is fetched.
     /// </summary>
-    internal static void CheckStaleUpstream(Repository repository, string path, ObjectId indexCommit, SubmoduleHealthInfo info)
+    internal static void CheckStaleUpstream(Repository repository, string path, ObjectId indexCommit, SubmoduleHealthInfo info,
+        Func<Branch, bool>? isOnRemote = null)
     {
         try
         {
@@ -34,7 +35,7 @@ public partial class GitWizardRepository
                 var remoteName = remotes.FirstOrDefault(remote => remote.Name == "origin")?.Name
                     ?? remotes.FirstOrDefault()?.Name;
                 var defaultBranch = remoteName != null
-                    ? BaseBranchResolver.ResolveRemoteDefault(submoduleRepo, remoteName)
+                    ? BaseBranchResolver.ResolveRemoteDefault(submoduleRepo, remoteName, isOnRemote)
                     : null;
                 var gitLinkSha = indexCommit.Sha;
                 if (defaultBranch?.Tip is not { } tip)

@@ -275,7 +275,11 @@ public partial class GitWizardRepository
                     var workDirCommit = splitIndex == null
                         ? submodule?.WorkDirCommitId
                         : ReadSplitIndexSubmoduleHead(workingDirectory, checkoutPath);
-                    EvaluateCheckedOutSubmodule(repository, checkoutPath, splitCommit ?? submodule?.IndexCommitId, workDirCommit, info);
+                    // The submodule's refresh ran first, so it knows which of its tracking refs are gone.
+                    GitWizardRepository? refreshed = null;
+                    Submodules?.TryGetValue(SubmoduleKey(workingDirectory, checkoutPath), out refreshed);
+                    EvaluateCheckedOutSubmodule(repository, checkoutPath, splitCommit ?? submodule?.IndexCommitId, workDirCommit, info,
+                        refreshed == null ? null : refreshed.IsStillOnRemote);
                 }
                 else
                 {
@@ -340,7 +344,7 @@ public partial class GitWizardRepository
     }
 
     static void EvaluateCheckedOutSubmodule(Repository repository, string path, ObjectId? indexCommit,
-        ObjectId? workDirCommit, SubmoduleHealthInfo info)
+        ObjectId? workDirCommit, SubmoduleHealthInfo info, Func<Branch, bool>? isOnRemote)
     {
         // No checked-out commit means the submodule was never initialized
         // (e.g. cloned without --recursive).
@@ -369,7 +373,7 @@ public partial class GitWizardRepository
         // If it is, the submodule is in an inconsistent state and we skip stale-upstream analysis.
         if (indexCommit != null)
         {
-            CheckStaleUpstream(repository, path, indexCommit, info);
+            CheckStaleUpstream(repository, path, indexCommit, info, isOnRemote);
         }
     }
 

@@ -1,3 +1,5 @@
+using LibGit2Sharp;
+
 namespace GitWizardTests.TestSupport;
 
 /// <summary>
@@ -70,6 +72,30 @@ sealed class FetchScenario : IDisposable
         Git(Superproject, "worktree", "add", "-q", "-b", "feature", worktree);
         Git(worktree, "submodule", "update", "--init", "--recursive");
         return worktree;
+    }
+
+    /// <summary>Push one commit on a new "feature" branch, then leave HEAD detached on it with no local branch.</summary>
+    public static void PushFeatureAndDetach(string checkout)
+    {
+        Git(checkout, "checkout", "-q", "-b", "feature");
+        Commit(checkout, "feature work");
+        Git(checkout, "push", "-q", "origin", "feature");
+        Git(checkout, "checkout", "-q", "--detach");
+        Git(checkout, "branch", "-q", "-D", "feature");
+    }
+
+    /// <summary>Delete a branch in the named remote, as a forge does; no clone is told.</summary>
+    public void DeleteRemoteBranch(string remoteName, string branch) =>
+        Git(RemotePath(remoteName), "branch", "-q", "-D", branch);
+
+    /// <summary>Rename the named remote's default branch, as a forge does.</summary>
+    public void RenameRemoteDefault(string remoteName, string from, string to) =>
+        Git(RemotePath(remoteName), "branch", "-q", "-m", from, to);
+
+    public static bool HasRef(string checkout, string canonicalName)
+    {
+        using var repository = new Repository(checkout);
+        return repository.Refs[canonicalName] != null;
     }
 
     string RemotePath(string name) => Path.Combine(_directory.Path, $"remote-{name}.git");

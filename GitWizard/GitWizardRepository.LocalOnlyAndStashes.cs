@@ -124,11 +124,7 @@ public partial class GitWizardRepository
 
             var filter = new CommitFilter { IncludeReachableFrom = walkTips };
 
-            var remoteTips = repository.Branches
-                .Where(branch => branch.IsRemote)
-                .Select(branch => branch.Tip)
-                .Where(tip => tip != null)
-                .ToList();
+            var remoteTips = RemoteTips(repository);
             if (remoteTips.Count > 0)
             {
                 filter.ExcludeReachableFrom = remoteTips;
@@ -160,7 +156,7 @@ public partial class GitWizardRepository
         Branch? baseBranch = null;
         try
         {
-            baseBranch = BaseBranchResolver.Resolve(repository);
+            baseBranch = BaseBranchResolver.Resolve(repository, IsStillOnRemote);
             CollectBranches(repository, allBranches, baseBranch);
         }
         catch (Exception exception)

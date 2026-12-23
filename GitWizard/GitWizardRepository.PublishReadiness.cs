@@ -51,7 +51,7 @@ public partial class GitWizardRepository
             var remotes = repository.Network.Remotes;
             var remoteName = remotes.FirstOrDefault(remote => remote.Name == "origin")?.Name
                 ?? remotes.FirstOrDefault()?.Name;
-            if (remoteName == null || BaseBranchResolver.ResolveRemoteDefault(repository, remoteName) is not { } defaultBranch)
+            if (remoteName == null || BaseBranchResolver.ResolveRemoteDefault(repository, remoteName, IsStillOnRemote) is not { } defaultBranch)
             {
                 return;
             }
@@ -66,13 +66,9 @@ public partial class GitWizardRepository
         }
     }
 
-    static bool IsOnRemoteTrackingRef(Repository repository, Commit commit)
+    bool IsOnRemoteTrackingRef(Repository repository, Commit commit)
     {
-        var remoteTips = repository.Branches
-            .Where(branch => branch.IsRemote)
-            .Select(branch => branch.Tip)
-            .Where(tip => tip != null)
-            .ToList();
+        var remoteTips = RemoteTips(repository);
         if (remoteTips.Count == 0)
         {
             return false;

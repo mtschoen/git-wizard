@@ -9,14 +9,34 @@ internal static partial class GitCli
     internal static GitCliResult RunNonInteractiveInDirectory(string workingDirectory, int timeoutMilliseconds,
         string[] arguments)
     {
+        return RunCore(null, logNonZeroExit: false, arguments,
+            new InvocationOptions(WorkingDirectory: workingDirectory, TimeoutMilliseconds: timeoutMilliseconds,
+                DiscardOutput: true, Environment: NonInteractiveEnvironmentFor(workingDirectory)));
+    }
+
+    static Dictionary<string, string> NonInteractiveEnvironmentFor(string workingDirectory)
+    {
         // Exits non-zero when unset, which leaves the output empty.
         var configured = RunCore(null, logNonZeroExit: false, ["config", "--get", "core.sshCommand"],
             new InvocationOptions(WorkingDirectory: workingDirectory));
-        var environment = NonInteractiveEnvironment(Environment.GetEnvironmentVariable("GIT_SSH_COMMAND"),
+        return NonInteractiveEnvironment(Environment.GetEnvironmentVariable("GIT_SSH_COMMAND"),
             configured.Succeeded ? configured.Output.Trim() : null, Environment.GetEnvironmentVariable("GIT_SSH"));
+    }
+
+    /// <summary>
+    /// Run git for its output, in English so fixed spellings in it can be read, and with nothing to
+    /// answer a prompt when <paramref name="prompting"/> says so.
+    /// </summary>
+    internal static GitCliResult RunRemoteQuery(string workingDirectory, int timeoutMilliseconds,
+        FetchPrompting prompting, string[] arguments)
+    {
+        var environment = prompting == FetchPrompting.NonInteractive
+            ? NonInteractiveEnvironmentFor(workingDirectory)
+            : [];
+        environment["LC_ALL"] = "C";
         return RunCore(null, logNonZeroExit: false, arguments,
             new InvocationOptions(WorkingDirectory: workingDirectory, TimeoutMilliseconds: timeoutMilliseconds,
-                DiscardOutput: true, Environment: environment));
+                RawOutput: true, Environment: environment));
     }
 
     /// <summary>

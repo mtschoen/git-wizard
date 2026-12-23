@@ -18,7 +18,13 @@ public static class BaseBranchResolver
     /// <c>origin/develop</c>, then local main/master/develop, then the checked-out branch.
     /// Returns null for a detached HEAD with none of those.
     /// </summary>
-    public static Branch? Resolve(Repository repository, string? explicitName = null)
+    public static Branch? Resolve(Repository repository, string? explicitName = null) =>
+        Resolve(repository, explicitName, isOnRemote: null);
+
+    internal static Branch? Resolve(Repository repository, Func<Branch, bool> isOnRemote) =>
+        Resolve(repository, explicitName: null, isOnRemote);
+
+    static Branch? Resolve(Repository repository, string? explicitName, Func<Branch, bool>? isOnRemote)
     {
         ArgumentNullException.ThrowIfNull(repository);
 
@@ -27,7 +33,7 @@ public static class BaseBranchResolver
             return named;
         }
 
-        return ResolveRemoteDefault(repository, "origin") ?? ResolveLocalDefault(repository);
+        return ResolveRemoteDefault(repository, "origin", isOnRemote) ?? ResolveLocalDefault(repository);
     }
 
     /// <summary>
@@ -67,19 +73,23 @@ public static class BaseBranchResolver
     /// <summary>
     /// The default branch of <paramref name="remoteName"/> as the remote-tracking refs have it:
     /// the target of its <c>HEAD</c>, then its main, master or develop. Local branches are never
-    /// consulted. Returns null when none of those exist.
+    /// consulted, and a branch <paramref name="isOnRemote"/> says is gone is passed over. Returns
+    /// null when none of those exist.
     /// </summary>
-    internal static Branch? ResolveRemoteDefault(Repository repository, string remoteName)
+    internal static Branch? ResolveRemoteDefault(Repository repository, string remoteName,
+        Func<Branch, bool>? isOnRemote = null)
     {
         if (repository.Refs[$"refs/remotes/{remoteName}/HEAD"] is SymbolicReference { Target: { } target }
-            && repository.Branches[target.CanonicalName] is { Tip: not null } headTarget)
+            && repository.Branches[target.CanonicalName] is { Tip: not null } headTarget
+            && isOnRemote?.Invoke(headTarget) != false)
         {
             return headTarget;
         }
 
         foreach (var name in DefaultNames)
         {
-            if (repository.Branches[$"refs/remotes/{remoteName}/{name}"] is { Tip: not null } candidate)
+            if (repository.Branches[$"refs/remotes/{remoteName}/{name}"] is { Tip: not null } candidate
+                && isOnRemote?.Invoke(candidate) != false)
             {
                 return candidate;
             }

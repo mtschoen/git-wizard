@@ -26,7 +26,7 @@ public class IndexVolumeChangeSourceCapacityTests
         GitWizardLog.TypedLogMethod = (message, type) => messages.Add((message, type));
         try
         {
-            await using var harness = await IndexVolumeChangeSourceFaultTests.FaultHarness.StartAsync('X', 'Y');
+            await using var harness = await FaultHarness.StartAsync('X', 'Y');
             int[] notifications = [0];
             var warningNotified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             harness.Source.CapacityWarningsChanged += () =>
@@ -75,7 +75,7 @@ public class IndexVolumeChangeSourceCapacityTests
     [Test]
     public async Task WatchStartedOnAFlaggedBlock_WarnsAboutThatDriveOnly()
     {
-        await using var harness = await IndexVolumeChangeSourceFaultTests.FaultHarness.StartAsync(['X', 'Y'], null,
+        await using var harness = await FaultHarness.StartAsync(['X', 'Y'], null,
             async indices =>
             {
                 // A direct apply flags and skips without notifying: the block is flagged before any watch exists.
@@ -99,7 +99,7 @@ public class IndexVolumeChangeSourceCapacityTests
     [Test]
     public async Task RescanOfTheDrive_ClearsItsWarningAndLeavesTheOtherDrive()
     {
-        await using var harness = await IndexVolumeChangeSourceFaultTests.FaultHarness.StartAsync('X', 'Y');
+        await using var harness = await FaultHarness.StartAsync('X', 'Y');
         await PublishUnstorableRecordAsync(harness);
         await harness.WhenAsync(() => harness.Source.CurrentCapacityWarnings.Count == 1);
 
@@ -119,7 +119,7 @@ public class IndexVolumeChangeSourceCapacityTests
         }
     }
 
-    static async Task PublishUnstorableRecordAsync(IndexVolumeChangeSourceFaultTests.FaultHarness harness)
+    static async Task PublishUnstorableRecordAsync(FaultHarness harness)
     {
         await harness.Scripted.WatchFor('X').PublishBatchAsync([
             PackedIndexFixture.Entry(60, 6, "before", SyntheticJournalReason.FileCreate),

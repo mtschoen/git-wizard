@@ -183,9 +183,11 @@ public static partial class Program
     {
         report.Run ??= new ReportRunSummary();
         var filteredReport = ApplyFilter(runConfiguration, report);
+        var unreadablePaths = FindUnreadableExplicitPaths(runConfiguration, filteredReport);
+        var exitCode = ReportNeedsAttention(filteredReport) || unreadablePaths.Count > 0 ? 1 : 0;
         if (GitWizardLog.SilentMode || runConfiguration.Silent)
         {
-            return ReportNeedsAttention(filteredReport) ? 1 : 0;
+            return exitCode;
         }
 
         if (runConfiguration.Json)
@@ -195,9 +197,22 @@ public static partial class Program
         }
         else
         {
-            ReportTextFormatter.Write(stdout, filteredReport, fromCache);
+            ReportTextFormatter.Write(stdout, filteredReport, fromCache, unreadablePaths);
         }
-        return ReportNeedsAttention(filteredReport) ? 1 : 0;
+        return exitCode;
+    }
+
+    static List<(string Path, RepositoryHealthFinding Finding)> FindUnreadableExplicitPaths(
+        RunConfiguration runConfiguration, GitWizardReport report)
+    {
+        if (string.IsNullOrEmpty(runConfiguration.PathsArgument))
+        {
+            return [];
+        }
+
+        return [.. RepositoryHealthFindings.FindUnreadablePaths(report)
+            .Where(entry => string.IsNullOrEmpty(runConfiguration.FilterPattern) ||
+                            MatchesFilter(entry.Path, runConfiguration.FilterPattern))];
     }
 
     /// <summary>
@@ -328,7 +343,8 @@ public static partial class Program
     {
         foreach (var kvp in report.Repositories)
         {
-            if (kvp.Value.HasPendingChanges || kvp.Value.LocalOnlyCommits || kvp.Value.BehindRemoteCount > 0)
+            if (kvp.Value.HasPendingChanges || kvp.Value.LocalOnlyCommits || kvp.Value.BehindRemoteCount > 0 ||
+                RepositoryHealthFindings.Find(kvp.Value).Any())
             {
                 return true;
             }

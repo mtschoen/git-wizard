@@ -35,12 +35,12 @@ In a shell where nobody can answer an elevation prompt, pass `--no-mft`.
 ## Reading a run
 
 - Capture stdout only; diagnostics go to stderr. Over SSH: `ssh -- "$host" 'git-wizard --sweep --minified' > "$host-sweep.json"`.
-- Check the exit code before the JSON. `0` means a complete report and says nothing about findings: a sweep that lists unpushed branches still exits `0`. `5` means partial discovery: read-only inventory commands (`--sweep`, `tags`, `branches`, dry-run `prune`) include a top-level `Discovery` summary (`MissingSearchPaths`, `FailedRoots`) in JSON, while `--scan-only` prints a plain path list. In both cases stderr names what could not be searched. `3` means inventory found nothing usable, or an ordinary report or `prune --apply` refused an incomplete discovery. `--scan-only` exits `1` when discovery is unusable; the ordinary report (no subcommand, no `--sweep`) exits `1` when a repository needs attention.
+- Check the exit code before the JSON. `0` means a complete report and says nothing about findings: a sweep that lists unpushed branches still exits `0`. `5` means partial discovery: read-only inventory commands (`--sweep`, `tags`, `branches`, dry-run `prune`) include a top-level `Discovery` summary (`MissingSearchPaths`, `FailedRoots`) in JSON, while `--scan-only` prints a plain path list. In both cases stderr names what could not be searched. `3` means inventory found nothing usable, or an ordinary report or `prune --apply` refused an incomplete discovery. `--scan-only` exits `1` when discovery is unusable; the ordinary report (no subcommand, no `--sweep`) exits `1` when a repository needs attention, has an unhealthy submodule, or could not be read.
 - Each command has its own shape. Sweep and branches have `Repositories`; prune has `Candidates`, `Errors` and `Applied`.
 - stderr can run to hundreds of kilobytes of stack traces. `grep 'Discovery error'` finds the lines that matter.
 - Validate before summarizing: `jq -e '.SchemaVersion and (.Repositories | type == "array")'` for sweep and branches, `.Candidates` for prune.
 - A per-repository `Error` means that repository was not audited. Report it as incomplete, not clean.
-- A path in `--paths` that does not exist does not fail the run. Compare the repositories in the output with the list you passed.
+- A `--paths` entry that does not exist or is not a repository makes the ordinary report exit `1` and print it as `unknown`. Sweep, branches and prune do not fail for it: compare the repositories in the output with the list you passed.
 - Sweep, branches and prune do not fetch: their comparisons use cached remote-tracking refs from each repository's last fetch. Say so, and never fetch across the fleet without explicit approval. `tags` instead queries configured remotes live with `git ls-remote --tags`; a failed query leaves tag existence unknown, not absent.
 
 ## When a machine-wide run exits 5 or 3

@@ -8,6 +8,11 @@ public class GitWizardSummary
     public int Stale { get; set; }
     public int MergedBranches { get; set; }
     public int BehindRemote { get; set; }
+    public int UnhealthySubmodules { get; set; }
+
+    /// <summary>Repositories, and unreadable paths, with a state that could not be determined.</summary>
+    public int Unknown { get; set; }
+
     public List<AttentionItem> NeedingAttention { get; set; } = [];
 
     public static GitWizardSummary FromReport(GitWizardReport report)
@@ -56,12 +61,34 @@ public class GitWizardSummary
                 reasons.Add($"index-needs-refresh ({indexReason})");
             }
 
-            if (reasons.Count > 0)
+            // A failed refresh leaves these unset or stale, so neither is claimed either way.
+            if (repository.RefreshError is null)
+            {
+                if (repository.IsDetachedHead)
+                {
+                    reasons.Add("detached-head");
+                }
+
+                if (!repository.IsPublishReady)
+                {
+                    reasons.Add("not-publish-ready");
+                }
+            }
+
+            var findings = RepositoryHealthFindings.Find(repository).ToList();
+            summary.UnhealthySubmodules += findings.Count(finding => finding.Kind == RepositoryHealthFindingKind.UnhealthySubmodule);
+            if (findings.Any(finding => finding.Kind == RepositoryHealthFindingKind.Unknown))
+            {
+                summary.Unknown++;
+            }
+
+            if (reasons.Count > 0 || findings.Count > 0)
             {
                 summary.NeedingAttention.Add(new AttentionItem
                 {
                     Path = path,
-                    Reasons = reasons
+                    Reasons = reasons,
+                    Findings = [.. findings.Select(finding => finding.Description)]
                 });
             }
         }
@@ -74,4 +101,7 @@ public class AttentionItem
 {
     public string Path { get; set; } = string.Empty;
     public List<string> Reasons { get; set; } = [];
+
+    /// <summary>Findings that each take a line of their own in the text report.</summary>
+    public List<string> Findings { get; set; } = [];
 }

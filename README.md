@@ -32,8 +32,10 @@ On first run, configure your search paths in Settings. GitWizard will scan those
 
 The default CLI report prints a human-readable attention overview listing the repositories that need attention,
 followed by one run summary (created, refreshed and skipped callback counts) and any
-ordering warnings. Dirty, unpushed, stale, merged-branch, behind-remote and index-needs-refresh reasons are
-shown. Use `git-wizard --json > report.json` for a strict JSON report, or add
+ordering warnings. Dirty, unpushed, stale, merged-branch, behind-remote, index-needs-refresh, detached-head and
+not-publish-ready reasons are shown. Each unhealthy submodule, and each state that could not be determined
+(worded `unknown`), takes a line of its own naming the repository, the submodule and the reason.
+Use `git-wizard --json > report.json` for a strict JSON report, or add
 `--minified` for compact JSON. Progress and verbose debug logging use stderr during
 report execution; report warnings are retained in the report's `run.warnings` array.
 Reports saved with `--save-path` are JSON, and `--silent` suppresses successful console
@@ -41,6 +43,18 @@ output without suppressing saved run metadata. `--no-refresh` uses the cached re
 and its run metadata when available; on a cache miss it generates a report. Automation
 commands (`--sweep`, `tags`, `branches`, `remotes`, `contains`, `prune`) emit JSON and
 accept `--minified` for compact output.
+
+The report exits `1` when any repository in it (submodules and linked worktrees included) has:
+
+| Finding | Exit |
+|---------|------|
+| Pending changes, unpushed commits or behind its remote (the repository itself) | `1` |
+| An unhealthy submodule (uninitialized, wrong ref, missing from the index or `.gitmodules`, behind upstream) | `1` |
+| A refresh that failed, or a submodule with no remote default branch to compare against (`unknown`) | `1` |
+| A `--paths` entry that does not exist or is not a git repository (`unknown`) | `1` |
+| Only detached HEAD, not publish ready, stale or merged branches | `0` |
+
+The other codes are in the [exit code reference](docs/report-schema.md#exit-codes).
 
 Before pushing source changes, run `bash tools/ci-preflight.sh --all` to execute
 the host's shared CI gates. See [local CI preflight](docs/ci-and-release.md#local-ci-preflight) for

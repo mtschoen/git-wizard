@@ -2,14 +2,29 @@ namespace GitWizard.CLI;
 
 static class ReportTextFormatter
 {
-    internal static void Write(TextWriter writer, GitWizardReport report, bool cached)
+    internal static void Write(TextWriter writer, GitWizardReport report, bool cached,
+        IReadOnlyCollection<(string Path, RepositoryHealthFinding Finding)>? unreadablePaths = null)
     {
+        unreadablePaths ??= [];
         var summary = GitWizardSummary.FromReport(report);
         var heading = cached ? "Cached report" : "Repositories";
-        writer.WriteLine($"{heading}: {summary.TotalRepositories}; dirty={summary.Dirty} unpushed={summary.Unpushed} stale={summary.Stale} merged-branches={summary.MergedBranches} behind-remote={summary.BehindRemote}");
+        writer.WriteLine($"{heading}: {summary.TotalRepositories}; dirty={summary.Dirty} unpushed={summary.Unpushed} stale={summary.Stale} merged-branches={summary.MergedBranches} behind-remote={summary.BehindRemote} unhealthy-submodules={summary.UnhealthySubmodules} unknown={summary.Unknown + unreadablePaths.Count}");
         foreach (var item in summary.NeedingAttention)
         {
-            writer.WriteLine($"{item.Path}: {string.Join(", ", item.Reasons)}");
+            if (item.Reasons.Count > 0)
+            {
+                writer.WriteLine($"{item.Path}: {string.Join(", ", item.Reasons)}");
+            }
+
+            foreach (var finding in item.Findings)
+            {
+                writer.WriteLine($"{item.Path}: {finding}");
+            }
+        }
+
+        foreach (var (path, finding) in unreadablePaths)
+        {
+            writer.WriteLine($"{path}: {finding.Description}");
         }
 
         WriteRun(writer, report.Run ?? new ReportRunSummary());

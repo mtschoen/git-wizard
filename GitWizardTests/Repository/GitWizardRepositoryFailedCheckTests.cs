@@ -148,6 +148,16 @@ public class GitWizardRepositoryFailedCheckTests
     }
 
     [Test]
+    public void RefreshPublishReadiness_Failing_RecordsRefreshError()
+    {
+        var repository = new GitWizardRepository("/unused");
+
+        repository.RefreshPublishReadiness(null!);
+
+        AssertFailedCheck(repository);
+    }
+
+    [Test]
     public void RefreshStashes_Failing_RecordsRefreshError()
     {
         var repository = new GitWizardRepository("/unused");
@@ -193,6 +203,7 @@ public class GitWizardRepositoryFailedCheckTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule(SubmodulePath);
+        fixture.AddOriginRemoteAndPush();
         var repository = Refresh(fixture);
         var submodule = repository.Submodules!.Values.Single()!;
         Assert.That(repository.IsPublishReady, Is.True, "precondition: nothing wrong yet");

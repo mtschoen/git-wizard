@@ -223,7 +223,7 @@ public class ReportHealthExitCodeTests
     }
 
     [TestCase(false, "stale, not-publish-ready", TestName = "FeatureBranch_IsListedButExitsZero")]
-    [TestCase(true, "stale, detached-head, not-publish-ready", TestName = "DetachedHead_IsListedButExitsZero")]
+    [TestCase(true, "stale, detached-head", TestName = "DetachedHead_IsListedButExitsZero")]
     public async Task DetachedHeadAndPublishReadiness_AreTextOnly(bool detached, string reasons)
     {
         using var repository = TempRepoFixture.CreateWithInitialCommit();
@@ -243,7 +243,7 @@ public class ReportHealthExitCodeTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.Zero);
-            Assert.That(output, Does.Contain($"{repository.Path}: {reasons}"));
+            Assert.That(output, Does.Contain($"{repository.Path}: {reasons}{Environment.NewLine}"));
         }
     }
 

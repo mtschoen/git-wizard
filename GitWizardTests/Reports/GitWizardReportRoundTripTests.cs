@@ -163,6 +163,9 @@ public class GitWizardReportRoundTripTests
             BehindRemoteCount = 0,
         };
         SetProperty(ready, nameof(GitWizardRepository.DefaultBranch), "main");
+        SetProperty(ready, nameof(GitWizardRepository.RemoteDefaultBranch), "main");
+        SetProperty(ready, nameof(GitWizardRepository.ContainsRemoteDefaultBranch), true);
+        SetProperty(ready, nameof(GitWizardRepository.IsHeadOnRemote), true);
         report.Repositories["/repos/publish-ready"] = ready;
     }
 

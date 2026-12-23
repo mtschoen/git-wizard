@@ -219,6 +219,7 @@ public class RepositoryPruneViewModelTests
     public void PublishReadyFilter_MatchesOnlyPublishReadyRepositories()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
         var ready = new GitWizardRepository(fixture.Path);
         ready.Refresh();
 

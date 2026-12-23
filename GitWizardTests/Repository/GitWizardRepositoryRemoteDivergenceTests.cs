@@ -137,13 +137,13 @@ public class GitWizardRepositoryRemoteDivergenceTests
     }
 
     [Test]
-    public void IsPublishReady_CleanOnDefaultBranch_NoBehind_IsTrue()
+    public void IsPublishReady_CleanWithNoRemote_IsFalse()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         var repo = new GitWizardRepository(fixture.Path);
         repo.Refresh();
 
-        Assert.That(repo.IsPublishReady, Is.True);
+        Assert.That(repo.IsPublishReady, Is.False, "nothing shows these commits were ever pushed");
     }
 
     [Test]
@@ -201,7 +201,7 @@ public class GitWizardRepositoryRemoteDivergenceTests
     }
 
     [Test]
-    public void IsPublishReady_DetachedHead_IsFalse()
+    public void IsPublishReady_DetachedHeadWithNoRemote_IsFalse()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.DetachHead();
@@ -209,7 +209,7 @@ public class GitWizardRepositoryRemoteDivergenceTests
         repo.Refresh();
 
         Assert.That(repo.IsPublishReady, Is.False,
-            "A detached HEAD means CurrentBranch won't match DefaultBranch.");
+            "A detached HEAD is ready only when a remote proves it was pushed.");
     }
 
     [Test]

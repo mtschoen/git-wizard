@@ -308,7 +308,11 @@ public partial class GitWizardRepository
         }
 
         Step(() => RefreshBranchDivergence(repository, allBranches));
-        Step(() => RefreshRemoteDivergence(repository));
+        Step(() =>
+        {
+            RefreshRemoteDivergence(repository);
+            RefreshPublishReadiness(repository);
+        });
         Step(() => RefreshAuthorEmailsAndRecentCommits(repository));
         PhaseObserverForTesting?.Invoke(phaseIndex);
         cancellationToken.ThrowIfCancellationRequested();

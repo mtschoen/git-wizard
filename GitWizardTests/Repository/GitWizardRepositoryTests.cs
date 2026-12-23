@@ -296,6 +296,7 @@ public class GitWizardRepositoryTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddInitializedSubmodule("external/libfoo");
+        fixture.AddOriginRemoteAndPush();
 
         var repository = new GitWizardRepository(fixture.Path);
         repository.Refresh();

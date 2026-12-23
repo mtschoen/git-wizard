@@ -14,6 +14,7 @@ public enum SubmoduleHealthStatus
     MissingFromIndex = 3,
     MissingFromGitmodules = 4,
     StaleUpstream = 5,
+    UpstreamUnknown = 6,
 }
 
 public class SubmoduleHealthInfo

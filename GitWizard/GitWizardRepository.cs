@@ -103,7 +103,7 @@ public partial class GitWizardRepository
     /// True when this checkout is safe to publish from: no pending changes, not behind its
     /// upstream remote, currently on the default branch, and all initialized submodules are
     /// healthy and up-to-date. A submodule with any health issue
-    /// (Uninitialized, WrongRef, StaleUpstream) or pending changes makes this false;
+    /// (Uninitialized, WrongRef, StaleUpstream, UpstreamUnknown, ...) or pending changes makes this false;
     /// submodules of submodules are recursed.
     /// Purely derived from other already-serialized fields (not its own stored/private-set
     /// field), so it is correct for a report deserialized from the cache and for one

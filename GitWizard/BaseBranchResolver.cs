@@ -27,7 +27,7 @@ public static class BaseBranchResolver
             return named;
         }
 
-        return ResolveRemoteDefault(repository) ?? ResolveLocalDefault(repository);
+        return ResolveRemoteDefault(repository, "origin") ?? ResolveLocalDefault(repository);
     }
 
     /// <summary>
@@ -64,9 +64,14 @@ public static class BaseBranchResolver
                 branch.IsRemote && branch.FriendlyName.EndsWith($"/{name}", StringComparison.OrdinalIgnoreCase));
     }
 
-    static Branch? ResolveRemoteDefault(Repository repository)
+    /// <summary>
+    /// The default branch of <paramref name="remoteName"/> as the remote-tracking refs have it:
+    /// the target of its <c>HEAD</c>, then its main, master or develop. Local branches are never
+    /// consulted. Returns null when none of those exist.
+    /// </summary>
+    internal static Branch? ResolveRemoteDefault(Repository repository, string remoteName)
     {
-        if (repository.Refs["refs/remotes/origin/HEAD"] is SymbolicReference { Target: { } target }
+        if (repository.Refs[$"refs/remotes/{remoteName}/HEAD"] is SymbolicReference { Target: { } target }
             && repository.Branches[target.CanonicalName] is { Tip: not null } headTarget)
         {
             return headTarget;
@@ -74,7 +79,7 @@ public static class BaseBranchResolver
 
         foreach (var name in DefaultNames)
         {
-            if (repository.Branches[$"origin/{name}"] is { IsRemote: true, Tip: not null } candidate)
+            if (repository.Branches[$"refs/remotes/{remoteName}/{name}"] is { Tip: not null } candidate)
             {
                 return candidate;
             }

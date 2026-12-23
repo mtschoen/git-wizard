@@ -67,31 +67,6 @@ public class GitWizardSubmoduleFailureTests
     }
 
     [Test]
-    public void Refresh_DetachedSubmoduleWithoutAnyBranchTip_ReportsHealthyWithZeroBehind()
-    {
-        using var fixture = TempRepoFixture.CreateWithInitialCommit();
-        fixture.AddSubmoduleBehindUpstream(SubmodulePath, commitsBehind: 1);
-        var submoduleDirectory = Path.Combine(fixture.Path, SubmodulePath);
-        using (var submodule = new Repository(submoduleDirectory))
-        {
-            foreach (var branch in submodule.Branches.Where(branch => !branch.IsCurrentRepositoryHead).ToList())
-            {
-                submodule.Branches.Remove(branch);
-            }
-        }
-
-        var repo = new GitWizardRepository(fixture.Path);
-        repo.Refresh();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(repo.RefreshError, Is.Null);
-            Assert.That(repo.HasSubmoduleIssues, Is.False);
-            Assert.That(repo.SubmoduleHealth, Is.Empty);
-        }
-    }
-
-    [Test]
     public void Refresh_GitLinkObjectDisappearsAfterChildRefresh_SkipsUpstreamComparison()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -128,8 +103,8 @@ public class GitWizardSubmoduleFailureTests
         string parentSha;
         using (var submodule = new Repository(submoduleDirectory))
         {
-            var defaultBranch = submodule.Branches.Single(branch => !branch.IsRemote);
-            parentSha = defaultBranch.Tip.Parents.Single().Sha;
+            var remoteDefault = BaseBranchResolver.ResolveRemoteDefault(submodule, "origin")!;
+            parentSha = remoteDefault.Tip.Parents.Single().Sha;
         }
 
         var repo = new GitWizardRepository(fixture.Path)

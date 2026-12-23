@@ -5,10 +5,11 @@ namespace GitWizard;
 public partial class GitWizardRepository
 {
     /// <summary>
-    /// Resolve the default branch from the submodule repository itself (not the parent) and
-    /// compare its tip - falling back to the remote-tracking branch if the checkout is detached
-    /// at the gitlink - against the gitlink commit, recording <see cref="SubmoduleHealthStatus.StaleUpstream"/>
-    /// when the submodule's upstream has moved on without the superproject's pointer.
+    /// Compare the gitlink commit against the default branch of the submodule's remote ("origin",
+    /// else the first remote) as its remote-tracking refs have it, wherever the submodule's local
+    /// branches sit. Records <see cref="SubmoduleHealthStatus.StaleUpstream"/> when that branch has
+    /// commits the gitlink does not, and <see cref="SubmoduleHealthStatus.UpstreamUnknown"/> when
+    /// there is no such branch to compare against. Nothing is fetched.
     /// </summary>
     static void CheckStaleUpstream(Repository repository, string path, ObjectId indexCommit, SubmoduleHealthInfo info)
     {
@@ -22,24 +23,23 @@ public partial class GitWizardRepository
 
             try
             {
-                var defaultBranch = submoduleRepo != null ? ResolveDefaultBranch(submoduleRepo) : null;
-                var tip = defaultBranch?.Tip;
-                var gitLinkSha = indexCommit.Sha;
-
-                // If the default branch tip is the same as the gitlink (detached at gitlink),
-                // try the remote-tracking branch instead, since the remote may have advanced.
-                if (tip != null && tip.Sha == gitLinkSha)
+                if (submoduleRepo == null)
                 {
-                    var defaultBranchName = defaultBranch?.FriendlyName ?? "main";
-                    // Prefer "origin", fall back to the first available remote (null if there is none).
-                    var remoteName = submoduleRepo?.Network.Remotes.FirstOrDefault(r => r.Name == "origin")?.Name
-                        ?? submoduleRepo?.Network.Remotes.FirstOrDefault()?.Name;
-                    var remoteBranch = remoteName != null ? submoduleRepo?.Branches[$"{remoteName}/{defaultBranchName}"] : null;
-                    tip = remoteBranch?.Tip;
+                    return;
                 }
 
-                if (tip == null || submoduleRepo == null)
+                var remotes = submoduleRepo.Network.Remotes;
+                var remoteName = remotes.FirstOrDefault(remote => remote.Name == "origin")?.Name
+                    ?? remotes.FirstOrDefault()?.Name;
+                var defaultBranch = remoteName != null
+                    ? BaseBranchResolver.ResolveRemoteDefault(submoduleRepo, remoteName)
+                    : null;
+                var gitLinkSha = indexCommit.Sha;
+                if (defaultBranch?.Tip is not { } tip)
                 {
+                    info.Status = SubmoduleHealthStatus.UpstreamUnknown;
+                    info.Issues.Add(
+                        $"'{path}' has no remote default branch to compare against, so whether the superproject-recorded pointer ({Shorten(gitLinkSha)}) is stale is unknown");
                     return;
                 }
 
@@ -60,7 +60,7 @@ public partial class GitWizardRepository
 
                 info.Status = SubmoduleHealthStatus.StaleUpstream;
                 info.Issues.Add(
-                    $"'{path}' is behind upstream by {info.BehindUpstreamCount} commit(s) - the superproject-recorded pointer ({Shorten(gitLinkSha)}) is stale relative to the submodule's default branch ({Shorten(tip.Sha)})");
+                    $"'{path}' is behind upstream by {info.BehindUpstreamCount} commit(s) - the superproject-recorded pointer ({Shorten(gitLinkSha)}) is stale relative to the submodule's default branch {defaultBranch.FriendlyName} ({Shorten(tip.Sha)})");
             }
             finally
             {

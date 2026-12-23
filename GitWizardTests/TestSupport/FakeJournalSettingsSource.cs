@@ -168,7 +168,7 @@ sealed class FakeJournalSettingsSource : IVolumeChangeSource, IVolumeChangeDiagn
         Settings[volume.Letter] = result;
         var outcome = ForcedGrowthOutcome ?? (appliedMaximumSize <= current.MaximumSize
             ? UsnJournalGrowthOutcome.Unchanged
-            : ClassifyGrowthOutcome(exceedsMaximumRecommended, allowAboveMaximumRecommendedSize));
+            : ClassifyGrowthOutcome(appliedMaximumSize, effectiveMaximumSize, exceedsMaximumRecommended, allowAboveMaximumRecommendedSize));
         return new UsnJournalGrowthResult
         {
             Outcome = outcome,
@@ -178,10 +178,20 @@ sealed class FakeJournalSettingsSource : IVolumeChangeSource, IVolumeChangeDiagn
         };
     }
 
+    // MFTLib asks Windows for the target rounded up to a whole MiB, and judges a shortfall against that.
     static UsnJournalGrowthOutcome ClassifyGrowthOutcome(
+        long appliedMaximumSize,
+        long effectiveMaximumSize,
         bool exceedsMaximumRecommended,
         bool allowAboveMaximumRecommendedSize)
     {
+        const long alignment = 1024L * 1024;
+        var askedMaximumSize = (effectiveMaximumSize + alignment - 1) / alignment * alignment;
+        if (appliedMaximumSize < askedMaximumSize)
+        {
+            return UsnJournalGrowthOutcome.GrewLessThanRequested;
+        }
+
         if (!exceedsMaximumRecommended)
         {
             return UsnJournalGrowthOutcome.GrewAsRequested;

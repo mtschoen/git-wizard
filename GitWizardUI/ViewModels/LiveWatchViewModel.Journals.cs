@@ -67,9 +67,9 @@ public sealed partial class LiveWatchViewModel
             return false;
         }
 
-        if (warning.LastGrowthOutcome == UsnJournalGrowthOutcome.Unchanged)
+        if (warning.KeptSizeReason is { } keptSizeReason)
         {
-            refusalMessage = warning.FormatUnchangedReason();
+            refusalMessage = keptSizeReason;
             return false;
         }
 
@@ -160,7 +160,8 @@ public sealed partial class LiveWatchViewModel
                 !updatedWarning.HasGrowAction && !updatedWarning.CanGrowAboveMaximumRecommended,
             UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget =>
                 !updatedWarning.HasGrowAction && !updatedWarning.CanGrowAboveMaximumRecommended,
-            UsnJournalGrowthOutcome.Unchanged => false
+            UsnJournalGrowthOutcome.Unchanged => false,
+            UsnJournalGrowthOutcome.GrewLessThanRequested => updatedWarning.ReachesGrowthTarget
         };
 #pragma warning restore CS8524
 

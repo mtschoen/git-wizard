@@ -259,6 +259,7 @@ sealed class BlockBrokerFixture : IAsyncDisposable
         var outcome = ClassifyGrowthOutcome(
             appliedMaximumSize,
             currentMaximumSize,
+            effectiveMaximumSize,
             exceedsMaximumRecommended,
             allowAboveMaximumRecommendedSize);
         return new UsnJournalGrowthResult
@@ -277,12 +278,18 @@ sealed class BlockBrokerFixture : IAsyncDisposable
     static UsnJournalGrowthOutcome ClassifyGrowthOutcome(
         long appliedMaximumSize,
         long currentMaximumSize,
+        long effectiveMaximumSize,
         bool exceedsMaximumRecommended,
         bool allowAboveMaximumRecommendedSize)
     {
         if (appliedMaximumSize <= currentMaximumSize)
         {
             return UsnJournalGrowthOutcome.Unchanged;
+        }
+
+        if (appliedMaximumSize < effectiveMaximumSize)
+        {
+            return UsnJournalGrowthOutcome.GrewLessThanRequested;
         }
 
         if (!exceedsMaximumRecommended)

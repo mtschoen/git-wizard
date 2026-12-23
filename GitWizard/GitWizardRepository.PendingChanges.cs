@@ -14,6 +14,12 @@ public partial class GitWizardRepository
     /// </summary>
     [JsonIgnore] internal bool HasTrackedPendingChanges { get; private set; }
 
+    /// <summary>
+    /// True when the latest refresh read the pending changes, whatever its other checks did. A parent
+    /// counts a submodule's changes on this, so an unrelated failed check does not hide them.
+    /// </summary>
+    [JsonIgnore] internal bool PendingChangesChecked { get; private set; }
+
     bool _statusFallbackLogged;
 
     internal void RefreshPendingChangesStatus(Repository repository, bool deepRefresh,
@@ -81,6 +87,7 @@ public partial class GitWizardRepository
                     path => (status[path].State & StagedSubmoduleChanges) != 0);
                 StatusTimeSeconds = MeasureSeconds(clock, startTimestamp);
                 UseCliStatus = false;
+                PendingChangesChecked = true;
             }
             finally
             {
@@ -114,6 +121,7 @@ public partial class GitWizardRepository
                 AddStagedSubmoduleChangesToPendingChanges(repository,
                     path => status.UntrackedPaths.Contains($"{path}/"), _ => false, splitIndex);
                 StatusTimeSeconds = MeasureSeconds(clock, startTimestamp);
+                PendingChangesChecked = true;
                 return true;
             }
             catch (FormatException)

@@ -67,7 +67,7 @@ public class GitWizardSubmoduleFailureTests
     }
 
     [Test]
-    public void Refresh_GitLinkObjectDisappearsAfterChildRefresh_SkipsUpstreamComparison()
+    public void Refresh_GitLinkObjectDisappearsAfterChildRefresh_UpstreamIsUnknown()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddSubmoduleBehindUpstream(SubmodulePath, commitsBehind: 1);
@@ -89,13 +89,15 @@ public class GitWizardSubmoduleFailureTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(repo.RefreshError, Is.Null);
-            Assert.That(repo.HasSubmoduleIssues, Is.False);
-            Assert.That(repo.SubmoduleHealth, Is.Empty);
+            Assert.That(repo.HasSubmoduleIssues, Is.True);
+            Assert.That(repo.SubmoduleHealth.Values.Single().Status,
+                Is.EqualTo(SubmoduleHealthStatus.UpstreamUnknown));
+            Assert.That(repo.IsPublishReady, Is.False);
         }
     }
 
     [Test]
-    public void Refresh_DivergenceObjectDisappearsAfterChildRefresh_UpstreamFailureDoesNotFailParent()
+    public void Refresh_DivergenceObjectDisappearsAfterChildRefresh_UpstreamIsUnknownWithoutFailingParent()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
         fixture.AddSubmoduleBehindUpstream(SubmodulePath, commitsBehind: 2);
@@ -123,8 +125,10 @@ public class GitWizardSubmoduleFailureTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(repo.RefreshError, Is.Null);
-            Assert.That(repo.HasSubmoduleIssues, Is.False);
-            Assert.That(repo.SubmoduleHealth, Is.Empty);
+            Assert.That(repo.HasSubmoduleIssues, Is.True);
+            Assert.That(repo.SubmoduleHealth.Values.Single().Status,
+                Is.EqualTo(SubmoduleHealthStatus.UpstreamUnknown));
+            Assert.That(repo.IsPublishReady, Is.False);
         }
     }
 

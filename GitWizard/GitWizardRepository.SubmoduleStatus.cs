@@ -14,7 +14,7 @@ public partial class GitWizardRepository
     /// parent, the way Git reports a submodule with new commits or modified content, unless the
     /// submodule's <c>ignore</c> setting hides that kind of change. An uninitialized or missing
     /// submodule contributes no working-tree changes. Must run after the parent's own status step.
-    /// Cached children only contribute after a successful refresh this pass.
+    /// Cached children only contribute when their pending changes were read this pass.
     /// </summary>
     void AddModifiedSubmodulesToPendingChanges(Repository repository, HashSet<string> refreshedKeys)
     {

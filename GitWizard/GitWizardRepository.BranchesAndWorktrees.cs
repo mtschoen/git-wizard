@@ -180,7 +180,7 @@ public partial class GitWizardRepository
             }
             catch (Exception exception)
             {
-                GitWizardLog.LogException(exception, $"Exception collecting branch {branch.FriendlyName} for {WorkingDirectory}");
+                LogRepositoryException(exception, $"Exception collecting branch {branch.FriendlyName} for {WorkingDirectory}");
             }
         }
 
@@ -207,7 +207,7 @@ public partial class GitWizardRepository
     /// behind-remote signal. Left at 0/0 for a detached HEAD or a branch with no upstream (mirrors
     /// <c>HasUpstream</c> on <see cref="BranchInfo"/>: no tracking branch means nothing to compare).
     /// </summary>
-    void RefreshRemoteDivergence(Repository repository)
+    internal void RefreshRemoteDivergence(Repository repository)
     {
         BehindRemoteCount = 0;
         AheadOfRemoteCount = 0;
@@ -237,7 +237,7 @@ public partial class GitWizardRepository
         }
         catch (Exception exception)
         {
-            GitWizardLog.LogException(exception, $"Exception computing remote divergence for {WorkingDirectory}");
+            LogRepositoryException(exception, $"Exception computing remote divergence for {WorkingDirectory}");
         }
     }
 

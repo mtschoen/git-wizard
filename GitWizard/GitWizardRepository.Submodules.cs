@@ -99,9 +99,9 @@ public partial class GitWizardRepository
 
                 try
                 {
-                    var outcome = submoduleRepository.RefreshWithOutcome(updateHandler,
+                    submoduleRepository.RefreshWithOutcome(updateHandler,
                         sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken));
-                    if (outcome == RepositoryRefreshOutcome.Success && submoduleRepository.RefreshError == null)
+                    if (submoduleRepository.PendingChangesChecked)
                     {
                         refreshedKeys.Add(path);
                     }

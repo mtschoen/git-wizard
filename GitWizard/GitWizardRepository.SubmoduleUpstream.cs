@@ -9,9 +9,10 @@ public partial class GitWizardRepository
     /// else the first remote) as its remote-tracking refs have it, wherever the submodule's local
     /// branches sit. Records <see cref="SubmoduleHealthStatus.StaleUpstream"/> when that branch has
     /// commits the gitlink does not, and <see cref="SubmoduleHealthStatus.UpstreamUnknown"/> when
-    /// there is no such branch to compare against. Nothing is fetched.
+    /// there is no such branch to compare against, or the comparison cannot be made: an unmade
+    /// comparison is never healthy. Nothing is fetched.
     /// </summary>
-    static void CheckStaleUpstream(Repository repository, string path, ObjectId indexCommit, SubmoduleHealthInfo info)
+    internal static void CheckStaleUpstream(Repository repository, string path, ObjectId indexCommit, SubmoduleHealthInfo info)
     {
         try
         {
@@ -25,6 +26,7 @@ public partial class GitWizardRepository
             {
                 if (submoduleRepo == null)
                 {
+                    MarkUpstreamUnknown(info, $"'{path}' cannot be opened as a repository, so whether the superproject-recorded pointer ({Shorten(indexCommit.Sha)}) is stale is unknown");
                     return;
                 }
 
@@ -37,8 +39,7 @@ public partial class GitWizardRepository
                 var gitLinkSha = indexCommit.Sha;
                 if (defaultBranch?.Tip is not { } tip)
                 {
-                    info.Status = SubmoduleHealthStatus.UpstreamUnknown;
-                    info.Issues.Add(
+                    MarkUpstreamUnknown(info,
                         $"'{path}' has no remote default branch to compare against, so whether the superproject-recorded pointer ({Shorten(gitLinkSha)}) is stale is unknown");
                     return;
                 }
@@ -48,6 +49,8 @@ public partial class GitWizardRepository
                 var gitLinkInSubmodule = submoduleRepo.Lookup<Commit>(indexCommit.Sha);
                 if (gitLinkInSubmodule == null)
                 {
+                    MarkUpstreamUnknown(info,
+                        $"'{path}' does not have the superproject-recorded commit ({Shorten(gitLinkSha)}), so whether that pointer is stale is unknown");
                     return;
                 }
 
@@ -70,6 +73,14 @@ public partial class GitWizardRepository
         catch (Exception exception)
         {
             GitWizardLog.LogException(exception, $"Exception computing behind-upstream divergence for submodule '{path}' in {repository.Info.WorkingDirectory}");
+            MarkUpstreamUnknown(info,
+                $"'{path}' could not be compared with its remote default branch ({exception.Message}), so whether the superproject-recorded pointer is stale is unknown");
         }
+    }
+
+    static void MarkUpstreamUnknown(SubmoduleHealthInfo info, string issue)
+    {
+        info.Status = SubmoduleHealthStatus.UpstreamUnknown;
+        info.Issues.Add(issue);
     }
 }

@@ -148,7 +148,7 @@ public partial class GitWizardRepository
         catch (Exception exception)
         {
             _localOnlyTipShas = null;
-            GitWizardLog.LogException(exception, $"Exception counting local-only commits for {WorkingDirectory}");
+            LogRepositoryException(exception, $"Exception counting local-only commits for {WorkingDirectory}");
         }
     }
 
@@ -162,7 +162,7 @@ public partial class GitWizardRepository
         }
         catch (Exception exception)
         {
-            GitWizardLog.LogException(exception, $"Exception collecting branches for {WorkingDirectory}");
+            LogRepositoryException(exception, $"Exception collecting branches for {WorkingDirectory}");
         }
 
         RefreshStashes(repository, baseBranch?.Tip);
@@ -190,7 +190,7 @@ public partial class GitWizardRepository
         }
         catch (Exception exception)
         {
-            GitWizardLog.LogException(exception, $"Exception inventorying stashes for {WorkingDirectory}");
+            LogRepositoryException(exception, $"Exception inventorying stashes for {WorkingDirectory}");
         }
     }
 }

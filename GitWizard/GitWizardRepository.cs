@@ -100,44 +100,6 @@ public partial class GitWizardRepository
     [JsonInclude] public DateTimeOffset? LastFetchTime { get; internal set; }
 
     /// <summary>
-    /// True when this checkout is safe to publish from: no pending changes, not behind its
-    /// upstream remote, currently on the default branch, and all initialized submodules are
-    /// healthy and up-to-date. A submodule with any health issue
-    /// (Uninitialized, WrongRef, StaleUpstream, UpstreamUnknown, ...) or pending changes makes this false;
-    /// submodules of submodules are recursed.
-    /// Purely derived from other already-serialized fields (not its own stored/private-set
-    /// field), so it is correct for a report deserialized from the cache and for one
-    /// refreshed in-process.
-    /// </summary>
-    public bool IsPublishReady =>
-        !HasPendingChanges && BehindRemoteCount == 0 &&
-        !string.IsNullOrEmpty(CurrentBranch) && CurrentBranch == DefaultBranch &&
-        IsSubmodulePublishReady();
-
-    bool IsSubmodulePublishReady()
-    {
-        if (SubmoduleHealth.Values.Any(health => health.Status != SubmoduleHealthStatus.Healthy))
-        {
-            return false;
-        }
-
-        if (Submodules == null)
-        {
-            return true;
-        }
-
-        foreach (var sub in Submodules.Values)
-        {
-            if (sub?.IsSubmodulePublishReady() == false)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
     /// Test-only seam invoked at each phase boundary inside <see cref="Refresh"/> with the
     /// zero-based index of the phase about to run, in execution order. The cancellation and
     /// interleaving tests reuse this hook, so it stays minimal: one integer, no payload.
@@ -238,6 +200,7 @@ public partial class GitWizardRepository
     {
         var cancellationToken = sizeContext.CancellationToken;
         _refreshOutcome = RepositoryRefreshOutcome.Success;
+        PendingChangesChecked = false;
         if (string.IsNullOrEmpty(WorkingDirectory) || !Directory.Exists(WorkingDirectory))
         {
             _refreshOutcome = RepositoryRefreshOutcome.TransientFailure;

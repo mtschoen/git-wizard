@@ -37,4 +37,35 @@ public class LocalFilesSandboxTests
         }
         Assert.That(Environment.GetEnvironmentVariable("GITWIZARD_HOME"), Is.EqualTo(previous));
     }
+
+    [Test]
+    public async Task DisposeRemovesHomeWhoseLogFileIsOpen()
+    {
+        var previousCallback = LocalFiles.LocalEntryCreated;
+        var logOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Release any writer another fixture left open, so the next record opens a file in the sandbox.
+        GitWizardLog.CloseCurrentLogFile();
+        string home;
+        try
+        {
+            using var sandbox = new LocalFilesSandbox();
+            home = sandbox.Path;
+            var logFolder = LocalFiles.GetLogFolderPath();
+            LocalFiles.LocalEntryCreated = () =>
+            {
+                if (Directory.Exists(logFolder) && Directory.EnumerateFiles(logFolder).Any())
+                {
+                    logOpened.TrySetResult();
+                }
+            };
+            GitWizardLog.LogException(new InvalidOperationException("synthetic failure"));
+            await logOpened.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        }
+        finally
+        {
+            LocalFiles.LocalEntryCreated = previousCallback;
+        }
+
+        Assert.That(Directory.Exists(home), Is.False);
+    }
 }

@@ -45,6 +45,13 @@ public class GlobalTestSetup
             ? Path.Combine(userProfile, ".GitWizardTestHome", Guid.NewGuid().ToString("N"))
             : Path.Combine(explicitIsolatedHome, Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// The names of the sandbox homes still present under <paramref name="runRoot"/>. Every
+    /// <see cref="LocalFilesSandbox"/> removes its own, so any left when the assembly finishes is a leak.
+    /// </summary>
+    internal static IReadOnlyList<string> LeftoverHomes(string runRoot) =>
+        [.. Directory.EnumerateDirectories(runRoot, LocalFilesSandbox.HomePrefix + "*").Select(home => Path.GetFileName(home))];
+
     [OneTimeSetUp]
     public void RedirectDataDirForWholeAssembly()
     {
@@ -68,8 +75,8 @@ public class GlobalTestSetup
     {
         // Release the open log-file handle GitWizardLog keeps in the data dir, then remove the temp
         // home and the TempDirectory run root. Cleanup is best-effort and reports what it could not delete:
-        // a still-locked file must not fail the whole run (a thrown
-        // OneTimeTearDown makes `dotnet test` exit non-zero and reds CI even with every test passing).
+        // a still-locked file must not fail the whole run. The one deliberate failure is a sandbox home
+        // that outlived its fixture: a thrown OneTimeTearDown makes `dotnet test` exit non-zero.
         // GITWIZARD_HOME is deliberately NOT restored to null: unsetting it would re-expose ~/.GitWizard
         // to any shutdown finalizers or lingering threads in the dying moments of the test process.
         GitWizardLog.CloseCurrentLogFile();
@@ -78,6 +85,12 @@ public class GlobalTestSetup
             TempDirectoryCleanup.DeleteOrReport(_home);
         }
 
+        var leftovers = LeftoverHomes(TempDirectory.RunRoot);
         TempDirectory.DeleteRunRoot();
+        if (leftovers.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The test run left {leftovers.Count} sandbox home folders behind: {string.Join(", ", leftovers)}");
+        }
     }
 }

@@ -3,7 +3,9 @@ namespace GitWizardTests.TestSupport;
 
 sealed class LocalFilesSandbox : IDisposable
 {
-    readonly TempDirectory _directory = new("GitWizardHome-");
+    internal const string HomePrefix = "GitWizardHome-";
+
+    readonly TempDirectory _directory = new(HomePrefix);
     readonly string? _previousHome = Environment.GetEnvironmentVariable("GITWIZARD_HOME");
     bool _disposed;
     public string Path => _directory.Path;

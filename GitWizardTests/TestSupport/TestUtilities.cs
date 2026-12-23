@@ -43,6 +43,9 @@ public static class TestUtilities
             return;
         }
 
+        // The log writer keeps its file open, which on Windows blocks the delete. Closing after the redirect
+        // above means a record still queued is written to the assembly home, not back into this directory.
+        GitWizardLog.CloseCurrentLogFile();
         TempDirectoryCleanup.DeleteOrReport(temp);
     }
 

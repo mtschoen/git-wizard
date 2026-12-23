@@ -188,7 +188,7 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
         _ = RunSearchDebounceAsync(token);
     }
 
-    async Task RunSearchDebounceAsync(CancellationToken token)
+    internal async Task RunSearchDebounceAsync(CancellationToken token)
     {
         try
         {
@@ -200,9 +200,16 @@ public sealed partial class RepositoryListViewModel : INotifyPropertyChanged, ID
             return;
         }
 
-        // ApplyFilterAndGrouping marshals its rebuild and swap onto the UI thread, so it is safe
-        // to invoke from this thread-pool continuation.
-        ApplyFilterAndGrouping();
+        // Cancellation alone does not retire a pass: the timer can fire before the cancellation
+        // callbacks reach the delay, and a keystroke can arrive after it fired. Keystrokes cancel on
+        // the UI thread, so the token is checked there, immediately before the rebuild.
+        _ui.Post(() =>
+        {
+            if (!token.IsCancellationRequested)
+            {
+                ApplyFilterAndGrouping();
+            }
+        });
     }
 
     // suppressAnchorCapture: true only for CompleteRefresh's own final sorted-rebuild call. The

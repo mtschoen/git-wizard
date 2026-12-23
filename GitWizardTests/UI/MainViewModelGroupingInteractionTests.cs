@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -89,6 +90,68 @@ public class MainViewModelGroupingInteractionTests
                 "Rapid keystrokes must coalesce into a single filter/grouping pass.");
             Assert.That(vm.RepositoryList.SearchText, Is.EqualTo("abc"));
         }
+    }
+
+    // A superseded delay's timer can fire after its token is cancelled but before the cancellation
+    // callbacks reach the delay, so the delay completes successfully. That pass must still not run.
+    [Test]
+    public async Task SearchDebounce_TimerFiresBeforeCancellationCallbacks_RunsNoFilterPass()
+    {
+        var clock = new FakeTimeProvider();
+        var vm = TestViewModels.Create(timeProvider: clock);
+        var swapCount = new StrongBox<int>(0);
+        vm.RepositoryList.AfterRepositoriesSwap = () => swapCount.Value++;
+        using var superseded = new CancellationTokenSource();
+        var pass = vm.RepositoryList.RunSearchDebounceAsync(superseded.Token);
+
+        // Callbacks run newest first, so this one holds back the one the delay registered.
+        var callbackStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseCallback = new ManualResetEventSlim();
+        await using var registration = superseded.Token.Register(static state =>
+        {
+            var (started, release, testToken) = ((TaskCompletionSource, ManualResetEventSlim, CancellationToken))state!;
+            started.TrySetResult();
+            release.Wait(testToken);
+        }, (callbackStarted, releaseCallback, TestContext.CurrentContext.CancellationToken));
+        var cancellation = superseded.CancelAsync();
+        await callbackStarted.Task;
+
+        try
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(200));
+            await pass;
+
+            Assert.That(swapCount.Value, Is.Zero, "A superseded debounce pass must not filter.");
+        }
+        finally
+        {
+            releaseCallback.Set();
+            await cancellation;
+        }
+    }
+
+    // The delay can also expire first, leaving its pass queued for the UI thread when the next
+    // keystroke arrives. Only the newer keystroke's pass may run.
+    [Test]
+    public async Task SearchText_KeystrokeWhilePassIsQueued_RunsOnlyTheNewerPass()
+    {
+        var dispatcher = new QueuedUiDispatcher(isOnUiThread: false);
+        var clock = new FakeTimeProvider();
+        var vm = TestViewModels.Create(dispatcher: dispatcher, timeProvider: clock);
+        dispatcher.Drain();
+        var swapCount = new StrongBox<int>(0);
+        vm.RepositoryList.AfterRepositoriesSwap = () => swapCount.Value++;
+
+        vm.RepositoryList.SearchText = "a";
+        clock.Advance(TimeSpan.FromMilliseconds(200));
+        await dispatcher.WhenQueuedAsync(1);
+        vm.RepositoryList.SearchText = "ab";
+        dispatcher.Drain();
+        Assert.That(swapCount.Value, Is.Zero, "The pass for the replaced text must not run.");
+
+        clock.Advance(TimeSpan.FromMilliseconds(200));
+        await dispatcher.DrainUntilAsync(() => swapCount.Value > 0);
+        Assert.That(swapCount.Value, Is.EqualTo(1));
     }
 
     // The sidebar buttons carry their FilterType/GroupMode in Tag and the code-behind routes a

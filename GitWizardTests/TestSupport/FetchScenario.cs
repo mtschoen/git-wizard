@@ -62,6 +62,20 @@ sealed class FetchScenario : IDisposable
         Git(seed, "push", "-q", "origin", "HEAD:main");
     }
 
+    /// <summary>
+    /// Advance lib and pin the superproject to the new tip with the submodule detached there, which
+    /// leaves the submodule's local main older than the pointer. Everything is pushed.
+    /// </summary>
+    public void PinSubmoduleToRemoteTip()
+    {
+        Advance("lib");
+        Git(Submodule, "fetch", "-q");
+        Git(Submodule, "checkout", "-q", "--detach", "origin/main");
+        Git(Superproject, "add", "lib");
+        Commit(Superproject, "move the lib pointer");
+        Git(Superproject, "push", "-q", "origin", "HEAD:main");
+    }
+
     /// <summary>Delete the named remote, so every later fetch from it fails.</summary>
     public void RemoveRemote(string remoteName) => TempDirectory.DeleteTree(RemotePath(remoteName));
 

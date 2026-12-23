@@ -110,6 +110,15 @@ function Get-MatrixRows {
         @{ Name = 'report-fetch'; Arguments = @('--no-mft', '--fetch', '--paths', '{clean}'); Contains = @('Repositories: 1', 'Last fetch: oldest less than a minute ago') }
         @{ Name = 'report-fetch-no-refresh-refused'; Arguments = @('--no-mft', '--fetch', '--no-refresh'); ExitCode = 2; Contains = @('--fetch applies only'); Probe = $true }
 
+        @{ Name = 'help-check'; Arguments = @('check', '--help'); Contains = @('Usage: git-wizard check') }
+        @{ Name = 'help-check-short'; Arguments = @('check', '-h'); Contains = @('Usage: git-wizard check') }
+        @{ Name = 'check-ready'; Arguments = @('check', '{clean}'); Contains = @(': ready') }
+        @{ Name = 'check-not-ready'; Arguments = @('check', '{dirty}', '--verbose'); ExitCode = 1; Contains = @(': not ready', 'uncommitted changes') }
+        @{ Name = 'check-verbose-short'; Arguments = @('check', '{clean}', '-v'); Contains = @(': ready') }
+        @{ Name = 'check-silent'; Arguments = @('check', '{dirty}', '--silent'); ExitCode = 1; NotContains = @('not ready') }
+        @{ Name = 'check-silent-short'; Arguments = @('check', '{dirty}', '-s'); ExitCode = 1; NotContains = @('not ready') }
+        @{ Name = 'check-no-path-refused'; Arguments = @('check'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
+
         @{ Name = 'sweep'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}'); Contains = @('"DirtyTrackedFiles"', '"StashCount": 1'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'sweep-minified'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}', '--minified'); Contains = @('"StashCount":1'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'merge'; Arguments = @('--no-mft', '--merge', '--paths', '{dirty}', '--save-path', '{out}/report.json'); Verify = (New-MatrixFileCheck '{out}/report.json') }

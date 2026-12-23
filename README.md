@@ -328,6 +328,14 @@ git-wizard --paths /work/product --fetch
 
 Without `--fetch`, no remote is asked: a remote-tracking ref counts as pushed even if its branch has been deleted on the remote since, and `LastFetchTime` does not say that deletions were checked. With or without `--fetch`, the text report states how old the oldest comparison is (`Last fetch: oldest 40 days ago (<path>)`), counts entries git has no record of fetching as unknown, and names submodules behind their upstream. The times come from git's `FETCH_HEAD`, so a fetch you ran yourself counts.
 
+### Is this checkout ready to ship?
+
+```bash
+git-wizard check /work/product
+```
+
+`check` fetches the checkout and its submodules, then prints `ready`, `not ready` or `unknown` with the reasons. It exits 0 only when ready, so a release script can use it as a gate. It does not touch the cached report. See [CLI options](docs/cli-options.md#ready-to-ship-check) for the rule.
+
 ### Machine-readable safety sweep
 
 Use the focused sweep mode before travel, migration, or machine maintenance:

@@ -61,6 +61,7 @@ public class AgentInstructionsTests
     [TestCase("tags")]
     [TestCase("branches")]
     [TestCase("prune")]
+    [TestCase("check")]
     public void DocumentedFlags_CoverParserAndHelp(string command)
     {
         var documented = Read("docs/cli-options.md");

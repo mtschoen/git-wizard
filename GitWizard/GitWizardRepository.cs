@@ -19,7 +19,7 @@ public partial class GitWizardRepository
 
     [JsonInclude] public string? WorkingDirectory { get; private set; }
     [JsonInclude] public string? CurrentBranch { get; internal set; }
-    [JsonInclude] public bool IsDetachedHead { get; private set; }
+    [JsonInclude] public bool IsDetachedHead { get; internal set; }
     [JsonInclude] public bool HasPendingChanges { get; internal set; }
     [JsonInclude] public int NumberOfPendingChanges { get; private set; }
     [JsonInclude] public bool IsWorktree { get; internal set; }

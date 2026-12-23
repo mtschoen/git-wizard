@@ -76,6 +76,11 @@ sealed record RunConfiguration
     public IReadOnlyList<string> ContainsRevisions { get; init; } = [];
 
     /// <summary>
+    /// The checkout the check command judges.
+    /// </summary>
+    public string CheckPath { get; init; } = string.Empty;
+
+    /// <summary>
     /// Base branch to compare against in the branches inventory command (null means each
     /// repository's default branch).
     /// </summary>

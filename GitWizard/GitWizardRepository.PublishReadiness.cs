@@ -9,13 +9,13 @@ public partial class GitWizardRepository
     /// The default branch of the remote ("origin", else the first remote), by its short name, as the
     /// remote-tracking refs have it. Null when there is no such branch, so nothing is proven.
     /// </summary>
-    [JsonInclude] public string? RemoteDefaultBranch { get; private set; }
+    [JsonInclude] public string? RemoteDefaultBranch { get; internal set; }
 
     /// <summary>True when HEAD contains the tip of <see cref="RemoteDefaultBranch"/>.</summary>
-    [JsonInclude] public bool ContainsRemoteDefaultBranch { get; private set; }
+    [JsonInclude] public bool ContainsRemoteDefaultBranch { get; internal set; }
 
     /// <summary>True when the HEAD commit is reachable from a remote-tracking ref, so it has been pushed.</summary>
-    [JsonInclude] public bool IsHeadOnRemote { get; private set; }
+    [JsonInclude] public bool IsHeadOnRemote { get; internal set; }
 
     /// <summary>
     /// True when this checkout is safe to publish from, which every part has to prove:

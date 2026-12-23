@@ -508,6 +508,8 @@ function Assert-MatrixRowScope {
     }
     $withoutDiscovery = @('-h', '-?', '--help', '--version', '--db-size', '--index-cache-status', '--clear-index-cache')
     foreach ($name in $names) { if ($name -in $withoutDiscovery) { return } }
+    # check judges the one checkout it is given and never discovers.
+    if ($arguments.Count -gt 0 -and $arguments[0] -ceq 'check') { return }
     if ('--no-mft' -notin $names) {
         throw "Matrix row '$($Row.Name)' is unscoped: a discovering command without --no-mft scans the real drives and elevates."
     }

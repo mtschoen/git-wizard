@@ -37,7 +37,7 @@ On Windows a job object terminates every process the run starts. The matrix fail
 command or option that no row runs and no exclusion explains, and when a row or exclusion names something
 no longer listed.
 
-Safety rules, enforced when the rows are defined: every discovering row carries `--no-mft`, because an MFT
+Safety rules, enforced when the rows are defined: every discovering row (`check` judges the one path it is given and never discovers) carries `--no-mft`, because an MFT
 scan starts MFTLib's elevated journal broker. Shared options work before or after a subcommand. Rows
 without `--paths` use only the isolated home's seeded search paths; no built-in `~/.pr-crew/repos`
 clone root is added. `--watch` and

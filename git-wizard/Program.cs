@@ -102,6 +102,8 @@ public static partial class Program
                     return await RunInventoryAsync(settings => RunRemotesAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Contains:
                     return await RunInventoryAsync(settings => RunContainsAsync(runConfiguration, settings, coordinator, stdout, stderr, cancellationToken)).ConfigureAwait(false);
+                case CommandKind.Check:
+                    return await RunAfterLocalFilesAsync(() => RunCheckAsync(runConfiguration, stdout, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.Merge:
                     return await RunInteractiveAsync(settings => TryRunMergeAsync(runConfiguration, settings, stderr, cancellationToken)).ConfigureAwait(false);
                 case CommandKind.ScanOnly:

@@ -360,6 +360,7 @@ Options:
     Assert-MatrixRowScope @{ Name = 'subcommand-without-paths'; Arguments = @('tags', '--no-mft') }
     Assert-MatrixRowScope @{ Name = 'help'; Arguments = @('--help') }
     Assert-MatrixRowScope @{ Name = 'size'; Arguments = @('--db-size') }
+    Assert-MatrixRowScope @{ Name = 'check'; Arguments = @('check', 'x') }
 
     # The shipped rows are scoped, uniquely named, end with the one terminal row, and the first discovering row is the fatal sentinel check.
     $shipped = Get-MatrixRows

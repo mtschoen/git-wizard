@@ -17,7 +17,11 @@ public sealed record RepositoryHealthFinding(RepositoryHealthFindingKind Kind, s
 public static class RepositoryHealthFindings
 {
     public static IEnumerable<RepositoryHealthFinding> Find(GitWizardRepository repository) =>
-        Find(repository, string.Empty, string.Empty);
+        Find(repository, string.Empty, string.Empty, includeWorktrees: true);
+
+    /// <summary>The findings of one checkout and its submodules, leaving out its other linked worktrees.</summary>
+    internal static IEnumerable<RepositoryHealthFinding> FindInCheckout(GitWizardRepository repository) =>
+        Find(repository, string.Empty, string.Empty, includeWorktrees: false);
 
     /// <summary>
     /// The paths the run was asked about that are not repositories of the report, each with the reason.
@@ -33,7 +37,8 @@ public static class RepositoryHealthFindings
 
     // subject is the "worktree x: " text before a finding; submodulePath is the path, ending in '/', of
     // the submodule being walked, relative to the repository or worktree that contains it.
-    static IEnumerable<RepositoryHealthFinding> Find(GitWizardRepository repository, string subject, string submodulePath)
+    static IEnumerable<RepositoryHealthFinding> Find(GitWizardRepository repository, string subject, string submodulePath,
+        bool includeWorktrees)
     {
         if (repository.RefreshError is { } error)
         {
@@ -71,10 +76,15 @@ public static class RepositoryHealthFindings
             }
 
             var relativePath = Path.GetRelativePath(repository.WorkingDirectory ?? string.Empty, path).Replace('\\', '/');
-            foreach (var finding in Find(submodule, subject, $"{submodulePath}{relativePath}/"))
+            foreach (var finding in Find(submodule, subject, $"{submodulePath}{relativePath}/", includeWorktrees))
             {
                 yield return finding;
             }
+        }
+
+        if (!includeWorktrees)
+        {
+            yield break;
         }
 
         foreach (var (path, worktree) in repository.Worktrees ?? [])
@@ -84,7 +94,7 @@ public static class RepositoryHealthFindings
                 continue;
             }
 
-            foreach (var finding in Find(worktree, $"{subject}worktree {path}: ", string.Empty))
+            foreach (var finding in Find(worktree, $"{subject}worktree {path}: ", string.Empty, includeWorktrees))
             {
                 yield return finding;
             }

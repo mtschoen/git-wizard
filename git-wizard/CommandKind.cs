@@ -75,5 +75,10 @@ enum CommandKind
     /// <summary>
     /// Report local object presence and containing local branches.
     /// </summary>
-    Contains = 13
+    Contains = 13,
+
+    /// <summary>
+    /// Fetch one checkout and say whether it is ready to ship.
+    /// </summary>
+    Check = 14
 }

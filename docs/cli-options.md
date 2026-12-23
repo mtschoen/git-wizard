@@ -54,6 +54,20 @@ no-mft, verbose, silent and help from the table above. Those root options mean t
 | `--apply` | prune | Delete eligible branches and drop eligible stashes; without it prune is a dry run. Every listed stash is first archived under `refs/git-wizard/stash-archive/<sha>`, and each dropped stash stays reachable from `refs/git-wizard/stash-dropped/<sha>` until the next `--apply` run that considers stashes ([details](report-schema.md#prune-output-prune)). |
 | `--base` | prune | Base branch to compare against (default: origin's default branch, then local main/master/develop). |
 
+## Ready-to-ship check
+
+`git-wizard check <PATH>` judges one checkout. It takes `--verbose`, `--silent` and `--help`; any other root option
+exits 2, as does a missing or second path. It always fetches the checkout and every initialized submodule, as
+`--fetch` does, and neither reads nor writes the cached report.
+
+The first output line is `<path>: ready`, `<path>: not ready` or `<path>: unknown`, followed by one
+`<path>: <reason>` line per finding. Ready means the report's publish-ready rule: no pending changes; `HEAD`
+contains the tip of the remote default branch and is on a remote-tracking ref; `HEAD` is detached or on the branch
+named like the remote default; not behind its upstream; and every submodule healthy and pushed, recursively.
+`unknown` means nothing is known to be wrong but a check could not be made: a fetch or refresh failed, a default
+branch cannot be resolved, or the path is not a repository. Other linked worktrees of the repository do not affect
+the answer. Exit 0 is ready; exit 1 is not ready or unknown.
+
 Implementation: `git-wizard/CliParser.cs`, `CliParser.Subcommands.cs` and
 `RunConfiguration.cs`. Elevated child dispatch is internal and is not a user option.
 On Linux the sudo-elevated `--watch` child returns new data-folder entries to the invoking user (`SUDO_UID`) just after creation.

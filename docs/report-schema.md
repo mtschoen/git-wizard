@@ -275,6 +275,9 @@ produced and repositories need attention", while exit 3 means "no trustworthy fu
 exists for this run". A complete-empty discovery is a successful empty inventory, not exit 3:
 it clears the repository list and publishes an empty report.
 
+`git-wizard check <path>` produces no report and uses three of these codes: `0` ready, `1` not ready or unknown,
+`2` usage error. See [CLI options](cli-options.md#ready-to-ship-check).
+
 ### Save failures
 
 - An ordinary report saves `~/.GitWizard/report.json` first and then the requested

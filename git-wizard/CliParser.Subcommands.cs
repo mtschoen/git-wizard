@@ -143,6 +143,36 @@ static partial class CliParser
         });
     }
 
+    static SubcommandHandle SetupCheckCommand(CommandLineApplication app)
+    {
+        var checkApp = app.Command("check", _ => { });
+        checkApp.Description = "Fetch one checkout and its submodules and say whether it is ready to ship: exit 0 when ready, 1 when not ready or unknown.";
+        var pathArgument = checkApp.Argument("PATH", "Working directory of the checkout to judge");
+        var verboseOption = checkApp.Option("-v|--verbose", "Enable verbose logging.", CommandOptionType.NoValue);
+        var silentOption = checkApp.Option("-s|--silent", "Do not print to the console", CommandOptionType.NoValue);
+        var helpOption = checkApp.HelpOption("-h|-?|--help");
+
+        return new SubcommandHandle(checkApp, helpOption, () =>
+        {
+            GitWizardLog.VerboseMode = verboseOption.HasValue();
+            GitWizardLog.SilentMode = silentOption.HasValue();
+            var missingPath = string.IsNullOrWhiteSpace(pathArgument.Value);
+            if (missingPath)
+            {
+                checkApp.Error.WriteLine("Specify --help for more information.");
+                checkApp.ShowHelp();
+            }
+
+            return new RunConfiguration
+            {
+                Command = CommandKind.Check,
+                CheckPath = pathArgument.Value ?? string.Empty,
+                HasParseError = missingPath,
+                Silent = silentOption.HasValue()
+            };
+        });
+    }
+
     static InventoryOptions AddInventoryOptions(CommandLineApplication subcommand) => new(
         Paths: subcommand.Option("-p|--paths <PATHS>", "Report on specific repo paths (newline-separated file or comma-separated list)", CommandOptionType.MultipleValue),
         Filter: subcommand.Option("-f|--filter <PATTERN>", "Filter output to repositories whose path contains <PATTERN> (case-insensitive)", CommandOptionType.MultipleValue),

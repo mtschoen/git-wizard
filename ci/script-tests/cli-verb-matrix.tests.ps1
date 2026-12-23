@@ -28,11 +28,22 @@ $uniqueSuffix = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $scratch = Join-Path $callerTemporaryPath (('p' * $paddingLength) + $uniqueSuffix)
 $null = New-Item -ItemType Directory -Path $scratch -Force
 
-function Invoke-StubRow([hashtable]$Row, [hashtable]$Context = @{}, [int]$TimeoutSeconds = 30) {
+# Runs a launch whose outcome is not about the timeout. A breakpoint at the helper's wait blocks until
+# the child has exited, so a loaded host's slow pwsh startup cannot use up the helper's limit.
+function Invoke-AwaitingExit([scriptblock]$Launch) {
+    $helperPath = Join-Path $scriptsRoot 'cli-verb-matrix.helpers.ps1'
+    $waitLine = (Select-String -LiteralPath $helperPath -SimpleMatch '$timedOut = -not $process.WaitForExit($TimeoutSeconds * 1000)').LineNumber
+    $exitBreakpoint = Set-PSBreakpoint -Script $helperPath -Line $waitLine -Action { $process.WaitForExit() }
+    try { & $Launch }
+    finally { Remove-PSBreakpoint $exitBreakpoint }
+}
+
+function Invoke-StubRow([hashtable]$Row, [hashtable]$Context = @{}, [int]$TimeoutSeconds = 30, [switch]$TimeoutUnderTest) {
     $stubRow = $Row.Clone()
     $stubRow.Arguments = @('-NoProfile', '-Command', $Row.Command)
     $stubRow.Remove('Command')
-    Invoke-MatrixRow -Row $stubRow -ExecutablePath $pwshPath -Context $Context -Environment @{} -TimeoutSeconds $TimeoutSeconds
+    $launch = { Invoke-MatrixRow -Row $stubRow -ExecutablePath $pwshPath -Context $Context -Environment @{} -TimeoutSeconds $TimeoutSeconds }
+    if ($TimeoutUnderTest) { & $launch } else { Invoke-AwaitingExit $launch }
 }
 
 function Read-TimeoutLaunchRecord([string]$Path) {
@@ -86,6 +97,10 @@ try {
     Assert-Equal 'FAIL' $result.Status 'forbidden substring'
     $result = Invoke-StubRow @{ Name = 'stderr'; Command = "[Console]::Error.WriteLine('on-stderr')"; Contains = @('on-stderr') }
     Assert-Equal 'PASS' $result.Status 'stderr is searched'
+    # A row that is not testing the timeout is not decided by how long its child takes: this child
+    # outlasts the one second limit on purpose, so the limit must not start before it has exited.
+    $result = Invoke-StubRow @{ Name = 'slow-child'; Command = 'Start-Sleep -Seconds 3' } -TimeoutSeconds 1
+    Assert-Equal 'PASS' $result.Status "a child slower than the limit [$($result.Problems -join ';')]"
 
     # Verify blocks and Setup failures surface as failures; Fatal is carried to the caller.
     $result = Invoke-StubRow @{ Name = 'verify'; Command = 'exit 0'; Verify = { param($context, $run) 'verify said no' } }
@@ -129,7 +144,7 @@ try {
             Wait-TimeoutLaunchRecord $script:timeoutProbe.PidFile $process
         }
         try {
-            $result = Invoke-StubRow @{ Name = 'timeout'; Command = $command } -TimeoutSeconds 3
+            $result = Invoke-StubRow @{ Name = 'timeout'; Command = $command } -TimeoutSeconds 3 -TimeoutUnderTest
         }
         finally {
             Remove-PSBreakpoint $breakpoint
@@ -155,7 +170,7 @@ try {
         $orphanPidFile = Join-Path $scratch 'orphan.pid'
         $orphanCommand = "`$child = Start-Process -FilePath '$pwshPath' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -NoNewWindow -PassThru; " +
             "Set-Content -LiteralPath '$orphanPidFile' -Value `$child.Id; exit 0"
-        $run = Invoke-MatrixProcess -ExecutablePath $pwshPath -Arguments @('-NoProfile', '-Command', $orphanCommand) -TimeoutSeconds 30
+        $run = Invoke-AwaitingExit { Invoke-MatrixProcess -ExecutablePath $pwshPath -Arguments @('-NoProfile', '-Command', $orphanCommand) }
         Assert-Equal 0 $run.ExitCode 'the parent exits on its own'
         Assert-True (-not $run.TimedOut) 'the parent did not time out'
         Assert-True (-not $run.OutputTruncated) 'the orphaned child kept the captured pipes open'
@@ -201,7 +216,7 @@ try {
             Set-PSBreakpoint -Script $helperPath -Line $inputLine -Action { $null = $script:launchProbe.Release.Set() }
         )
         try {
-            $run = Invoke-MatrixProcess -ExecutablePath $pwshPath -Arguments @('-NoProfile', '-Command', $raceCommand) -TimeoutSeconds 30
+            $run = Invoke-AwaitingExit { Invoke-MatrixProcess -ExecutablePath $pwshPath -Arguments @('-NoProfile', '-Command', $raceCommand) }
             Stop-MatrixStartedProcesses
             Assert-True $script:launchProbe.Reached 'the pre-assignment scheduling probe did not run'
             Assert-Equal 0 $run.ExitCode 'the race parent exits on its own'
@@ -374,6 +389,37 @@ Options:
     Assert-Equal 'not applicable on this platform' (Get-IndexCacheStatusExpectedText $false) 'the non-Windows index-cache-status text'
     $cacheStatusRow = $shipped | Where-Object { $_.Name -eq 'index-cache-status' }
     Assert-Equal (Get-IndexCacheStatusExpectedText $IsWindows) ($cacheStatusRow.Contains -join '|') 'the shipped index-cache-status row expects this platform''s text'
+
+    # A failed fixture git command says what happened, even when it printed nothing. The launch is
+    # stubbed, so no case waits on a real limit.
+    $realMatrixProcess = ${function:Invoke-MatrixProcess}
+    $script:fixtureRun = $null
+    function Invoke-MatrixProcess {
+        param([string]$ExecutablePath, [string[]]$Arguments, [hashtable]$Environment, [int]$TimeoutSeconds)
+        $script:fixtureLimit = $TimeoutSeconds
+        $script:fixtureRun
+    }
+    $failureRoot = Join-Path $scratch 'fixture-failure'
+    try {
+        foreach ($case in @(
+                @{ Label = 'silent nonzero exit'; TimedOut = $false; ExitCode = 7; Truncated = $false; Output = ''
+                    Expected = 'exit code 7: <no output>' }
+                @{ Label = 'timeout'; TimedOut = $true; ExitCode = $null; Truncated = $false; Output = ''
+                    Expected = 'timed out after 60 seconds (process tree killed): <no output>' }
+                @{ Label = 'truncated output'; TimedOut = $false; ExitCode = 1; Truncated = $true; Output = 'partial text'
+                    Expected = 'exit code 1; output capture did not drain, so the captured output is incomplete: partial text' })) {
+            $script:fixtureRun = [pscustomobject]@{ ExitCode = $case.ExitCode; TimedOut = $case.TimedOut; OutputTruncated = $case.Truncated; Combined = $case.Output + "`n" }
+            $message = try { $null = New-MatrixFixture -Root $failureRoot -GitPath 'unused.exe'; '' } catch { $_.Exception.Message }
+            $expected = "git init -q --bare -b main --template=$(Join-Path $failureRoot 'empty-template') $(Join-Path $failureRoot 'remotes' 'clean.git') failed in ${failureRoot}: $($case.Expected)"
+            Assert-Equal $expected $message "fixture command failure, $($case.Label)"
+            Assert-Equal 60 $script:fixtureLimit "fixture command limit, $($case.Label)"
+        }
+    }
+    finally {
+        Set-Item -Path Function:\Invoke-MatrixProcess -Value $realMatrixProcess
+        Remove-Variable fixtureRun -Scope Script
+        Remove-Variable fixtureLimit -Scope Script -ErrorAction SilentlyContinue
+    }
 
     # The fixture builds three repositories with the shapes the rows expect, ignoring ambient Git
     # command-scope config overrides, repository/index routing and inherited templates.

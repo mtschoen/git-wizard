@@ -542,8 +542,15 @@ function New-MatrixFixture {
     $identity = @('-c', 'user.name=Matrix', '-c', 'user.email=matrix@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false')
     $git = {
         param([string]$Directory, [string[]]$GitArguments)
-        $run = Invoke-MatrixProcess -ExecutablePath $GitPath -Arguments (@('-C', $Directory) + $identity + $GitArguments) -Environment $environment -TimeoutSeconds 60
-        if ($run.TimedOut -or $run.ExitCode -ne 0) { throw "git $($GitArguments -join ' ') failed in ${Directory}: $($run.Combined)" }
+        $limitSeconds = 60
+        $run = Invoke-MatrixProcess -ExecutablePath $GitPath -Arguments (@('-C', $Directory) + $identity + $GitArguments) -Environment $environment -TimeoutSeconds $limitSeconds
+        if ($run.TimedOut -or $run.ExitCode -ne 0) {
+            $reason = if ($run.TimedOut) { "timed out after $limitSeconds seconds (process tree killed)" } else { "exit code $($run.ExitCode)" }
+            if ($run.OutputTruncated) { $reason += '; output capture did not drain, so the captured output is incomplete' }
+            $captured = $run.Combined.Trim()
+            if (-not $captured) { $captured = '<no output>' }
+            throw "git $($GitArguments -join ' ') failed in ${Directory}: ${reason}: $captured"
+        }
     }
     $write = { param([string]$Directory, [string]$Name, [string]$Content) [System.IO.File]::WriteAllText((Join-Path $Directory $Name), "$Content`n") }
     $repositories = Join-Path $Root 'repos'

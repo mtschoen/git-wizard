@@ -158,7 +158,7 @@ public class RemoteUrlCredentialsTests
         {
             Environment.SetEnvironmentVariable("GIT_ALLOW_PROTOCOL", "file");
             GitWizardLog.TypedLogMethod = (message, _) => messages.Add(message);
-            Assert.That(GitWizardRepository.FetchAllRemotes(fixture.Path), Is.False);
+            Assert.That(GitWizardRepository.FetchAllRemotes(fixture.Path, FetchPrompting.NonInteractive), Is.False);
         }
         finally
         {
@@ -186,13 +186,13 @@ public class RemoteUrlCredentialsTests
         GitWizardLog.TypedLogMethod = (message, _) => messages.Add(message);
         try
         {
-            var fetched = GitWizardRepository.FetchAllRemotes(directoryPath, (workingDirectory, timeout, arguments) =>
+            var fetched = GitWizardRepository.FetchAllRemotes(directoryPath, FetchPrompting.NonInteractive, (workingDirectory, timeout, arguments) =>
             {
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(workingDirectory, Is.EqualTo(directoryPath));
                     Assert.That(timeout, Is.EqualTo(60_000));
-                    string[] expectedArguments = ["fetch", "--all", "-q"];
+                    string[] expectedArguments = ["fetch", "--all", "--no-recurse-submodules", "-q"];
                     Assert.That(arguments, Is.EqualTo(expectedArguments));
                 }
 

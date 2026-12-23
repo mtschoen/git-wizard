@@ -20,6 +20,8 @@ public class GitWizardReportRoundTripTests
         (typeof(GitWizardRepository), nameof(GitWizardRepository.RenameRemotes)),
         (typeof(GitWizardRepository), nameof(GitWizardRepository.HasComputedSizeOnDisk)),
         (typeof(GitWizardRepository), nameof(GitWizardRepository.IsStale)),
+        // Computed from the persisted RefreshError on every read.
+        (typeof(GitWizardRepository), nameof(GitWizardRepository.HasStatusError)),
     ];
 
     static readonly HashSet<(Type DeclaringType, string PropertyName)> DerivedPersistedProperties =

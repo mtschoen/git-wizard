@@ -662,14 +662,14 @@ public class GitWizardRepositoryRefreshTests
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
 
-        var resultValid = GitWizardRepository.FetchAllRemotes(fixture.Path);
+        var resultValid = GitWizardRepository.FetchAllRemotes(fixture.Path, FetchPrompting.Interactive);
         Assert.That(resultValid, Is.True);
 
-        var resultInvalid = GitWizardRepository.FetchAllRemotes("/invalid-dir-that-does-not-exist");
+        var resultInvalid = GitWizardRepository.FetchAllRemotes("/invalid-dir-that-does-not-exist", FetchPrompting.Interactive);
         Assert.That(resultInvalid, Is.False);
 
         using var nonGitDir = new TempDirectory("gw-nongit-");
-        var resultNonGit = GitWizardRepository.FetchAllRemotes(nonGitDir.Path);
+        var resultNonGit = GitWizardRepository.FetchAllRemotes(nonGitDir.Path, FetchPrompting.Interactive);
         Assert.That(resultNonGit, Is.False);
     }
 }

@@ -159,9 +159,9 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
     /// Tooltip for the row label when the current checkout is behind its remote, naming the
     /// last-fetch timestamp so a stale comparison is visible (point 3 of git-wizard#78) - null
     /// (no tooltip) when the repository is not behind. A missing <c>LastFetchTime</c> despite a
-    /// nonzero behind count means the remote-tracking ref came from a fetch GitWizard itself never
-    /// recorded (e.g. a manual <c>git fetch</c>, or a cache written before this field existed) -
-    /// called out explicitly rather than silently treated as fresh.
+    /// nonzero behind count means neither GitWizard nor git records a successful fetch (e.g. a
+    /// fresh clone, or a fetch that failed since) - called out explicitly rather than silently
+    /// treated as fresh.
     /// </summary>
     public string? BehindRemoteTooltip
     {
@@ -176,7 +176,7 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
             var fetchTime = Repository.LastFetchTime;
             var asOf = fetchTime.HasValue
                 ? $"as of last fetch at {fetchTime.Value.LocalDateTime:g}"
-                : "as of an untracked fetch (GitWizard has not fetched this repository itself)";
+                : "as of an unknown fetch time (git records no successful fetch)";
             var commitWord = behindCount == 1 ? "commit" : "commits";
             return $"{behindCount} {commitWord} behind {Repository.CurrentBranch}'s upstream, {asOf}";
         }

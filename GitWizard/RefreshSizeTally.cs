@@ -3,7 +3,7 @@ using System.Globalization;
 namespace GitWizard;
 
 readonly record struct GitWizardRepositoryRefreshContext(
-    RefreshSizeTally? SizeTally, CancellationToken CancellationToken);
+    RefreshSizeTally? SizeTally, CancellationToken CancellationToken, FetchSession? Fetch = null);
 
 /// <summary>
 /// Counts, for one refresh run, where each repository's size came from, so a single log line says how many

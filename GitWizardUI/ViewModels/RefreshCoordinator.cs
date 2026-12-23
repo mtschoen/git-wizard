@@ -295,10 +295,10 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             // Detect renamed repos: find errored repos whose remote URLs
             // match a newly discovered (non-error) repo at a different path
             var erroredRepos = report.Repositories
-                .Where(kvp => kvp.Value.RefreshError != null)
+                .Where(kvp => kvp.Value.HasStatusError)
                 .ToList();
             var healthyRepos = report.Repositories
-                .Where(kvp => kvp.Value.RefreshError == null)
+                .Where(kvp => !kvp.Value.HasStatusError)
                 .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
 
             foreach (var (path, repo) in erroredRepos)
@@ -354,10 +354,12 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);
         });
 
-    GitWizardReportOptions CreateReportOptions(bool fetchRemotes, bool rebuild) =>
+    internal GitWizardReportOptions CreateReportOptions(bool fetchRemotes, bool rebuild) =>
         new()
         {
             FetchRemotes = fetchRemotes,
+            // Someone is at the desktop, so a sign-in dialog can be answered.
+            FetchPrompting = FetchPrompting.Interactive,
             DeepRefresh = fetchRemotes,
             NoMft = NoMftRequested,
             RetainDiscoveryIndex = true,

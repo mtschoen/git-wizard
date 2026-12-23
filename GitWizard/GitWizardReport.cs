@@ -248,7 +248,7 @@ public partial class GitWizardReport : IAsyncDisposable
             }
 
             var pathsToRefresh = report.DiscoveryInventory is { CanPublishFullInventory: false } ? [.. report.DiscoveryInventory.Paths] : repositoryPaths;
-            report.Refresh(pathsToRefresh, updateHandler, options.FetchRemotes, options.DeepRefresh, options.AllBranches, options.ComputeLocalCommitCount);
+            report.Refresh(pathsToRefresh, report.CreateRefreshContext(updateHandler, options));
             await report.CompleteDiscoverySizesAsync().ConfigureAwait(false);
             if (!options.RetainDiscoveryIndex)
             {
@@ -270,10 +270,24 @@ public partial class GitWizardReport : IAsyncDisposable
         bool fetchRemotes = false, bool deepRefresh = false, bool allBranches = false,
         bool computeLocalCommitCount = true)
     {
+        Refresh(repositoryPaths, CreateRefreshContext(updateHandler, new GitWizardReportOptions
+        {
+            FetchRemotes = fetchRemotes,
+            DeepRefresh = deepRefresh,
+            AllBranches = allBranches,
+            ComputeLocalCommitCount = computeLocalCommitCount
+        }));
+    }
+
+    RepositoryRefreshContext CreateRefreshContext(IUpdateHandler? updateHandler, GitWizardReportOptions options)
+    {
         var probeCache = new NonRepositoryProbeCache(NonRepositoryProbes, TimeProvider.System, Directory.Exists,
             path => new DateTimeOffset(Directory.GetLastWriteTimeUtc(path), TimeSpan.Zero));
-        Refresh(repositoryPaths, new RepositoryRefreshContext(updateHandler, fetchRemotes, deepRefresh,
-            allBranches, computeLocalCommitCount, probeCache));
+        return new RepositoryRefreshContext(updateHandler, options.FetchRemotes, options.DeepRefresh,
+            options.AllBranches, options.ComputeLocalCommitCount, probeCache)
+        {
+            Fetch = new FetchSession(options.FetchPrompting)
+        };
     }
 
     // Test seam: callers inject the probe cache's capacity, clock and filesystem facts.

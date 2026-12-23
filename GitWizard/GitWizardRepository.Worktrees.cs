@@ -65,7 +65,8 @@ public partial class GitWizardRepository
                     }
                 }
 
-                worktreeRepository?.Refresh(updateHandler, cancellationToken: cancellationToken);
+                _ = worktreeRepository?.RefreshWithOutcome(updateHandler, _fetchSession != null,
+                    sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken, _fetchSession));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

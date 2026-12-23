@@ -128,6 +128,8 @@ public static partial class Program
             var reportOptions = new GitWizardReportOptions
             {
                 NoMft = runConfiguration.NoMft,
+                FetchRemotes = runConfiguration.Fetch,
+                FetchPrompting = FetchPrompting.NonInteractive,
                 AllBranches = runConfiguration.AllBranches,
                 ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount,
                 DiscoveryCoordinator = coordinator,
@@ -141,6 +143,8 @@ public static partial class Program
         var explicitOptions = new GitWizardReportOptions
         {
             NoMft = runConfiguration.NoMft,
+            FetchRemotes = runConfiguration.Fetch,
+            FetchPrompting = FetchPrompting.NonInteractive,
             AllBranches = runConfiguration.AllBranches,
             ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount
         };
@@ -257,6 +261,8 @@ public static partial class Program
         var updateHandler = new UpdateHandler(stderr);
         var mergeOptions = new GitWizardReportOptions
         {
+            FetchRemotes = runConfiguration.Fetch,
+            FetchPrompting = FetchPrompting.NonInteractive,
             AllBranches = runConfiguration.AllBranches,
             ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount
         };

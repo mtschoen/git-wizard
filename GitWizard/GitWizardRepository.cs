@@ -96,7 +96,7 @@ public partial class GitWizardRepository
     /// <summary>Commits on the current branch not reachable from its upstream - i.e. unpushed commits on the checked-out branch. 0 when there is no upstream.</summary>
     [JsonInclude] public int AheadOfRemoteCount { get; private set; }
 
-    /// <summary>When the last successful <c>fetchRemotes</c> refresh completed; null if this repository has never been fetched by GitWizard. Shown beside <see cref="BehindRemoteCount"/> so a stale comparison is visible.</summary>
+    /// <summary>When remote-tracking refs were last fetched: by a <c>fetchRemotes</c> refresh, or as git's own fetch record says; null when neither knows of a successful fetch. Shown beside <see cref="BehindRemoteCount"/> so a stale comparison is visible.</summary>
     [JsonInclude] public DateTimeOffset? LastFetchTime { get; internal set; }
 
     /// <summary>
@@ -214,11 +214,6 @@ public partial class GitWizardRepository
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (fetchRemotes && FetchAllRemotes(WorkingDirectory))
-            {
-                LastFetchTime = RefreshClock.GetLocalNow();
-            }
-
             GitWizardLog.Log($"Refreshing {WorkingDirectory}");
 
             // Probe with IsValid before constructing Repository: a cached path whose .git is gone makes
@@ -234,10 +229,14 @@ public partial class GitWizardRepository
                 return;
             }
 
+            _fetchSession = fetchRemotes ? sizeContext.Fetch ?? new FetchSession(FetchPrompting.Interactive) : null;
+            FetchAndDateRemotes(WorkingDirectory);
+
             using var repository = new Repository(WorkingDirectory);
             IsRefreshing = true;
             RefreshError = null;
             RunRefreshPhases(updateHandler, repository, deepRefresh, allBranches, computeLocalCommitCount, sizeContext);
+            RecordFetchFailure();
             IsRefreshing = false;
             NotifyRefreshCompleted(updateHandler);
         }

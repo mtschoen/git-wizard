@@ -19,13 +19,20 @@ public partial class GitWizardRepository
         }
     }
 
+    internal static Func<string, int, string[], GitCliResult> FetchRunner(FetchPrompting prompting) =>
+        prompting == FetchPrompting.NonInteractive
+            ? GitCli.RunNonInteractiveInDirectory
+            : GitCli.RunQuietInDirectory;
+
     // Returns true only when the fetch process exits successfully, so callers can record a
     // trustworthy LastFetchTime. Returns false when the fetch fails, never starts or times out,
     // so a stale timestamp is left in place rather than overwritten.
-    internal static bool FetchAllRemotes(string workingDirectory, Func<string, int, string[], GitCliResult>? runGit = null)
+    internal static bool FetchAllRemotes(string workingDirectory, FetchPrompting prompting,
+        Func<string, int, string[], GitCliResult>? runGit = null)
     {
+        // Submodules are fetched by their own refresh, so a failure lands on the submodule's entry.
         // Git and remote helpers can echo credentials. Log only the outcome.
-        var result = (runGit ?? GitCli.RunQuietInDirectory)(workingDirectory, 60_000, ["fetch", "--all", "-q"]);
+        var result = (runGit ?? FetchRunner(prompting))(workingDirectory, 60_000, ["fetch", "--all", "--no-recurse-submodules", "-q"]);
         if (result.TimedOut)
         {
             GitWizardLog.Log($"git fetch --all timed out for {workingDirectory}", GitWizardLog.LogType.Warning);

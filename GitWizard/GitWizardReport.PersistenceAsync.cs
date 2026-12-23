@@ -26,8 +26,8 @@ public partial class GitWizardReport
     /// <param name="configuration">Configuration used to refresh the supplied repos.</param>
     /// <param name="repositoryPaths">The repository paths to refresh and upsert.</param>
     /// <param name="updateHandler">Optional handler for progress updates.</param>
-    /// <param name="options">Refresh flags for the supplied repos; a merge reads <c>AllBranches</c>
-    /// and <c>ComputeLocalCommitCount</c>.</param>
+    /// <param name="options">Refresh flags for the supplied repos; a merge reads <c>FetchRemotes</c>,
+    /// <c>AllBranches</c> and <c>ComputeLocalCommitCount</c>.</param>
     /// <param name="cancellationToken">Cancels the read, refresh wait and write.</param>
     /// <returns>The merged report (also written to <paramref name="savePath"/>).</returns>
     public static async Task<GitWizardReport> MergeIntoFileAsync(string savePath, GitWizardConfiguration configuration,
@@ -65,9 +65,9 @@ public partial class GitWizardReport
             return Task.CompletedTask;
         }
 
-        return Task.Run(() => refreshed.Refresh(repositoryPaths, updateHandler,
-            allBranches: options.AllBranches, computeLocalCommitCount: options.ComputeLocalCommitCount),
-            cancellationToken);
+        // A merge does not run the deep index refresh.
+        var context = refreshed.CreateRefreshContext(updateHandler, options) with { DeepRefresh = false };
+        return Task.Run(() => refreshed.Refresh(repositoryPaths, context), cancellationToken);
     }
 
     /// <summary>

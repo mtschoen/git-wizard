@@ -55,6 +55,11 @@ sealed record RunConfiguration
     public string? PathsArgument { get; init; }
 
     /// <summary>
+    /// Fetch every surveyed repository, its worktrees and initialized submodules before reporting.
+    /// </summary>
+    public bool Fetch { get; init; }
+
+    /// <summary>
     /// Print the ordinary report as strict JSON instead of human-readable text.
     /// </summary>
     public bool Json { get; init; }

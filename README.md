@@ -316,6 +316,18 @@ If a drive's index block cannot store a journal change even after growing, Live 
 
 The green Live state still means "the pump started". Startup phases remain beside the Live button. The toolbar reserves one nonwrapping readiness line, for example `Ready (journal): C, D`; excluded drives are named in the summary, and later exclusions update that display without another readiness event. Hover over the readiness line or open **Index Cache Status** for each drive's `catching up`, `caught up`, or `excluded` state, its `warm`, `cold`, or `unknown` origin, and any exclusion/failure reason. Both detail views use the same live rows and update as states change. There are no per-drive entries in the toolbar, including during failures. Stopping Live clears the readiness details. A failed watch can leave its index queryable. The readiness tooltip and Index Cache Status window list recent watch transitions separately from current volume readiness. Faulted and Recovering are retained as separate observations even when recovery is immediate. The list retains up to 64 observations for 30 seconds and clears on an explicit Live stop or a new run. It is in-memory only and is not part of report.json.
 
+### Fetch before reporting
+
+Ahead and behind counts compare against remote-tracking refs, so they are only as fresh as the last fetch. Ask the report to fetch first:
+
+```bash
+git-wizard --paths /work/product --fetch
+```
+
+`--fetch` runs `git fetch --all` in every surveyed repository, in its linked worktrees' submodules and in every initialized submodule, recursively. Fetching only the superproject is not enough: git's on-demand recursion skips a submodule whose remote moved while the recorded pointer did not. The command line's fetch does not wait for credentials: git's terminal prompt is off (`GIT_TERMINAL_PROMPT=0`), Git Credential Manager shows no dialog (`GCM_INTERACTIVE=never`), and OpenSSH runs with `-o BatchMode=yes`, so it asks for no password, passphrase or host key confirmation (and does not call `SSH_ASKPASS` itself). Stored credentials, ssh agents and an askpass program you configured for git (`GIT_ASKPASS`, `core.askPass`, `SSH_ASKPASS`) still supply credentials; an askpass program that opens a window can therefore still wait out the timeout. An ssh client set through `GIT_SSH`, or one that is not OpenSSH, is run as configured. The desktop's fetch is unchanged and may prompt. A fetch that fails or times out (60 seconds) is recorded as that entry's `RefreshError`, shown in the text report as `<path>: unknown (refresh failed: Fetch failed: ...)` (a submodule or linked worktree is named after its repository, as `<path>: submodule <subpath>: ...` or `<path>: worktree <worktree>: ...`), and leaves the entry's `LastFetchTime` unchanged. The desktop's **Fetch and Refresh** uses the same code.
+
+With or without `--fetch`, the text report states how old the oldest comparison is (`Last fetch: oldest 40 days ago (<path>)`), counts entries git has no record of fetching as unknown, and names submodules behind their upstream. The times come from git's `FETCH_HEAD`, so a fetch you ran yourself counts.
+
 ### Machine-readable safety sweep
 
 Use the focused sweep mode before travel, migration, or machine maintenance:

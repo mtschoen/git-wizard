@@ -11,6 +11,9 @@ public class GitWizardReportOptions
     /// <summary>When true, fetch from each repository's remotes before computing ahead/behind state.</summary>
     public bool FetchRemotes { get; set; }
 
+    /// <summary>Whether that fetch may prompt for credentials.</summary>
+    public FetchPrompting FetchPrompting { get; init; } = FetchPrompting.Interactive;
+
     /// <summary>When true, run the expensive <c>git update-index --refresh</c> on each repository.</summary>
     public bool DeepRefresh { get; set; }
 

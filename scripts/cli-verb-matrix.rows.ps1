@@ -107,6 +107,8 @@ function Get-MatrixRows {
         @{ Name = 'report-rebuild-all'; Arguments = @('--no-mft', '--rebuild-all', '--filter', 'clean'); Contains = @('Repositories: 1') }
         @{ Name = 'report-no-refresh'; Arguments = @('--no-mft', '--no-refresh', '--filter', 'clean'); Contains = @('Cached report: 1') }
         @{ Name = 'report-no-local-commit-count'; Arguments = @('--no-mft', '--no-local-commit-count', '--filter', 'clean'); Contains = @('Repositories: 1') }
+        @{ Name = 'report-fetch'; Arguments = @('--no-mft', '--fetch', '--paths', '{clean}'); Contains = @('Repositories: 1', 'Last fetch: oldest less than a minute ago') }
+        @{ Name = 'report-fetch-no-refresh-refused'; Arguments = @('--no-mft', '--fetch', '--no-refresh'); ExitCode = 2; Contains = @('--fetch applies only'); Probe = $true }
 
         @{ Name = 'sweep'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}'); Contains = @('"DirtyTrackedFiles"', '"StashCount": 1'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'sweep-minified'; Arguments = @('--no-mft', '--sweep', '--paths', '{dirty}', '--minified'); Contains = @('"StashCount":1'); Verify = (New-MatrixJsonCheck) }

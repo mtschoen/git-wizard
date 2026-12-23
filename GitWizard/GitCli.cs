@@ -15,7 +15,7 @@ internal sealed record GitCliResult(bool Succeeded, string Output, bool TimedOut
 /// <summary>
 /// Runs the git CLI for repository operations and large-repository status queries.
 /// </summary>
-internal static class GitCli
+internal static partial class GitCli
 {
     const int DefaultTimeoutMilliseconds = 30_000;
 
@@ -23,7 +23,7 @@ internal static class GitCli
         string? GitDirectory = null, string? WorkingDirectory = null, TimeProvider? TimeProvider = null,
         int? TimeoutMilliseconds = null, bool StatusOutput = false, bool IndexRefresh = false,
         bool DiscardOutput = false, bool RawOutput = false, string? DisplayCommand = null,
-        CancellationToken CancellationToken = default);
+        IReadOnlyDictionary<string, string>? Environment = null, CancellationToken CancellationToken = default);
 
     // Git environment variables that redirect repository, worktree, index, object-store or config
     // lookup. Clearing them ensures child git commands operate on the target repository rather than
@@ -146,6 +146,11 @@ internal static class GitCli
             WorkingDirectory = options.WorkingDirectory ?? string.Empty
         };
         ClearRepositoryEnvironment(startInfo);
+        foreach (var (name, value) in options.Environment ?? new Dictionary<string, string>())
+        {
+            startInfo.Environment[name] = value;
+        }
+
         var workingDirectory = repository?.Info.WorkingDirectory;
         if (!string.IsNullOrEmpty(workingDirectory))
         {

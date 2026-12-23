@@ -99,8 +99,8 @@ public partial class GitWizardRepository
 
                 try
                 {
-                    submoduleRepository.RefreshWithOutcome(updateHandler,
-                        sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken));
+                    submoduleRepository.RefreshWithOutcome(updateHandler, _fetchSession != null,
+                        sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken, _fetchSession));
                     if (submoduleRepository.PendingChangesChecked)
                     {
                         refreshedKeys.Add(path);

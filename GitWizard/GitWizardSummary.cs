@@ -61,8 +61,8 @@ public class GitWizardSummary
                 reasons.Add($"index-needs-refresh ({indexReason})");
             }
 
-            // A failed refresh leaves these unset or stale, so neither is claimed either way.
-            if (repository.RefreshError is null)
+            // A failed status refresh leaves these unset or stale; a fetch-only failure still read the checkout.
+            if (!repository.HasStatusError)
             {
                 if (repository.IsDetachedHead)
                 {

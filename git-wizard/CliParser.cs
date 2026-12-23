@@ -139,7 +139,8 @@ static partial class CliParser
         CommandOption Filter,
         CommandOption Paths,
         CommandOption SavePath,
-        CommandOption ConfigPath);
+        CommandOption ConfigPath,
+        CommandOption Fetch);
 
     static RootOptions SetupOptions(CommandLineApplication app)
     {
@@ -169,6 +170,8 @@ static partial class CliParser
         var dbSizeOption = app.Option("--db-size", "Show the size of the GitWizard local files folder (~/.GitWizard/) and exit", CommandOptionType.NoValue);
         var allBranchesOption = app.Option("--all-branches", "Include all branches (even clean/merged/no-work branches) in the report instead of only actionable ones", CommandOptionType.NoValue);
         var watchOption = app.Option("--watch", "Watch search paths for filesystem changes and print one line per repository event (changed:/created:/deleted: <path>). Prints one 'ready:' line when the watch is caught up: on Windows when every requested NTFS drive has applied its USN journal backlog or been excluded, on Linux when fanotify marks are installed and startup discovery finished (no historical backlog exists). With -v, lines carry an ISO-8601 UTC timestamp and per-drive 'drive:'/'startup:' diagnostics.", CommandOptionType.NoValue);
+
+        var fetchOption = app.Option("--fetch", "Before reporting, fetch every remote of each surveyed repository, its linked worktrees and initialized submodules, recursively; a failed fetch is recorded as the entry's RefreshError. For the report and --merge only; cannot combine with --no-refresh.", CommandOptionType.NoValue);
 
         // String options - use MultipleValue to allow missing args and duplicates (last value wins).
         var filterOption = app.Option("-f|--filter <PATTERN>", "Filter output to repositories whose path contains <PATTERN> (case-insensitive)", CommandOptionType.MultipleValue);
@@ -201,7 +204,8 @@ static partial class CliParser
             filterOption,
             pathsOption,
             savePathOption,
-            configPathOption);
+            configPathOption,
+            fetchOption);
     }
 
     static RunConfiguration ExecuteHandler(RootOptions options, TextWriter stderr)
@@ -243,6 +247,7 @@ static partial class CliParser
         var json = options.Json.HasValue();
         var minified = options.Minified.HasValue();
         hasError |= HasInvalidReportFormat(command, minified, json);
+        hasError |= HasUnusableFetch(options, command);
 
         return new RunConfiguration
         {
@@ -253,6 +258,7 @@ static partial class CliParser
             DeleteAllLocalFiles = options.DeleteAllLocalFiles.HasValue(),
             SetupDefender = options.SetupDefender.HasValue(),
             NoMft = options.NoMft.HasValue(),
+            Fetch = options.Fetch.HasValue(),
             FilterPattern = filterValue,
             PathsArgument = pathsValue,
             Json = json,
@@ -312,6 +318,19 @@ static partial class CliParser
         }
 
         GitWizardLog.Log("Ordinary reports use --json --minified for compact JSON.", GitWizardLog.LogType.Error);
+        return true;
+    }
+
+    // A run that ignored --fetch would let stale remote-tracking refs pass as fresh.
+    static bool HasUnusableFetch(RootOptions options, CommandKind command)
+    {
+        if (!options.Fetch.HasValue() ||
+            (command is CommandKind.Report or CommandKind.Merge && !options.NoRefresh.HasValue()))
+        {
+            return false;
+        }
+
+        GitWizardLog.Log("--fetch applies only to a refreshing report or --merge.", GitWizardLog.LogType.Error);
         return true;
     }
 

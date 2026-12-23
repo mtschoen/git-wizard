@@ -13,6 +13,7 @@ public partial class GitWizardReport
         NonRepositoryProbeCache ProbeCache)
     {
         internal RefreshSizeTally SizeTally { get; } = new();
+        internal FetchSession Fetch { get; init; } = new(FetchPrompting.Interactive);
     }
 
     // Missing directories can be transiently unmounted and remain separate in DeletedPaths.
@@ -93,7 +94,7 @@ public partial class GitWizardReport
         using var cancellationTokenSource = new CancellationTokenSource(RefreshTimeout, repository.RefreshClock);
         var refreshOutcome = repository.RefreshWithOutcome(context.UpdateHandler, context.FetchRemotes,
             context.DeepRefresh, context.AllBranches, context.ComputeLocalCommitCount,
-            new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token));
+            new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token, context.Fetch));
         repository.WithdrawIndexedSize();
         if (refreshOutcome == RepositoryRefreshOutcome.NonRepository)
         {
@@ -121,6 +122,7 @@ public partial class GitWizardReport
                     return new GitWizardRepository(path)
                     {
                         BranchDivergenceCache = previousRepository.BranchDivergenceCache,
+                        LastFetchTime = previousRepository.LastFetchTime,
                         StatusTimeSeconds = previousRepository.StatusTimeSeconds,
                         UseCliStatus = previousRepository.UseCliStatus
                     };

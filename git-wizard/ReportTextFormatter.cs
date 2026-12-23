@@ -3,7 +3,8 @@ namespace GitWizard.CLI;
 static class ReportTextFormatter
 {
     internal static void Write(TextWriter writer, GitWizardReport report, bool cached,
-        IReadOnlyCollection<(string Path, RepositoryHealthFinding Finding)>? unreadablePaths = null)
+        IReadOnlyCollection<(string Path, RepositoryHealthFinding Finding)>? unreadablePaths = null,
+        TimeProvider? timeProvider = null)
     {
         unreadablePaths ??= [];
         var summary = GitWizardSummary.FromReport(report);
@@ -27,6 +28,7 @@ static class ReportTextFormatter
             writer.WriteLine($"{path}: {finding.Description}");
         }
 
+        FetchReportFormatter.Write(writer, report, timeProvider ?? TimeProvider.System);
         WriteRun(writer, report.Run ?? new ReportRunSummary());
     }
 

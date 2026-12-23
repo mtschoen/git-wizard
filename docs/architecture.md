@@ -139,7 +139,8 @@ GitWizard stores config and cache in `~/.GitWizard/` (overridable by `GITWIZARD_
 
 ## Tips
 
-- `git update-index --refresh` is expensive, so it runs only when `deepRefresh` (`GitWizardReportOptions.DeepRefresh`) is true and is skipped otherwise. The desktop sets it for refreshes that fetch remotes and for the per-repo deep refresh button; the CLI never sets it.
+- `git update-index --refresh` is expensive, so it runs only when `deepRefresh` (`GitWizardReportOptions.DeepRefresh`) is true and is skipped otherwise. The desktop sets it for refreshes that fetch remotes and for the per-repo deep refresh button; the CLI never sets it, with or without `--fetch`.
+- A fetching refresh runs `git fetch --all --no-recurse-submodules` in the checkout, then each initialized submodule and linked worktree fetches through its own refresh, so a failure lands on the entry it belongs to. One `FetchSession` per run fetches each common git directory once: checkouts that share refs share the outcome, and parallel refreshes cannot collide on ref locks. A failed fetch stays on the entry until a later fetch succeeds (`HasStatusError` separates it from a refresh that could not read the repository).
 - Pending changes use read-only
   `git --no-optional-locks status --porcelain=v2 -z --untracked-files=all --ignore-submodules=all`
   at or above 70,000 tracked index entries (`TrackedFileThreshold`), or when the repository's

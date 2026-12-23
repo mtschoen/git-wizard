@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GitWizard;
 using GitWizardTests.TestSupport;
 
@@ -63,6 +64,32 @@ public class GitWizardRepositoryWorktreesTests
     }
 
     [Test]
+    public void Refresh_LinkedWorktreeWithStaleWorktrees_ClearsWorktrees()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var worktreePath = SearchPaths.ResolveOnDiskPath(fixture.AddWorktree("wt-stale"));
+        var json = JsonSerializer.Serialize(new
+        {
+            WorkingDirectory = worktreePath,
+            IsWorktree = false,
+            Worktrees = new Dictionary<string, object>
+            {
+                [worktreePath] = new { WorkingDirectory = worktreePath, IsWorktree = true }
+            }
+        });
+        var cached = JsonSerializer.Deserialize<GitWizardRepository>(json)!;
+        Assert.That(cached.Worktrees, Is.Not.Null);
+
+        cached.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(cached.IsWorktree, Is.True);
+            Assert.That(cached.Worktrees, Is.Null);
+        }
+    }
+
+    [Test]
     public void Refresh_WithWorktree_ReRefresh_ReusesExistingWorktree()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();
@@ -76,6 +103,34 @@ public class GitWizardRepositoryWorktreesTests
         var secondWorktreeCount = repo.Worktrees?.Count ?? 0;
 
         Assert.That(secondWorktreeCount, Is.EqualTo(firstWorktreeCount));
+    }
+
+    [Test]
+    public void Report_LinkedWorktreeListedAtTopLevel_IsMarkedAndSharedStashIsCountedOnce()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.ModifyTrackedFile("README.md");
+        fixture.StashTrackedChanges();
+        // Discovery publishes top-level paths in this form.
+        var mainPath = SearchPaths.ResolveOnDiskPath(fixture.Path);
+        var linkedPath = SearchPaths.ResolveOnDiskPath(fixture.AddWorktree("wt-linked"));
+        var report = new GitWizardReport();
+
+        report.Refresh([mainPath, linkedPath]);
+
+        var main = report.Repositories[mainPath];
+        var linked = report.Repositories[linkedPath];
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(linked.IsWorktree, Is.True, "A linked worktree is marked wherever it is listed.");
+            Assert.That(linked.Worktrees, Is.Null, "A linked worktree must not list itself.");
+            Assert.That(report.Repositories.Values.Sum(repository => repository.StashCount), Is.EqualTo(1),
+                "git stash list has one entry for the shared git directory.");
+            Assert.That(main.IsWorktree, Is.False);
+            Assert.That(main.Worktrees!.Keys, Is.EqualTo([linkedPath]),
+                "The nested key is the same as the top-level key.");
+            Assert.That(main.Worktrees!.Values.Single()!.WorkingDirectory, Is.EqualTo(linkedPath));
+        }
     }
 
     [Test]

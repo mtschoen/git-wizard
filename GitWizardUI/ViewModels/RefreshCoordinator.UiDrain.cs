@@ -259,14 +259,22 @@ public sealed partial class RefreshCoordinator
     internal void DrainUICommands()
     {
         List<GitWizardRepository>? pendingRepositoryBatch = null;
+        List<GitWizardRepository>? pendingWorktreeBatch = null;
         List<RepositoryUICommand>? stagedCommands = null;
 
         while (_uiCommands.TryDequeue(out var command))
         {
-            if (command is { Type: RepositoryUICommandType.RepositoryCreated or RepositoryUICommandType.WorktreeCreated, Repository: not null })
+            if (command is { Type: RepositoryUICommandType.RepositoryCreated, Repository: not null })
             {
                 pendingRepositoryBatch ??= [];
                 pendingRepositoryBatch.Add(command.Repository);
+                continue;
+            }
+
+            if (command is { Type: RepositoryUICommandType.WorktreeCreated, Repository: not null })
+            {
+                pendingWorktreeBatch ??= [];
+                pendingWorktreeBatch.Add(command.Repository);
                 continue;
             }
 
@@ -274,11 +282,19 @@ public sealed partial class RefreshCoordinator
             stagedCommands.Add(command);
         }
 
-        if (pendingRepositoryBatch != null)
+        if (pendingRepositoryBatch != null || pendingWorktreeBatch != null)
         {
             // The first repository to surface ends the "Scanning..." gap; rows now stream into the list.
             IsScanning = false;
-            _repositoryList.AddRepositoriesBatch(pendingRepositoryBatch, streaming: IsRefreshing);
+            _repositoryList.AddRepositoriesBatch(pendingRepositoryBatch ?? [], streaming: IsRefreshing);
+        }
+
+        if (pendingWorktreeBatch != null)
+        {
+            // A worktree under a search path already has the row of its top-level entry, which stays.
+            List<GitWizardRepository> unlisted = [.. pendingWorktreeBatch.Where(worktree =>
+                !_repositoryList.RepositoryMap.ContainsKey(worktree.WorkingDirectory ?? string.Empty))];
+            _repositoryList.AddRepositoriesBatch(unlisted, streaming: IsRefreshing);
         }
 
         if (stagedCommands == null)

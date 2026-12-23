@@ -104,7 +104,7 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `IsDetachedHead` | `bool` | no | Whether HEAD is detached |
 | `HasPendingChanges` | `bool` | no | Whether the index or working tree has uncommitted changes. Split indexes, repositories at or above 70,000 tracked index entries and repositories routed by previous status timing use Git CLI status. Ordinary indexes fall back to LibGit2Sharp if CLI status fails. |
 | `NumberOfPendingChanges` | `int` | no | Sum of modified + staged + removed + added + untracked + renamed groups, including deleted tracked files whether or not the deletion is staged. A file changed in both index and working tree counts twice. Conflicts and type changes can be dirty with a count of zero. |
-| `IsWorktree` | `bool` | no | Whether this is a git worktree |
+| `IsWorktree` | `bool` | no | Whether this is a linked worktree (its git directory shares another one), set on its top-level entry as well as under the main repository's `Worktrees`. See [Linked worktrees](#linked-worktrees). |
 | `LocalOnlyCommits` | `bool` | no | Whether any local branch or HEAD (detached included) has unpushed commits, that is, `LocalCommitCount` is above 0 |
 | `LocalCommitCount` | `int` | no | Count of unique commits reachable from any local branch or from HEAD and not from any remote-tracking branch (counted once across all of them in a single walk, so commits made on a detached HEAD count even when no branch contains them; with no remote-tracking branches, every commit reachable from a local branch or HEAD counts). Tags are not remote-tracking refs, so a detached HEAD at a tagged commit that is on no remote branch counts. |
 | `LastCommitDate` | `string` (ISO 8601) | yes | Timestamp of most recent commit on HEAD |
@@ -113,7 +113,7 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `MatchingBranchName` | `string` | yes | When HEAD is detached, a local branch whose tip matches HEAD (offer to check out); else null |
 | `Branches` | `BranchInfo[]` | yes | Local branches and their divergence from `DefaultBranch`. Filtered to "actionable" branches unless `BranchScope` is `"all"`. Null when none qualify. |
 | `BranchDivergenceCache` | `BranchDivergenceCacheEntry[]` | yes | Optional cache of per-branch divergence and cheap-merge results from the last refresh, keyed by `(BranchTipSha, ComparisonTipSha, BaseTipSha)` and pruned on every refresh to the current local branches. Null/absent when no local branches were evaluated or when the repository is shallow. |
-| `StashCount` | `int` | no | Number of stashes. 0 on a linked worktree (stashes are shared with, and counted on, the main checkout). |
+| `StashCount` | `int` | no | Number of stashes. 0, like `MergedStashCount`, on a linked worktree (stashes are shared with, and counted on, the main repository). |
 | `MergedStashCount` | `int` | no | Stashes whose every change is already on the base branch (content tier), so safe to drop. |
 | `LocalOnlyBranchCount` | `int` | no | Local branches with commits on no remote-tracking ref that are not merged into the base branch. 0 when local-commit counting was skipped (`--no-local-commit-count`). |
 | `OldestLocalOnlyBranchDate` | `string` (ISO 8601) | yes | Tip author date of the oldest branch counted in `LocalOnlyBranchCount`. |
@@ -136,7 +136,22 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `Submodules` | `object` | yes | Map of path to repository object (null if uninitialized) |
 | `HasSubmoduleIssues` | `bool` | no | `true` when `SubmoduleHealth` has at least one entry, so at least one submodule of this repository is unhealthy. Stored in the report and set at refresh. Not recursive: it ignores the `SubmoduleHealth` of nested submodules in `Submodules`. `IsPublishReady` reads `SubmoduleHealth` itself, not this field. |
 | `SubmoduleHealth` | `object` | no | Map of submodule path to `SubmoduleHealthInfo` for each submodule of this repository that is not healthy. Healthy submodules have no entry; the map is empty (`{}`) when there are none or the repository is bare. Built by reconciling `.gitmodules` with the gitlinks in the index and the checked-out commits. See [SubmoduleHealthInfo object](#submodulehealthinfo-object). |
-| `Worktrees` | `object` | yes | Map of path to repository object |
+| `Worktrees` | `object` | yes | Map of path to repository object, one per linked worktree of a main repository; absent on a linked worktree. See [Linked worktrees](#linked-worktrees). |
+
+### Linked worktrees
+
+A linked worktree that discovery finds under a search path has its own entry in
+`Repositories` and also appears under its main repository's `Worktrees`. Both are marked
+`IsWorktree`, and both keys have one form: the on-disk casing, without a trailing
+separator. The main repository's `Worktrees` map is the list of the repository's linked
+worktrees; a linked worktree has no map of its own.
+
+Stashes belong to the shared git directory and are counted only on the main repository
+(main checkout or bare repository). When that main repository is not in the report
+(for example, outside the search paths or excluded), no entry counts them. Branch fields
+such as `Branches`, `LocalCommitCount` and `LocalOnlyBranchCount` also come from shared
+refs, but each entry reports them, so their sum over entries can count a branch more than
+once.
 
 ### `BehindDefault`/`AheadOfDefault` vs `BehindRemoteCount`/`AheadOfRemoteCount`
 

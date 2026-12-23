@@ -123,9 +123,24 @@ public sealed partial class RepositoryListViewModel
             return;
         }
 
+        // A listed linked worktree is refreshed twice under one path, and each refresh reports its
+        // submodules; the row keeps one child per path, preferring its own repository's.
+        var existingChild = parentNode.Children.FirstOrDefault(child => child.WorkingDirectory == submodulePath);
+        if (existingChild != null && !ReferenceEquals(parentNode.Repository, parent))
+        {
+            return;
+        }
+
         var submoduleNode = new RepositoryNodeViewModel(submodule);
         RepositoryMap[submodulePath] = submoduleNode;
-        parentNode.Children.Add(submoduleNode);
+        if (existingChild != null)
+        {
+            parentNode.Children[parentNode.Children.IndexOf(existingChild)] = submoduleNode;
+        }
+        else
+        {
+            parentNode.Children.Add(submoduleNode);
+        }
     }
 
     internal static void AddUninitializedSubmodule(GitWizardRepository parent, string submodulePath)

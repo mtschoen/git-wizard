@@ -233,6 +233,8 @@ public partial class GitWizardRepository
             FetchAndDateRemotes(WorkingDirectory);
 
             using var repository = new Repository(WorkingDirectory);
+            // Discovery lists a linked worktree as a path of its own, so the checkout itself says what it is.
+            IsWorktree = !SharedGitDirectories.ResolveCommonDirectory(repository).IsMain;
             IsRefreshing = true;
             RefreshError = null;
             RunRefreshPhases(updateHandler, repository, deepRefresh, allBranches, computeLocalCommitCount, sizeContext);
@@ -291,6 +293,10 @@ public partial class GitWizardRepository
         if (!IsWorktree)
         {
             Step(() => RefreshWorktrees(updateHandler, repository, cancellationToken));
+        }
+        else
+        {
+            Worktrees = null;
         }
 
         Step(() => RefreshHeadInfo(repository));

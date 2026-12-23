@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -26,11 +25,8 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                var path = worktree.WorktreeRepository.Info.WorkingDirectory;
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                {
-                    path = path.ToLowerInvariant();
-                }
+                // The form discovery gives top-level paths, so both entries of a worktree share one key.
+                var path = SearchPaths.ResolveOnDiskPath(worktree.WorktreeRepository.Info.WorkingDirectory);
 
                 bool hasExisting;
                 GitWizardRepository? worktreeRepository;

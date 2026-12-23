@@ -65,6 +65,75 @@ public class MainViewModelUiDrainTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task WorktreeCreatedForAListedPath_KeepsTheTopLevelRow(bool drainedTogether)
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        var vm = CreateViewModel(dispatcher, clock);
+        try
+        {
+            var topLevel = Repo("C:/repos/linked");
+            vm.Refresh.OnRepositoryCreated(topLevel);
+            if (!drainedTogether)
+            {
+                vm.Refresh.DrainUICommands();
+            }
+
+            vm.Refresh.OnWorktreeCreated(Repo("C:/repos/linked"));
+            vm.Refresh.OnWorktreeCreated(Repo("C:/repos/unlisted"));
+            vm.Refresh.DrainUICommands();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(vm.RepositoryList.Repositories.Select(node => node.WorkingDirectory),
+                    Is.EquivalentTo(["C:/repos/linked", "C:/repos/unlisted"]));
+                Assert.That(vm.RepositoryList.RepositoryMap["C:/repos/linked"].Repository, Is.SameAs(topLevel),
+                    "The report's top-level entry is the one the report saves and Live refreshes.");
+            }
+        }
+        finally
+        {
+            await vm.DisposeAsync();
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SubmoduleOfAListedWorktree_AppearsOnceUnderItsRow(bool worktreeCopyFirst)
+    {
+        var dispatcher = new RecordingUiDispatcher();
+        var clock = new ControlledDelayClock();
+        var vm = CreateViewModel(dispatcher, clock);
+        try
+        {
+            var topLevel = Repo("C:/repos/linked");
+            var worktreeCopy = Repo("C:/repos/linked");
+            var topLevelSubmodule = Repo("C:/repos/linked/library");
+            vm.Refresh.OnRepositoryCreated(topLevel);
+            vm.Refresh.OnWorktreeCreated(worktreeCopy);
+            var submodules = new[]
+            {
+                (Parent: topLevel, Submodule: topLevelSubmodule),
+                (Parent: worktreeCopy, Submodule: Repo("C:/repos/linked/library")),
+            };
+            foreach (var (parent, submodule) in worktreeCopyFirst ? submodules.Reverse() : submodules)
+            {
+                vm.Refresh.OnSubmoduleCreated(parent, submodule);
+            }
+
+            vm.Refresh.DrainUICommands();
+
+            var row = vm.RepositoryList.RepositoryMap["C:/repos/linked"];
+            Assert.That(row.Children.Select(child => child.Repository), Is.EqualTo([topLevelSubmodule]));
+        }
+        finally
+        {
+            await vm.DisposeAsync();
+        }
+    }
+
     [Test]
     public async Task EnqueueAfterDrain_StartsANewWindow()
     {

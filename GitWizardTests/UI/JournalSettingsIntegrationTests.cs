@@ -816,20 +816,21 @@ public class JournalSettingsIntegrationTests
         }
     }
 
-    [Test]
-    public async Task EnlargeWhenNtfsRoundsDownAppliedMaximumDisplaysReadBackSizeAndResolvesWarning()
+    // The needed size is not a whole MiB, so MFTLib asks Windows for 205 MiB and reports anything less as a shortfall.
+    [TestCase(214_433_792L, false)]
+    [TestCase(214_700_032L, true)]
+    public async Task EnlargeShortfallResolvesOnlyWhenTheKeptSizeReachesTheNeededSize(long keptBytes, bool resolved)
     {
-        const long requestedBytes = 214_643_302L;
-        const long readBackBytes = 214_433_792L;
+        const long neededBytes = 214_643_302L;
         await _main.LiveWatch.ToggleLiveAsync();
         await _running;
         await _source.DisposeAsync();
         _source = new FakeJournalSettingsSource
         {
-            ReadBackMaximumSize = readBackBytes
+            ReadBackMaximumSize = keptBytes
         };
         _source.CheckpointLosses.Clear();
-        _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, requestedBytes));
+        _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, neededBytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
         await DrainWithEnrichmentAsync();
@@ -837,16 +838,30 @@ public class JournalSettingsIntegrationTests
         var warning = _settings.JournalWarnings.Single();
         await _settings.EnlargeJournalAsync(warning);
 
+        var keptSize = ByteSizeFormatter.Format(keptBytes);
         using (Assert.EnterMultipleScope())
         {
             Assert.That(_source.GrowCalls, Is.EqualTo(1));
             Assert.That(warning.StatusMessage, Is.EqualTo(
                 $"Before: {32L * 1024 * 1024:N0} bytes (32 MB). " +
-                $"After: {readBackBytes:N0} bytes ({ByteSizeFormatter.Format(readBackBytes)}). " +
-                $"Needed: {requestedBytes:N0} bytes ({ByteSizeFormatter.Format(requestedBytes)}). " +
+                $"After: {keptBytes:N0} bytes ({keptSize}). " +
+                $"Needed: {neededBytes:N0} bytes ({ByteSizeFormatter.Format(neededBytes)}). " +
                 $"Recommended maximum: {FakeJournalSettingsSource.DefaultMaximumRecommendedSize:N0} bytes (8 GB). " +
-                "Enlarged to the needed size."));
-            Assert.That(_settings.JournalWarnings, Is.EqualTo([warning]));
+                $"Windows grew the journal only to {keptBytes:N0} bytes ({keptSize}), less than the size requested."));
+            Assert.That(warning.IsResolved, Is.EqualTo(resolved));
+            Assert.That(warning.HasGrowAction, Is.False);
+            Assert.That(warning.CanGrowAboveMaximumRecommended, Is.False);
+        }
+
+        await _settings.EnlargeJournalAsync(warning);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_source.GrowCalls, Is.EqualTo(1));
+            if (!resolved)
+            {
+                Assert.That(warning.StatusMessage,
+                    Is.EqualTo($"Failed: Windows grew the journal only to {keptSize}, less than the size requested."));
+            }
         }
     }
 

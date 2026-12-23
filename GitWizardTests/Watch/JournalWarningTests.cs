@@ -187,27 +187,49 @@ public class JournalWarningTests
     }
 
     [Test]
-    public void GrewAsRequestedWithNtfsRoundedDownReadBack_DisablesGrowAndShowsReadBackSizeAsApplied()
+    public void ShortfallBelowNeededSize_DisablesBothGrowActionsWithKeptSizeReason()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long requestedBytes = 214_643_302L;
-        const long readBackBytes = 214_433_792L;
+        const long mebibyte = 1024L * 1024;
         var warning = new JournalWarning
         {
             DriveLetter = "C",
             VolumeSerial = 1,
-            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, requestedBytes),
-            MaximumRecommendedSize = eightGigabytes,
-            CurrentMaximumSize = readBackBytes,
-            LastGrowthOutcome = UsnJournalGrowthOutcome.GrewAsRequested
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32 * mebibyte, 10_000 * mebibyte),
+            MaximumRecommendedSize = 8_192 * mebibyte,
+            CurrentMaximumSize = 4_096 * mebibyte,
+            LastGrowthOutcome = UsnJournalGrowthOutcome.GrewLessThanRequested
         };
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(warning.HasGrowAction, Is.False);
             Assert.That(warning.CanGrowAboveMaximumRecommended, Is.False);
-            Assert.That(warning.GrowUnavailableReason, Is.EqualTo("The journal is already at least as large as the size that would have avoided the rescan."));
-            Assert.That(warning.Message, Does.Contain($"applied {ByteSizeFormatter.Format(readBackBytes)}"));
+            Assert.That(warning.GrowUnavailableReason,
+                Is.EqualTo("Windows grew the journal only to 4 GB, less than the size requested."));
+            Assert.That(warning.Message, Does.Contain("applied 4 GB"));
+        }
+    }
+
+    [Test]
+    public void ShortfallAtNeededSize_ReportsJournalLargeEnough()
+    {
+        const long mebibyte = 1024L * 1024;
+        var warning = new JournalWarning
+        {
+            DriveLetter = "C",
+            VolumeSerial = 1,
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32 * mebibyte, 130 * mebibyte),
+            MaximumRecommendedSize = 8_192 * mebibyte,
+            CurrentMaximumSize = 130 * mebibyte,
+            LastGrowthOutcome = UsnJournalGrowthOutcome.GrewLessThanRequested
+        };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(warning.HasGrowAction, Is.False);
+            Assert.That(warning.CanGrowAboveMaximumRecommended, Is.False);
+            Assert.That(warning.GrowUnavailableReason,
+                Is.EqualTo("The journal is already at least as large as the size that would have avoided the rescan."));
         }
     }
 }

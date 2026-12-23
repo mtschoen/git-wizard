@@ -17,7 +17,7 @@ public class IndexVolumeChangeSourceTests
 
     [TestCase(true, 1024L, 12288L, 12288L, UsnJournalGrowthOutcome.GrewAboveMaximumRecommendedByOverride)]
     [TestCase(false, 2048L, 4096L, 2048L, UsnJournalGrowthOutcome.Unchanged)]
-    [TestCase(false, 1024L, 4096L, 3584L, UsnJournalGrowthOutcome.GrewAsRequested)]
+    [TestCase(false, 1024L, 4096L, 3584L, UsnJournalGrowthOutcome.GrewLessThanRequested)]
     public async Task GrowUsnJournalAsyncLaunchesBrokerOnFirstUseAndForwardsReadBackOutcome(
         bool allowAboveMaximumRecommendedSize,
         long currentMaximumSize,
@@ -71,7 +71,8 @@ public class IndexVolumeChangeSourceTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(recommendedMaximum, Is.Positive.And.LessThanOrEqualTo(8L * 1024 * 1024 * 1024));
+            Assert.That(recommendedMaximum,
+                Is.Positive.And.LessThanOrEqualTo(new DriveInfo(hostDrive.ToString()).TotalSize / 20));
             Assert.That(recommendedMaximum % (1024L * 1024), Is.Zero);
             Assert.That(recommendedMaximum, Is.EqualTo(UsnJournalSettings.QueryMaximumRecommendedSize(hostDrive)));
         }

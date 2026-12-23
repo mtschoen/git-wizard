@@ -39,13 +39,18 @@ public sealed record JournalWarning
             {
                 if (LastGrowthOutcome == UsnJournalGrowthOutcome.Unchanged)
                 {
-                    return FormatUnchangedReason();
+                    return KeptSizeReason;
                 }
 
                 if (EffectiveMaximumSize >= target.MaximumSize ||
                     LastGrowthOutcome is UsnJournalGrowthOutcome.GrewAsRequested or UsnJournalGrowthOutcome.GrewAboveMaximumRecommendedByOverride)
                 {
                     return "The journal is already at least as large as the size that would have avoided the rescan.";
+                }
+
+                if (LastGrowthOutcome == UsnJournalGrowthOutcome.GrewLessThanRequested)
+                {
+                    return KeptSizeReason;
                 }
 
                 if (MaximumRecommendedSize is { } maximumRecommended &&
@@ -75,8 +80,19 @@ public sealed record JournalWarning
     }
     public string Message => JournalHintBuilder.BuildHint(Loss, WatchState, IsRecoveryStopped, MaximumRecommendedSize, AppliedMaximumSize);
 
-    public string FormatUnchangedReason() =>
-        $"Windows accepted the request but kept the journal at {ByteSizeFormatter.Format(EffectiveMaximumSize)}.";
+    // Set when the volume kept less than it was asked for. Asking again cannot get more, so both grow actions stop.
+    public string? KeptSizeReason => LastGrowthOutcome switch
+    {
+        UsnJournalGrowthOutcome.Unchanged =>
+            $"Windows accepted the request but kept the journal at {ByteSizeFormatter.Format(EffectiveMaximumSize)}.",
+        UsnJournalGrowthOutcome.GrewLessThanRequested =>
+            $"Windows grew the journal only to {ByteSizeFormatter.Format(EffectiveMaximumSize)}, less than the size requested.",
+        _ => null
+    };
+
+    // A short growth can still reach the size that would have avoided the rescan.
+    public bool ReachesGrowthTarget =>
+        Loss.TryGetGrowthTarget(out var target) && EffectiveMaximumSize >= target.MaximumSize;
 
     bool CanAttemptDefaultGrow()
     {
@@ -92,6 +108,7 @@ public sealed record JournalWarning
             UsnJournalGrowthOutcome.GrewClampedToMaximumRecommended => false,
             UsnJournalGrowthOutcome.GrewAboveMaximumRecommendedByOverride => false,
             UsnJournalGrowthOutcome.Unchanged => false,
+            UsnJournalGrowthOutcome.GrewLessThanRequested => false,
             UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget => true
         };
 #pragma warning restore CS8524
@@ -111,6 +128,7 @@ public sealed record JournalWarning
             UsnJournalGrowthOutcome.GrewAboveMaximumRecommendedByOverride => false,
             UsnJournalGrowthOutcome.Unchanged => false,
             UsnJournalGrowthOutcome.GrewClampedToMaximumRecommended => true,
+            UsnJournalGrowthOutcome.GrewLessThanRequested => false,
             UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget => true
         };
 #pragma warning restore CS8524

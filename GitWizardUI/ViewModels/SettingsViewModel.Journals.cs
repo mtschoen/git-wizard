@@ -84,7 +84,9 @@ public partial class SettingsViewModel
             UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget =>
                 "Journal was already at or above the target size.",
             UsnJournalGrowthOutcome.Unchanged =>
-                $"Windows accepted the request but kept the journal at {FormatBytes(result.After.MaximumSize)}."
+                $"Windows accepted the request but kept the journal at {FormatBytes(result.After.MaximumSize)}.",
+            UsnJournalGrowthOutcome.GrewLessThanRequested =>
+                $"Windows grew the journal only to {FormatBytes(result.After.MaximumSize)}, less than the size requested."
         };
 #pragma warning restore CS8524
 

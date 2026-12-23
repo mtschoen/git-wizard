@@ -196,15 +196,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
             RecordStartupDriveFailure(owner.VolumeFor(failed.Root).Letter, message);
         }
         var catchUpDrives = _watchedIndices.Select(index => owner.VolumeFor(index.Status.Root).Letter).Distinct().ToArray();
-        ExcludeDrivesWithFailedWatch(owner, catchUpDrives);
-
-        lock (_faultLock)
-        {
-            foreach (var (drive, message) in _startupErrors)
-            {
-                errors[drive.ToString()] = message;
-            }
-        }
+        CollectExcludedDrives(catchUpDrives, errors);
     }
 
     static Dictionary<string, string> CollectArmedDriveErrors(MftIndexSession owner)

@@ -7,7 +7,6 @@ public sealed partial class IndexVolumeChangeSource
     readonly Lock _startupBufferLock = new();
     List<VolumeChangeBatch>? _startupBuffer;
     bool _startupBuffering;
-    readonly Dictionary<char, string> _startupErrors = [];
 
     /// <summary>Stamps watch transitions; tests set a FakeTimeProvider.</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -115,12 +114,7 @@ public sealed partial class IndexVolumeChangeSource
 
             RemoveUsableDrive(upper);
             _recoveryBaselines.Remove(upper);
-            VolumeBlockOrigin origin;
-            lock (_faultLock)
-            {
-                _startupErrors[upper] = message;
-                origin = _readiness.TryGet(upper.ToString(), out var previous) ? previous.Origin : VolumeBlockOrigin.Unknown;
-            }
+            var origin = Readiness.TryGet(upper.ToString(), out var previous) ? previous.Origin : VolumeBlockOrigin.Unknown;
             long? observedVersion = _watchStateVersions.TryGetValue(upper, out var value) ? value : null;
             PublishVolumeState(VolumeWatchStatus.Excluded(upper.ToString(), origin, message)
                 with

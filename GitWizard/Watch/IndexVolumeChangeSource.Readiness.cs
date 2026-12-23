@@ -82,38 +82,17 @@ public sealed partial class IndexVolumeChangeSource : IVolumeReadiness
         }
     }
 
-    // A block can stay queryable (RootState.Ready) while its watch is refused or failed; that
-    // drive is excluded, never relabeled healthy on the strength of RootState alone.
-    void ExcludeDrivesWithFailedWatch(MftIndexSession owner, IEnumerable<char> drives)
+    // The arm reports the exclusions this source already decided (a terminal fault, a failed
+    // start, a failed state handler) and never judges the index's watch state itself: that reads
+    // Faulted between a recoverable fault and the recovery MFTLib queues for it (issue 1244).
+    void CollectExcludedDrives(IEnumerable<char> drives, Dictionary<string, string> errors)
     {
-        var driveSet = drives as ICollection<char> ?? (HashSet<char>)[.. drives];
-        foreach (var status in owner.CaptureRootStatuses())
+        var readiness = Readiness;
+        foreach (var drive in drives.Select(letter => letter.ToString()))
         {
-            if (status.IndexStatus is not { } index)
+            if (readiness.TryGet(drive, out var status) && status.State == VolumeWatchState.Excluded)
             {
-                continue;
-            }
-
-            if (index.Producer != ProducerKind.Mft)
-            {
-                continue;
-            }
-
-            if (!owner.TryGetVolume(index.Root, out var volume))
-            {
-                continue;
-            }
-            var letter = volume.Letter;
-            // A recovering drive can carry its fault's message and still come back.
-            if (!driveSet.Contains(letter) || index.Watch.State == WatchState.Recovering)
-            {
-                continue;
-            }
-
-            var message = index.Watch.FailureMessage;
-            if (message is { Length: > 0 } || index.Watch.State == WatchState.Faulted)
-            {
-                RecordStartupDriveFailure(letter, message ?? "The drive's watch faulted during catch-up.");
+                errors[drive] = status.ExclusionReason ?? NotWatchableReason;
             }
         }
     }

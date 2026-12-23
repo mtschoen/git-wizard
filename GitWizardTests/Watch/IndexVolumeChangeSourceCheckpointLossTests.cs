@@ -101,6 +101,64 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         }
     }
 
+    [Test]
+    public async Task FaultStillAwaitingItsRecoveryAsTheArmEnds_DoesNotExcludeTheDrive()
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var faultReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFaultReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The library reads the journal between marking a watch faulted and queuing its recovery,
+        // so holding that read holds the drive's status at Faulted.
+        using var scope = JournalIsolation.OverrideJournalWindow(_ =>
+        {
+            faultReading.TrySetResult();
+            releaseFaultReading.Task.Wait(cancellation);
+            return Healthy;
+        });
+        using var files = new PackedIndexFixture();
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var index = owner.Indices.Single();
+        var sourceUnderTest = new TaskCompletionSource<IndexVolumeChangeSource>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner))
+        {
+            StartupCatchUpSettledForTest = async drive =>
+            {
+                var live = await sourceUnderTest.Task;
+                using var hookSignals = new WatchSignals(live, owner.Indices);
+                await hookSignals.WhenAsync(() => live.Readiness.TryGet("X", out var published) &&
+                                                  published.State == VolumeWatchState.CaughtUp);
+                scripted.WatchFor(drive).FailVolume(new IOException("X failed as the arm ended"));
+                await faultReading.Task;
+            }
+        };
+        using var signals = new WatchSignals(source, owner.Indices);
+        sourceUnderTest.SetResult(source);
+        try
+        {
+            var result = await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(index.Status.Watch.State, Is.EqualTo(WatchState.Faulted), "The arm ended inside the window.");
+                Assert.That(result.Errors, Is.Empty);
+                Assert.That(source.Readiness.TryGet("X", out var armed), Is.True);
+                Assert.That(armed!.State, Is.Not.EqualTo(VolumeWatchState.Excluded));
+            }
+
+            releaseFaultReading.SetResult();
+            await signals.WhenAsync(() => index.Status.Watch.State == WatchState.CaughtUp &&
+                                          source.Readiness.TryGet("X", out var recovered) &&
+                                          recovered.State == VolumeWatchState.CaughtUp &&
+                                          recovered.WatchStateVersion == index.Status.Watch.StateVersion);
+        }
+        finally
+        {
+            // Disposal waits for the pump, which a failed assertion would leave parked in the read.
+            releaseFaultReading.TrySetResult();
+        }
+    }
+
     static async Task VerifyFinalWarningsAsync(ConcurrentQueue<JournalWarning> warnings, WatchSignals signals)
     {
         await signals.WhenAsync(() => warnings.Last().WatchState == WatchState.CaughtUp);

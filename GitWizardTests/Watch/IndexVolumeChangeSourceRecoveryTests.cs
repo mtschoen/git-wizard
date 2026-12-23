@@ -32,7 +32,10 @@ public class IndexVolumeChangeSourceRecoveryTests
         using var cancellation = new CancellationTokenSource();
         var events = new List<RepositoryChangeEvent>();
         var run = ConsumeAsync(service, events, signals, cancellation.Token);
-        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var status) && status.State == VolumeWatchState.CaughtUp);
+        // Both drives: a later snapshot published for Y alone would still carry X's old CaughtUp.
+        await signals.WhenAsync(() => source.Readiness is var readiness &&
+                                      readiness.TryGet("X", out var x) && x.State == VolumeWatchState.CaughtUp &&
+                                      readiness.TryGet("Y", out var y) && y.State == VolumeWatchState.CaughtUp);
 
         // Subscribed only now, so the first CaughtUp it sees is the recovered drive's.
         var recoveredCaughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

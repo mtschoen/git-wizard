@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GitWizard;
+using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 
 namespace GitWizardTests;
@@ -115,4 +116,72 @@ public class RepositoryGroupKeysTests
             Assert.That(RepositoryGroupKeys.FindRenamedRepo(oldRepository, "old", healthy), Is.EqualTo(expectedPath));
         }
     }
+
+    [Test]
+    public void FindRenamedRepo_WhileTheOldDirectoryStillExists_ReturnsNull_Issue1236()
+    {
+        using var first = CreateClone();
+        using var second = CreateClone();
+
+        Assert.That(FindRenamed(first.Path, second.Path), Is.Null);
+    }
+
+    [Test]
+    public void FindRenamedRepo_CaseOnlyRename_MatchesOnlyTheSpellingOnDisk_Issue1236()
+    {
+        using var clone = CreateClone();
+        using var sibling = CreateClone();
+        var currentPath = clone.Path;
+        var staleSpelling = Path.Combine(Path.GetDirectoryName(currentPath)!, Path.GetFileName(currentPath).ToUpperInvariant());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(FindRenamed(staleSpelling, currentPath), Is.EqualTo(currentPath));
+            Assert.That(FindRenamed(currentPath, staleSpelling), Is.Null);
+            // An old spelling that still resolves must not pair with a different clone.
+            Assert.That(FindRenamed(staleSpelling, sibling.Path),
+                Is.EqualTo(OperatingSystem.IsLinux() ? sibling.Path : null));
+        }
+    }
+
+    [Test]
+    public void FindRenamedRepo_AfterTheDirectoryMoves_ReturnsTheNewPath()
+    {
+        using var parent = new TempDirectory("gw-renamed-");
+        using var clone = CreateClone();
+        var oldPath = clone.Path;
+        var newPath = Path.Combine(parent.Path, "new-name");
+        Directory.Move(oldPath, newPath);
+
+        Assert.That(FindRenamed(oldPath, newPath), Is.EqualTo(newPath));
+    }
+
+    [Test]
+    public void FindRenamedRepo_AfterAWorktreeMoves_ReturnsAPathOnlyForTheVacatedDirectory()
+    {
+        using var parent = new TempDirectory("gw-renamed-");
+        using var clone = CreateClone();
+        var oldPath = clone.AddWorktree("feature");
+        var newPath = Path.Combine(parent.Path, "moved-worktree");
+        TempRepoFixture.RunGit(clone.Path, "worktree", "move", oldPath, newPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(FindRenamed(oldPath, newPath), Is.EqualTo(newPath));
+            Assert.That(FindRenamed(clone.Path, newPath), Is.Null);
+        }
+    }
+
+    const string SharedRemote = "https://github.com/user/repo.git";
+
+    static TempRepoFixture CreateClone()
+    {
+        var fixture = TempRepoFixture.CreateWithInitialCommit();
+        TempRepoFixture.RunGit(fixture.Path, "remote", "add", "origin", SharedRemote);
+        return fixture;
+    }
+
+    static string? FindRenamed(string erroredPath, string healthyPath) =>
+        RepositoryGroupKeys.FindRenamedRepo(Node(erroredPath, SharedRemote).Repository, erroredPath,
+            new Dictionary<string, GitWizardRepository> { [healthyPath] = Node(healthyPath, SharedRemote).Repository });
 }

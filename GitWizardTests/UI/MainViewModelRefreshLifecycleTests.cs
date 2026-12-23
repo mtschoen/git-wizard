@@ -360,57 +360,6 @@ public class MainViewModelRefreshLifecycleTests
             "RefreshAsync must be a no-op when already refreshing.");
     }
 
-    [Test]
-    public async Task RefreshAsync_RenamedAndUnmatchedErroredRepos_ReportsRenamedCount()
-    {
-        using var sandbox = new LocalFilesSandbox();
-        using var oldRepo = TempRepoFixture.CreateWithInitialCommit();
-        using var newRepo = TempRepoFixture.CreateWithInitialCommit();
-        using var unmatchedErroredRepo = TempRepoFixture.CreateWithInitialCommit();
-
-        const string sharedRemote = "https://example.com/org/renamed-app.git";
-        TempRepoFixture.RunGit(oldRepo.Path, "remote", "add", "origin", sharedRemote);
-        TempRepoFixture.RunGit(newRepo.Path, "remote", "add", "origin", sharedRemote);
-        TempRepoFixture.RunGit(unmatchedErroredRepo.Path, "remote", "add", "origin", "https://example.com/org/other-app.git");
-
-        CorruptParentCommitObject(oldRepo);
-        CorruptParentCommitObject(unmatchedErroredRepo);
-
-        await LocalFiles.SaveCachedRepositoryPathsAsync([oldRepo.Path, newRepo.Path, unmatchedErroredRepo.Path]);
-        await new GitWizardReport().SaveAsync(GitWizardReport.GetCachedReportPath());
-
-        var viewModel = CreateViewModel();
-        try
-        {
-            await viewModel.Refresh.RefreshAsync();
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(viewModel.StatusHeader.HeaderText, Does.Contain("1 renamed"));
-                Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(oldRepo.Path), Is.False);
-                Assert.That(viewModel.RepositoryList.RepositoryMap.ContainsKey(newRepo.Path), Is.True);
-            }
-        }
-        finally
-        {
-            await viewModel.DisposeAsync();
-        }
-    }
-
-    static void CorruptParentCommitObject(TempRepoFixture fixture)
-    {
-        string parentSha;
-        using (var repository = new LibGit2Sharp.Repository(fixture.Path))
-        {
-            parentSha = repository.Head.Tip.Sha;
-        }
-
-        fixture.AppendCommit("second.txt");
-        var objectPath = Path.Combine(fixture.Path, ".git", "objects", parentSha[..2], parentSha[2..]);
-        File.SetAttributes(objectPath, FileAttributes.Normal);
-        File.Delete(objectPath);
-    }
-
     sealed class StoppingOnPollTimeProvider : TimeProvider
     {
         public Action? OnPollTimer { get; set; }

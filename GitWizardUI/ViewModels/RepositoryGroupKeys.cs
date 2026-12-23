@@ -91,16 +91,26 @@ static class RepositoryGroupKeys
         return $"{host}/{path}".ToLowerInvariant();
     }
 
+    // A shared remote only says two paths are clones of one project. It is a rename when the old
+    // directory is also gone; a repository that is still there has merely failed, or has a sibling.
+    // A case-insensitive file system still answers for the old spelling after a case-only rename, so
+    // an old path the disk no longer spells that way may match its own new spelling, and nothing else.
     internal static string? FindRenamedRepo(GitWizardRepository erroredRepository, string oldPath,
         IReadOnlyDictionary<string, GitWizardRepository> healthyRepositories)
     {
+        var oldDirectoryExists = Directory.Exists(oldPath);
+        if (oldDirectoryExists && IsSpelledAsOnDisk(oldPath))
+        {
+            return null;
+        }
+
         foreach (var (remoteUrl, sshTarget) in erroredRepository.RenameRemotes)
         {
             var normalizedRemote = NormalizeRemoteUrl(remoteUrl);
 
             foreach (var (path, healthyRepo) in healthyRepositories)
             {
-                if (path == oldPath)
+                if (path == oldPath || (oldDirectoryExists && !IsNewSpellingOf(path, oldPath)))
                 {
                     continue;
                 }
@@ -116,5 +126,32 @@ static class RepositoryGroupKeys
         }
 
         return null;
+    }
+
+    static bool IsNewSpellingOf(string path, string oldPath) =>
+        string.Equals(path, oldPath, StringComparison.OrdinalIgnoreCase) && IsSpelledAsOnDisk(path);
+
+    // Compares the last segment with the name its parent directory lists. A path that cannot be
+    // checked (a drive root, an unlistable parent) counts as current, which keeps the repository.
+    static bool IsSpelledAsOnDisk(string path)
+    {
+        var trimmedPath = Path.TrimEndingDirectorySeparator(path);
+        var parent = Path.GetDirectoryName(trimmedPath);
+        var name = Path.GetFileName(trimmedPath);
+        if (string.IsNullOrEmpty(parent) || name.Length == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            return new DirectoryInfo(parent).EnumerateDirectories(name)
+                .Any(directory => string.Equals(directory.Name, name, StringComparison.Ordinal));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            GitWizardLog.LogException(exception, $"Could not list {parent} to check how {name} is spelled.");
+            return true;
+        }
     }
 }

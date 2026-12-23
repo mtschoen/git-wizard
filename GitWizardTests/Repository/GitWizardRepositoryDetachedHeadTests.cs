@@ -165,4 +165,90 @@ public class GitWizardRepositoryDetachedHeadTests
             Assert.That(repo.MatchingBranchName, Is.EqualTo("my-feature"));
         }
     }
+
+    [Test]
+    public void Refresh_CountsCommitMadeOnDetachedHeadThatNoBranchContains()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        fixture.DetachHead();
+        fixture.AppendCommit("detached.txt");
+        var repository = new GitWizardRepository(fixture.Path);
+
+        repository.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.IsDetachedHead, Is.True);
+            Assert.That(repository.LocalOnlyCommits, Is.True);
+            Assert.That(repository.LocalCommitCount, Is.EqualTo(1));
+            Assert.That(repository.LocalOnlyBranchCount, Is.Zero, "a detached HEAD is not a branch");
+        }
+    }
+
+    [Test]
+    public void Refresh_DetachedHeadOnPushedCommit_CountsNothing()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AppendCommit("second.txt");
+        fixture.AddOriginRemoteAndPush();
+        fixture.DetachHead("HEAD~1");
+        var repository = new GitWizardRepository(fixture.Path);
+
+        repository.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.IsDetachedHead, Is.True);
+            Assert.That(repository.LocalOnlyCommits, Is.False);
+            Assert.That(repository.LocalCommitCount, Is.Zero);
+        }
+    }
+
+    [Test]
+    public void Refresh_CommitOnBothBranchAndDetachedHead_IsCountedOnce()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        fixture.AppendCommit("on-branch.txt");
+        fixture.DetachHead();
+        fixture.AppendCommit("detached.txt");
+        var repository = new GitWizardRepository(fixture.Path);
+
+        repository.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.LocalCommitCount, Is.EqualTo(2),
+                "one commit on the branch and HEAD, one on HEAD alone");
+            Assert.That(repository.LocalOnlyBranchCount, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void Refresh_DetachedHeadWithNoLocalBranch_CountsItsCommits()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        string branchName;
+        using (var git = new Repository(fixture.Path))
+        {
+            branchName = git.Head.FriendlyName;
+        }
+
+        fixture.DetachHead();
+        using (var git = new Repository(fixture.Path))
+        {
+            git.Branches.Remove(branchName);
+        }
+
+        var repository = new GitWizardRepository(fixture.Path);
+
+        repository.Refresh();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.LocalOnlyCommits, Is.True);
+            Assert.That(repository.LocalCommitCount, Is.EqualTo(1));
+        }
+    }
 }

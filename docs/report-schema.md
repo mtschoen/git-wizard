@@ -105,8 +105,8 @@ A repository rejected by Git's ownership check remains in `Repositories` with `R
 | `HasPendingChanges` | `bool` | no | Whether the index or working tree has uncommitted changes. Split indexes, repositories at or above 70,000 tracked index entries and repositories routed by previous status timing use Git CLI status. Ordinary indexes fall back to LibGit2Sharp if CLI status fails. |
 | `NumberOfPendingChanges` | `int` | no | Sum of modified + staged + removed + added + untracked + renamed groups, including deleted tracked files whether or not the deletion is staged. A file changed in both index and working tree counts twice. Conflicts and type changes can be dirty with a count of zero. |
 | `IsWorktree` | `bool` | no | Whether this is a git worktree |
-| `LocalOnlyCommits` | `bool` | no | Whether any local branch has unpushed commits |
-| `LocalCommitCount` | `int` | no | Count of unique commits reachable from any local branch and not from any remote-tracking branch (counted once across all local branches in a single walk; with no remote-tracking branches, every commit reachable from a local branch counts). |
+| `LocalOnlyCommits` | `bool` | no | Whether any local branch or HEAD (detached included) has unpushed commits, that is, `LocalCommitCount` is above 0 |
+| `LocalCommitCount` | `int` | no | Count of unique commits reachable from any local branch or from HEAD and not from any remote-tracking branch (counted once across all of them in a single walk, so commits made on a detached HEAD count even when no branch contains them; with no remote-tracking branches, every commit reachable from a local branch or HEAD counts). Tags are not remote-tracking refs, so a detached HEAD at a tagged commit that is on no remote branch counts. |
 | `LastCommitDate` | `string` (ISO 8601) | yes | Timestamp of most recent commit on HEAD |
 | `DaysSinceLastCommit` | `int` | yes | Days since last commit (computed at refresh time) |
 | `DefaultBranch` | `string` | yes | The repo's default branch name (e.g. `main`); the divergence baseline for `Branches` |

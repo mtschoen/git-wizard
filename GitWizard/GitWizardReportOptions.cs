@@ -20,7 +20,7 @@ public class GitWizardReportOptions
     /// <summary>When true, include the default branch and branches sitting at the default tip.</summary>
     public bool AllBranches { get; set; }
 
-    /// <summary>When false, skip the expensive single walk that counts local-only commits across all local branches (LocalCommitCount/LocalOnlyCommits). Default is true.</summary>
+    /// <summary>When false, skip the expensive single walk that counts local-only commits across all local branches and HEAD (LocalCommitCount/LocalOnlyCommits). Default is true.</summary>
     public bool ComputeLocalCommitCount { get; init; } = true;
 
     /// <summary>When true, retain any elevated MftIndexSession created during MFT discovery on the report.</summary>

@@ -90,9 +90,10 @@ public partial class GitWizardRepository
     }
 
     /// <summary>
-    /// Count commits reachable from any LOCAL branch but not from any
+    /// Count commits reachable from any LOCAL branch or from HEAD but not from any
     /// remote-tracking branch - genuinely unpushed commits, counted once
-    /// across all local branches. The old per-branch approach counted an
+    /// across all of them. HEAD matters when it is detached: its commits may be on
+    /// no branch at all. The old per-branch approach counted an
     /// untracked branch's ENTIRE history as unpushed, so already-pushed
     /// mainline commits were multiply-counted and the total could exceed
     /// the repo's commit count. With no remotes, nothing is excluded and
@@ -114,12 +115,14 @@ public partial class GitWizardRepository
             var localTipShas = localTips.Select(tip => tip.Sha).ToHashSet(StringComparer.Ordinal);
             _localOnlyTipShas = new HashSet<string>(StringComparer.Ordinal);
 
-            if (localTips.Count == 0)
+            // An attached HEAD repeats a branch tip, which the walk visits once.
+            var walkTips = repository.Head.Tip is { } headTip ? [.. localTips, headTip] : localTips;
+            if (walkTips.Count == 0)
             {
                 return;
             }
 
-            var filter = new CommitFilter { IncludeReachableFrom = localTips };
+            var filter = new CommitFilter { IncludeReachableFrom = walkTips };
 
             var remoteTips = repository.Branches
                 .Where(branch => branch.IsRemote)

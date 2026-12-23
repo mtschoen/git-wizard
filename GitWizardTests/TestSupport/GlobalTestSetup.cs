@@ -62,6 +62,11 @@ public class GlobalTestSetup
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _home = ResolveRunHome(explicitIsolatedHome, profile);
         Directory.CreateDirectory(_home);
+
+        // A killed run never reaches teardown, so this run clears up after the ones that are provably gone.
+        TestRunOwnership.SweepAbandoned(TempDirectory.SystemTempPath, TempDirectory.RunRootPrefix + "*");
+        TestRunOwnership.SweepAbandoned(Path.GetDirectoryName(_home)!, "*");
+        TestRunOwnership.Claim(_home);
         Environment.SetEnvironmentVariable("GITWIZARD_HOME", _home);
         TestUtilities.DefaultHome = _home;
 
@@ -83,6 +88,7 @@ public class GlobalTestSetup
         if (!string.IsNullOrEmpty(_home))
         {
             TempDirectoryCleanup.DeleteOrReport(_home);
+            TestRunOwnership.Release(_home);
         }
 
         var leftovers = LeftoverHomes(TempDirectory.RunRoot);

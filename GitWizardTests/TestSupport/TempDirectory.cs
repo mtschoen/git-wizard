@@ -3,13 +3,14 @@ namespace GitWizardTests.TestSupport;
 /// <summary>
 /// Owned scratch directory. Every instance lives under one per-process run root inside the system temp
 /// folder. Assembly teardown retries cleanup of the whole root, including undisposed fixtures.
-/// An interrupted run can leave its root behind; later runs do not touch it.
+/// An interrupted run leaves its root behind; a later run deletes it once <see cref="TestRunOwnership"/>
+/// shows that its process is gone.
 /// </summary>
 sealed class TempDirectory : IDisposable
 {
     internal const string RunRootPrefix = "gw-run-";
     internal const int WindowsMaxTempRootLength = 100;
-    static readonly Lazy<string> RunRootPath = new(() => Directory.CreateTempSubdirectory(RunRootPrefix).FullName);
+    static readonly Lazy<string> RunRootPath = new(CreateRunRoot);
     static int _nextDirectoryNumber;
     readonly TextWriter? _cleanupOutput;
 
@@ -60,7 +61,15 @@ sealed class TempDirectory : IDisposable
         if (RunRootPath.IsValueCreated)
         {
             TempDirectoryCleanup.DeleteOrReport(RunRoot);
+            TestRunOwnership.Release(RunRoot);
         }
+    }
+
+    static string CreateRunRoot()
+    {
+        var root = Directory.CreateTempSubdirectory(RunRootPrefix).FullName;
+        TestRunOwnership.Claim(root);
+        return root;
     }
 
     public static void DeleteTree(string directory)

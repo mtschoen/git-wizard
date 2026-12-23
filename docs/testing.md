@@ -277,6 +277,7 @@ the main doubles and fixtures are inventoried below.
 - `StubUserDialogs` / `StubClipboardService` / `StubFolderPicker`: Recording doubles for the desktop dialog, clipboard and folder-picker interfaces, with scripted results.
 - `TempRepoFixture`: A throwaway libgit2 repository in a temp directory, for pending-change and unpushed-commit state, with `Copy()` for per-class template reuse.
 - `GitScenarioRepo`: A throwaway repository driven through the git CLI for merge-detection and prune scenarios (squash and rebase merges, stashes, worktrees, a bare origin).
+- `JournalSettingsFixture` / `LiveWatchControllerFixture` / `MainViewModelLiveEventFixture` / `ProgramWatchStartupFixture` / `ElevatedHelperSourceFixture` / `IndexVolumeChangeSourceCompletionFixture` / `UpstreamDiagnosticsFixture`: Abstract base classes holding the setup, teardown, helpers and doubles of one test family, so its independent fixtures share them.
 - `PackedIndexFixture` / `IndexOwnerFixture` / `IndexCacheFixture`: Synthetic packed MFT index blocks, an index owner built over them, and an on-disk index cache directory, so index-backed tests need no real volume.
 
 ### Scaffolding regression checks

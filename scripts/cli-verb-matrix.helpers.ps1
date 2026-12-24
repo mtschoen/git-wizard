@@ -14,6 +14,7 @@ function Get-MatrixJobType {
     if (-not $script:MatrixJobType) {
         $source = @'
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -222,6 +223,46 @@ namespace CliVerbMatrix
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool CloseHandle(IntPtr handle);
 
+        const int BasicProcessIdListClass = 3;
+        const int ProcessIdListCapacity = 1024;
+        const uint Synchronize = 0x00100000;
+        const uint QueryLimitedInformation = 0x1000;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool QueryInformationJobObject(IntPtr job, int informationClass, IntPtr information, int informationLength, IntPtr returnLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+
+        // Open handles for the listed processes we can still identify as job members, or return
+        // null when the list cannot be read. The list is two 32-bit counts followed by pointer-sized ids.
+        static List<IntPtr> OpenMembers(IntPtr job)
+        {
+            int size = 8 + ProcessIdListCapacity * IntPtr.Size;
+            IntPtr list = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!QueryInformationJobObject(job, BasicProcessIdListClass, list, size, IntPtr.Zero)) { return null; }
+                var members = new List<IntPtr>();
+                int count = Marshal.ReadInt32(list, 4);
+                for (int index = 0; index < count; index++)
+                {
+                    int processId = (int)Marshal.ReadIntPtr(list, 8 + index * IntPtr.Size).ToInt64();
+                    IntPtr process = OpenProcess(Synchronize | QueryLimitedInformation, false, processId);
+                    if (process == IntPtr.Zero) { continue; }
+                    bool member;
+                    // The id may have been reused since the list was read.
+                    if (IsProcessInJob(process, job, out member) && member) { members.Add(process); }
+                    else { CloseHandle(process); }
+                }
+                return members;
+            }
+            finally { Marshal.FreeHGlobal(list); }
+        }
+
         // Kill-on-job-close also reaps the job when this host dies without running its cleanup,
         // because the operating system closes the handle for it.
         public static IntPtr Create()
@@ -244,11 +285,33 @@ namespace CliVerbMatrix
             if (!AssignProcessToJobObject(job, process)) { throw new InvalidOperationException("AssignProcessToJobObject failed with Win32 error " + Marshal.GetLastWin32Error()); }
         }
 
-        public static void Stop(IntPtr job)
+        // TerminateJobObject starts termination before every process handle is signaled. Wait on
+        // the handles we opened from the pre-termination snapshot, under a shared time limit.
+        // Return how many of those waits did not confirm exit, or -1 when the job list could
+        // not be read, and close the job. The snapshot can miss processes created after it was read.
+        public static int Stop(IntPtr job, int waitMilliseconds)
         {
-            if (job == IntPtr.Zero) { return; }
-            TerminateJobObject(job, 1);
-            CloseHandle(job);
+            if (job == IntPtr.Zero) { return 0; }
+            List<IntPtr> members = OpenMembers(job);
+            try
+            {
+                // A refused termination has nothing to wait for; closing the job still kills its members.
+                int limit = TerminateJobObject(job, 1) ? waitMilliseconds : 0;
+                if (members == null) { return -1; }
+                var waited = Stopwatch.StartNew();
+                int running = 0;
+                foreach (IntPtr member in members)
+                {
+                    uint remaining = (uint)Math.Max(0, limit - waited.ElapsedMilliseconds);
+                    if (WaitForSingleObject(member, remaining) != 0) { running++; }
+                }
+                return running;
+            }
+            finally
+            {
+                if (members != null) { foreach (IntPtr member in members) { CloseHandle(member); } }
+                CloseHandle(job);
+            }
         }
     }
 }
@@ -268,8 +331,24 @@ function New-MatrixJob {
 }
 
 function Stop-MatrixJob {
+    # Returns the number of unconfirmed exits among checked members, -1 for an unreadable job
+    # list, or $null when there is no job.
     param([System.IntPtr]$Job = [System.IntPtr]::Zero)
-    if ($Job -ne [System.IntPtr]::Zero) { (Get-MatrixJobType)::Stop($Job) }
+    if ($Job -ne [System.IntPtr]::Zero) { return (Get-MatrixJobType)::Stop($Job, 5000) }
+    return $null
+}
+
+function Get-MatrixDrainDiagnostic {
+    # Reports the unfinished streams and what the job wait could confirm. A zero count cannot
+    # rule out a pipe holder missed by the snapshot or a process whose handle could not be opened.
+    param([bool]$OutputFinished, [bool]$ErrorFinished, $JobProcessCount)
+    $unfinished = @(if (-not $OutputFinished) { 'stdout' }; if (-not $ErrorFinished) { 'stderr' }) -join ' and '
+    $streams = if ($unfinished) { "$unfinished did not finish within the 10 s drain window" }
+        else { 'both streams finished just after the 10 s drain window' }
+    $job = if ($null -eq $JobProcessCount) { 'no job object owned the launch' }
+        elseif ($JobProcessCount -lt 0) { 'the job process list could not be read' }
+        else { "exit not confirmed for $JobProcessCount process(es) checked from the job snapshot" }
+    return "$streams; $job"
 }
 
 function Stop-MatrixProcessTree {
@@ -349,8 +428,9 @@ function Invoke-MatrixProcess {
 
         # Ownership ends here on every exit path. The job goes first: it terminates descendants
         # whose parent has already exited, which the tree kill cannot reach, and closing their
-        # inherited pipe ends is what lets the two reads below complete.
-        Stop-MatrixJob $job
+        # inherited pipe ends is what lets the two reads below complete. Give the snapshotted
+        # members a separate, bounded wait before starting the drain window.
+        $jobProcessCount = Stop-MatrixJob $job
         $job = [System.IntPtr]::Zero
         Stop-MatrixProcessTree $process
 
@@ -358,18 +438,21 @@ function Invoke-MatrixProcess {
         $drained = [System.Threading.Tasks.Task]::WaitAll($tasks, 10000)
         $output = if ($outputTask.IsCompletedSuccessfully) { $outputTask.Result } else { '' }
         $errorOutput = if ($errorTask.IsCompletedSuccessfully) { $errorTask.Result } else { '' }
+        $truncationDetail = if ($drained) { '' }
+            else { Get-MatrixDrainDiagnostic -OutputFinished $outputTask.IsCompleted -ErrorFinished $errorTask.IsCompleted -JobProcessCount $jobProcessCount }
 
         return [pscustomobject]@{
             ExitCode = $exitCode
             TimedOut = $timedOut
             OutputTruncated = -not $drained
+            TruncationDetail = $truncationDetail
             Output = $output
             ErrorOutput = $errorOutput
             Combined = $output + "`n" + $errorOutput
         }
     }
     finally {
-        Stop-MatrixJob $job
+        $null = Stop-MatrixJob $job
         if ($started) {
             Stop-MatrixProcessTree $process
             $null = $process.WaitForExit(5000)
@@ -625,7 +708,7 @@ function Invoke-MatrixRow {
         elseif ($result.ExitCode -ne $expectedExit) { $problems.Add("exit code $($result.ExitCode), expected $expectedExit") }
         # Incomplete capture is a failure on its own: the substring checks below would otherwise
         # judge a row against text that is missing whatever never drained.
-        if ($result.OutputTruncated) { $problems.Add('output capture did not drain, so the captured text is incomplete') }
+        if ($result.OutputTruncated) { $problems.Add("output capture did not drain, so the captured text is incomplete ($($result.TruncationDetail))") }
         foreach ($expected in @($Row['Contains'])) {
             if ($expected -and -not $result.Combined.Contains((Expand-MatrixText $expected $Context))) { $problems.Add("output lacks '$expected'") }
         }

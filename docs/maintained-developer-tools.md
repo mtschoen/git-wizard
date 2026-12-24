@@ -33,7 +33,11 @@ purpose, operator, and executable CI check.
 temporary folder seeded with a configuration that searches only three throwaway repositories (`clean`,
 `dirty`, `prunable`), each with its own bare remote, and deletes that folder on every exit path.
 The scan-only rows compare stdout with the exact expected fixture paths, so additional paths fail the check.
-On Windows a job object terminates every process the run starts. The matrix fails when `--help` (root and each subcommand) lists a
+On Windows a job object terminates every process the run starts. Before starting the output drain window, the
+matrix makes a bounded wait on the process handles it opened from a job-member snapshot. A row whose output
+capture does not drain fails; its diagnostic names the unfinished stream and counts unconfirmed exits among the
+processes checked. A zero count cannot rule out a pipe holder outside the job, absent from the snapshot or
+without an accessible process handle. The matrix fails when `--help` (root and each subcommand) lists a
 command or option that no row runs and no exclusion explains, and when a row or exclusion names something
 no longer listed.
 

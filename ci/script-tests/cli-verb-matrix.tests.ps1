@@ -173,7 +173,7 @@ try {
         $run = Invoke-AwaitingExit { Invoke-MatrixProcess -ExecutablePath $pwshPath -Arguments @('-NoProfile', '-Command', $orphanCommand) }
         Assert-Equal 0 $run.ExitCode 'the parent exits on its own'
         Assert-True (-not $run.TimedOut) 'the parent did not time out'
-        Assert-True (-not $run.OutputTruncated) 'the orphaned child kept the captured pipes open'
+        Assert-True (-not $run.OutputTruncated) "the orphaned child kept the captured pipes open: $($run.TruncationDetail)"
         $orphanId = [int](Get-Content -LiteralPath $orphanPidFile)
         $deadline = (Get-Date).AddSeconds(10)
         while ((Get-Process -Id $orphanId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
@@ -220,7 +220,7 @@ try {
             Stop-MatrixStartedProcesses
             Assert-True $script:launchProbe.Reached 'the pre-assignment scheduling probe did not run'
             Assert-Equal 0 $run.ExitCode 'the race parent exits on its own'
-            Assert-True (-not $run.OutputTruncated) 'a pre-assignment child escaped the job and kept the pipes open'
+            Assert-True (-not $run.OutputTruncated) "a pre-assignment child escaped the job and kept the pipes open: $($run.TruncationDetail)"
             Assert-True $script:launchProbe.Suspended 'the launch was runnable before job assignment'
             Assert-True $ready.WaitOne(0) 'the resumed parent did not create its child'
             Assert-True ($null -eq (Get-Process -Id ([int](Get-Content $racePidFile)) -ErrorAction SilentlyContinue)) 'the pre-assignment child survived cleanup'
@@ -257,7 +257,7 @@ try {
         }
         finally {
             Remove-PSBreakpoint $breakpoint
-            Stop-MatrixJob $script:refusedJob
+            $null = Stop-MatrixJob $script:refusedJob
             if ($script:refusedProcess) {
                 if (-not $script:refusedProcess.HasExited) { $script:refusedProcess.Kill(); $script:refusedProcess.WaitForExit() }
                 $script:refusedProcess.Dispose()
@@ -269,6 +269,97 @@ try {
     }
     else {
         Write-Host 'SKIP: Windows job-object assertions require Windows'
+    }
+
+    # file-wizard issue 1635: an unfinished drain names the stream and reports only what the job wait observed.
+    Assert-Equal 'stdout did not finish within the 10 s drain window; exit not confirmed for 2 process(es) checked from the job snapshot' `
+        (Get-MatrixDrainDiagnostic -OutputFinished $false -ErrorFinished $true -JobProcessCount 2) 'one unfinished stream'
+    Assert-Equal 'stdout and stderr did not finish within the 10 s drain window; no job object owned the launch' `
+        (Get-MatrixDrainDiagnostic -OutputFinished $false -ErrorFinished $false -JobProcessCount $null) 'no job object'
+    Assert-Equal 'stderr did not finish within the 10 s drain window; the job process list could not be read' `
+        (Get-MatrixDrainDiagnostic -OutputFinished $true -ErrorFinished $false -JobProcessCount -1) 'unreadable job'
+    Assert-Equal 'both streams finished just after the 10 s drain window; exit not confirmed for 0 process(es) checked from the job snapshot' `
+        (Get-MatrixDrainDiagnostic -OutputFinished $true -ErrorFinished $true -JobProcessCount 0) 'late finish'
+
+    if ($IsWindows) {
+        Add-Type -Namespace MatrixTests -Name NativeHandles -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool DuplicateHandle(IntPtr sourceProcess, IntPtr source, IntPtr targetProcess, out IntPtr target, uint access, bool inherit, uint options);
+[DllImport("kernel32.dll")]
+public static extern IntPtr GetCurrentProcess();
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool CloseHandle(IntPtr handle);
+'@
+        # Stop reports zero unconfirmed exits for an empty job and for a member whose exit it observed,
+        # and counts the checked member when termination is refused and it is still running.
+        Assert-Equal 0 ((Get-MatrixJobType)::Stop((New-MatrixJob), 5000)) 'an already empty job'
+
+        $job = New-MatrixJob
+        $member = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 120' -PassThru -WindowStyle Hidden
+        $queryOnlyJob = [System.IntPtr]::Zero
+        try {
+            (Get-MatrixJobType)::Assign($job, $member.Handle)
+            # JOB_OBJECT_QUERY without JOB_OBJECT_TERMINATE.
+            $self = [MatrixTests.NativeHandles]::GetCurrentProcess()
+            Assert-True ([MatrixTests.NativeHandles]::DuplicateHandle($self, $job, $self, [ref]$queryOnlyJob, 0x4, $false, 0)) 'could not duplicate the job handle'
+            # At least one: the job can also hold a process this test did not assign, as it did on the CI runner.
+            $unconfirmed = (Get-MatrixJobType)::Stop($queryOnlyJob, 5000)
+            Assert-True ($unconfirmed -ge 1) "a refused termination leaves the member counted, got $unconfirmed"
+            Assert-True (-not $member.HasExited) 'the member ended although termination was refused'
+            Assert-Equal 0 ((Get-MatrixJobType)::Stop($job, 5000)) 'a job whose member was terminated'
+            $job = [System.IntPtr]::Zero
+            Assert-True $member.WaitForExit(30000) 'the terminated job member is still running'
+        }
+        finally {
+            $null = Stop-MatrixJob $job
+            Stop-MatrixProcessTree $member
+            $member.Dispose()
+        }
+
+        # For this fixed set of members, Stop waits for their exits rather than trusting the job's
+        # active count, which can drop before the processes are signaled.
+        $job = New-MatrixJob
+        $members = @(foreach ($index in 1..4) {
+                Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 120' -PassThru -WindowStyle Hidden
+            })
+        try {
+            foreach ($member in $members) { (Get-MatrixJobType)::Assign($job, $member.Handle) }
+            Assert-Equal 0 ((Get-MatrixJobType)::Stop($job, 5000)) 'a job with four members'
+            $job = [System.IntPtr]::Zero
+            Assert-Equal 4 @($members | Where-Object { $_.WaitForExit(0) }).Count 'members that had exited when Stop returned'
+        }
+        finally {
+            $null = Stop-MatrixJob $job
+            foreach ($member in $members) { Stop-MatrixProcessTree $member; $member.Dispose() }
+        }
+
+        # A process outside the job (this one) holds the child's stdout write end: the drain cannot
+        # finish, the truncation flag is set, and the report names that stream and zero unconfirmed exits.
+        $script:outsideHandle = [System.IntPtr]::Zero
+        $script:truncatedRun = $null
+        $helperPath = Join-Path $scriptsRoot 'cli-verb-matrix.helpers.ps1'
+        $trackingLine = (Select-String -LiteralPath $helperPath -SimpleMatch '$script:MatrixStartedProcesses.Add($process)').LineNumber
+        $holdBreakpoint = Set-PSBreakpoint -Script $helperPath -Line $trackingLine -Action {
+            # An inherited handle has the same value in the child as it had here.
+            $writeEnd = $launch.StandardOutput.BaseStream.ClientSafePipeHandle.DangerousGetHandle()
+            $held = [System.IntPtr]::Zero
+            $null = [MatrixTests.NativeHandles]::DuplicateHandle($process.Handle, $writeEnd,
+                [MatrixTests.NativeHandles]::GetCurrentProcess(), [ref]$held, 0, $false, 2)
+            $script:outsideHandle = $held
+        }
+        try {
+            $result = Invoke-StubRow @{ Name = 'outside-holder'; Command = 'exit 0'; Verify = { param($context, $run) $script:truncatedRun = $run } }
+            Assert-True ($script:outsideHandle -ne [System.IntPtr]::Zero) 'the pipe handle was not duplicated'
+            Assert-True $script:truncatedRun.OutputTruncated 'a pipe held outside the job must set the truncation flag'
+            Assert-Equal 'stdout did not finish within the 10 s drain window; exit not confirmed for 0 process(es) checked from the job snapshot' `
+                $script:truncatedRun.TruncationDetail 'truncation detail'
+            Assert-Contains ($result.Problems -join ';') $script:truncatedRun.TruncationDetail 'the row problem carries the detail'
+        }
+        finally {
+            Remove-PSBreakpoint $holdBreakpoint
+            if ($script:outsideHandle -ne [System.IntPtr]::Zero) { $null = [MatrixTests.NativeHandles]::CloseHandle($script:outsideHandle) }
+            Remove-Variable outsideHandle, truncatedRun -Scope Script
+        }
     }
 
     # Stop-MatrixStartedProcesses kills a process the matrix started and left running.

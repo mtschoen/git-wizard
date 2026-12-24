@@ -629,7 +629,7 @@ function New-MatrixFixture {
         $run = Invoke-MatrixProcess -ExecutablePath $GitPath -Arguments (@('-C', $Directory) + $identity + $GitArguments) -Environment $environment -TimeoutSeconds $limitSeconds
         if ($run.TimedOut -or $run.ExitCode -ne 0) {
             $reason = if ($run.TimedOut) { "timed out after $limitSeconds seconds (process tree killed)" } else { "exit code $($run.ExitCode)" }
-            if ($run.OutputTruncated) { $reason += '; output capture did not drain, so the captured output is incomplete' }
+            if ($run.OutputTruncated) { $reason += "; output capture did not drain, so the captured output is incomplete ($($run.TruncationDetail))" }
             $captured = $run.Combined.Trim()
             if (-not $captured) { $captured = '<no output>' }
             throw "git $($GitArguments -join ' ') failed in ${Directory}: ${reason}: $captured"

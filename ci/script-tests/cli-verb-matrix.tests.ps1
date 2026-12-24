@@ -498,8 +498,9 @@ Options:
                 @{ Label = 'timeout'; TimedOut = $true; ExitCode = $null; Truncated = $false; Output = ''
                     Expected = 'timed out after 60 seconds (process tree killed): <no output>' }
                 @{ Label = 'truncated output'; TimedOut = $false; ExitCode = 1; Truncated = $true; Output = 'partial text'
-                    Expected = 'exit code 1; output capture did not drain, so the captured output is incomplete: partial text' })) {
-            $script:fixtureRun = [pscustomobject]@{ ExitCode = $case.ExitCode; TimedOut = $case.TimedOut; OutputTruncated = $case.Truncated; Combined = $case.Output + "`n" }
+                    Detail = 'stdout did not finish within the 10 s drain window; exit not confirmed for 1 process(es) checked from the job snapshot'
+                    Expected = 'exit code 1; output capture did not drain, so the captured output is incomplete (stdout did not finish within the 10 s drain window; exit not confirmed for 1 process(es) checked from the job snapshot): partial text' })) {
+            $script:fixtureRun = [pscustomobject]@{ ExitCode = $case.ExitCode; TimedOut = $case.TimedOut; OutputTruncated = $case.Truncated; TruncationDetail = $case['Detail']; Combined = $case.Output + "`n" }
             $message = try { $null = New-MatrixFixture -Root $failureRoot -GitPath 'unused.exe'; '' } catch { $_.Exception.Message }
             $expected = "git init -q --bare -b main --template=$(Join-Path $failureRoot 'empty-template') $(Join-Path $failureRoot 'remotes' 'clean.git') failed in ${failureRoot}: $($case.Expected)"
             Assert-Equal $expected $message "fixture command failure, $($case.Label)"

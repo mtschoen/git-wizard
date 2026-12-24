@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text;
+using GitWizard;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
 
@@ -92,7 +94,7 @@ sealed partial class TempRepoFixture : IDisposable
 
     static void WriteText(string path, string text)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        var bytes = Encoding.UTF8.GetBytes(text);
         using var handle = File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
         RandomAccess.Write(handle, bytes, 0);
     }
@@ -353,11 +355,32 @@ sealed partial class TempRepoFixture : IDisposable
         }
     }
 
+    /// <summary>
+    /// Setup runs with nobody to answer, so turn off the terminal, credential manager, askpass, ssh
+    /// and editor prompts. An empty <c>GIT_ASKPASS</c> also stops git from falling back to
+    /// <c>core.askPass</c> or <c>SSH_ASKPASS</c>.
+    /// </summary>
+    static void DisableInteractivePrompts(ProcessStartInfo startInfo)
+    {
+        startInfo.Environment.TryGetValue("GIT_SSH_COMMAND", out var sshCommand);
+        startInfo.Environment.TryGetValue("GIT_SSH", out var sshProgram);
+        foreach (var (name, value) in GitCli.NonInteractiveEnvironment(sshCommand, null, sshProgram))
+        {
+            startInfo.Environment[name] = value;
+        }
+
+        startInfo.Environment["GIT_ASKPASS"] = string.Empty;
+        startInfo.Environment["SSH_ASKPASS_REQUIRE"] = "never";
+        startInfo.Environment["GIT_EDITOR"] = "true";
+        startInfo.Environment["GIT_SEQUENCE_EDITOR"] = "true";
+    }
+
     internal static void RunProcess(string fileName, string workingDirectory, params string[] arguments)
     {
         var startInfo = new ProcessStartInfo(fileName)
         {
             WorkingDirectory = workingDirectory,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -368,10 +391,21 @@ sealed partial class TempRepoFixture : IDisposable
         }
 
         ScrubGitConfigOverrides(startInfo);
+        DisableInteractivePrompts(startInfo);
 
         using var process = Process.Start(startInfo)
                             ?? throw new InvalidOperationException($"Failed to start {fileName}");
-        var standardErrorBuilder = new System.Text.StringBuilder();
+        // Closed at once, so a child that reads standard input sees end of file instead of waiting.
+        process.StandardInput.Close();
+        var standardOutputBuilder = new StringBuilder();
+        var standardErrorBuilder = new StringBuilder();
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data != null)
+            {
+                standardOutputBuilder.AppendLine(e.Data);
+            }
+        };
         process.ErrorDataReceived += (_, e) =>
         {
             if (e.Data != null)
@@ -385,7 +419,8 @@ sealed partial class TempRepoFixture : IDisposable
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"{fileName} {string.Join(' ', arguments)} failed (exit {process.ExitCode}): {standardErrorBuilder}");
+                $"{fileName} {string.Join(' ', arguments)} failed (exit {process.ExitCode}): {standardErrorBuilder}" +
+                $"{Environment.NewLine}standard output: {standardOutputBuilder}");
         }
     }
 

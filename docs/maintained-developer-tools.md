@@ -24,6 +24,7 @@ purpose, operator, and executable CI check.
 | `scripts/verify-windows.sh` | Run remote Windows non-admin verification (`HOST` and `REMOTE` are required environment variables) | Maintainers with an authorized Windows host | bash -n; ci/test_verify_windows.py |
 | `scripts/format-on-save.py` | Apply C# whitespace formatting after edits | Claude/AGY hooks and maintainers | python -m py_compile; ci/test_format_on_save.py |
 | `scripts/generate_test_report.py` | Generate the deterministic CI summary from TRX and Cobertura artifacts | CI publish-report and maintainers with an explicit output path | Python parser; ci/test_generate_test_report.py |
+| `scripts/build_macos_app.py` | Build `artifacts/macos/GitWizard.app`: self-contained publish for this Mac, icon from `appicon.png`, ad hoc signature | Maintainers on a Mac | ci/test_build_macos_app.py; Python syntax check in ci/test_developer_tools.py |
 
 ## CLI verb matrix
 

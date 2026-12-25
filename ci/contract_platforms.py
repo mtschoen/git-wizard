@@ -34,6 +34,10 @@ CLASSIFICATION = {
         LINUX,
         "pure PATH search; Windows and POSIX hosts are simulated by arguments and patches",
     ),
+    "test_build_macos_app": (
+        LINUX,
+        "scripts/build_macos_app.py with every dotnet, sips, iconutil and codesign call patched",
+    ),
     "test_checkout": (
         LINUX,
         "git calls are patched; asserts workflow text and output files",

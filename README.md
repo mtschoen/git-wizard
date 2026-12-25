@@ -28,6 +28,16 @@ or run `.\init.ps1 -Build` on Windows or `./init.sh --build` on Linux to build f
 The build uses [MFTLib](https://github.com/mtschoen/MFTLib) from a Git submodule. See
 [building and testing](docs/testing.md#build) for the required native and managed build steps.
 
+On macOS, these two commands build `artifacts/macos/GitWizard.app`, with the GitWizard name and
+icon (needs the .NET 10 SDK and the submodule checked out):
+
+```bash
+dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c Release -p:Platform=x64
+python3 scripts/build_macos_app.py
+```
+
+The app is self-contained and signed ad hoc for local use; it is not notarized or a release asset.
+
 On first run, configure your search paths in Settings. GitWizard will scan those paths for git repositories and cache the results for fast subsequent launches.
 
 The default CLI report prints a human-readable attention overview listing the repositories that need attention,

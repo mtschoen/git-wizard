@@ -128,6 +128,69 @@ public class EnumerationDiscoveryTests
         Assert.That(included.PrunedDirectoryPaths, Is.Empty);
     }
 
+    static IEnumerable<TestCaseData> NetworkMountCases()
+    {
+        yield return Case("network mount below root is pruned", "/searched",
+            [new("/searched/mnt/share", DriveType.Network)], "/searched/mnt/share");
+        yield return Case("local mount below root is kept", "/searched",
+            [new("/searched/mnt/disk", DriveType.Fixed)]);
+        yield return Case("network mount outside root is ignored", "/searched",
+            [new("/srv/share", DriveType.Network)]);
+        yield return Case("sibling sharing a name prefix is not below root", "/searched/mnt",
+            [new("/searched/mnt2", DriveType.Network)]);
+        yield return Case("root equal to a network mount is walked", "/searched/mnt/share",
+            [new("/searched/mnt/share", DriveType.Network)]);
+        yield return Case("root inside a network mount walks its nested network mounts", "/searched/mnt/share/work",
+            [
+                new("/", DriveType.Fixed), new("/searched/mnt/share", DriveType.Network),
+                new("/searched/mnt/share/work/Documents", DriveType.Network)
+            ]);
+        yield return Case("local mount inside a network mount still prunes below itself", "/mnt/share/disk",
+            [
+                new("/mnt/share", DriveType.Network), new("/mnt/share/disk", DriveType.Fixed),
+                new("/mnt/share/disk/remote", DriveType.Network)
+            ], "/mnt/share/disk/remote");
+
+        static TestCaseData Case(string name, string root, MountPoint[] mounts, params string[] pruned) =>
+            new TestCaseData(root, mounts, pruned).SetArgDisplayNames(name);
+    }
+
+    [TestCaseSource(nameof(NetworkMountCases))]
+    public void NetworkMountsStrictlyBelowALocalRootArePruned(string root, object mounts, string[] pruned)
+    {
+        var configuration = new GitWizardConfiguration { IncludeTempDirectories = true };
+
+        var walk = EnumerationDiscovery.CreateDirectoryWalk(configuration, root, [], (MountPoint[])mounts);
+
+        Assert.That(walk.PrunedDirectoryPaths, Is.EqualTo(pruned));
+    }
+
+    [Test]
+    public async Task PrunedNetworkMountDoesNotMakeDiscoveryPartial()
+    {
+        var mount = Path.Combine(_root, "share");
+        Directory.CreateDirectory(Path.Combine(mount, "remote", ".git"));
+        var repository = Path.Combine(_root, "kept");
+        Directory.CreateDirectory(Path.Combine(repository, ".git"));
+        var configuration = new GitWizardConfiguration { IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
+        var root = SearchPaths.ResolveOnDiskPath(_root);
+        MountPoint[] mounts = [new(SearchPaths.ResolveOnDiskPath(mount), DriveType.Network)];
+
+        var result = await EnumerationDiscovery.DiscoverAsync(request, root, CancellationToken.None,
+            configureOptions: options => options with
+            {
+                DirectoryWalk = EnumerationDiscovery.CreateDirectoryWalk(configuration, root, [], mounts)
+            });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Paths, Is.EqualTo([SearchPaths.ResolveOnDiskPath(repository)]));
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(result.FailedSubtrees, Is.Empty);
+        }
+    }
+
     [Test]
     public void DefaultCrawlDependencyDiscoversRepositoriesThroughTheEnumerationIndex()
     {

@@ -224,6 +224,13 @@ them again. Explicit ignored paths always apply, and a search path configured in
 directory opts that subtree back in. A repository whose directory vanishes before its refresh
 runs is logged at Debug instead of Error.
 
+### Network mounts
+
+A directory walk (every scan on macOS and Linux, and the non-MFT scan on Windows) does not
+enter a network share mounted below a search path, because reading a share's whole tree over the
+network can keep a scan from finishing. To scan a share, add it, or a directory inside it, as a
+search path; shares mounted inside that one are then walked too. Local mounts are always walked.
+
 ### Live monitoring
 
 CLI `--watch` arms the platform source first (the Windows index session, or Linux fanotify

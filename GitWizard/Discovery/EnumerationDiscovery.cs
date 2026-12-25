@@ -103,7 +103,8 @@ static class EnumerationDiscovery
         };
 
     internal static DirectoryWalkOptions CreateDirectoryWalk(
-        GitWizardConfiguration configuration, string root, IReadOnlyList<string> ignoredPaths)
+        GitWizardConfiguration configuration, string root, IReadOnlyList<string> ignoredPaths,
+        IReadOnlyList<MountPoint>? mounts = null)
     {
         var skipHidden = configuration.SkipHiddenDirectories == true;
         var prunedPaths = new List<string>(ignoredPaths.Where(Path.IsPathFullyQualified));
@@ -111,6 +112,8 @@ static class EnumerationDiscovery
         {
             prunedPaths.AddRange(TempDirectories.ExpandConcretePaths(root));
         }
+
+        prunedPaths.AddRange(NetworkMounts.PathsToPrune(root, mounts ?? NetworkMounts.ReadMounts()));
 
         return new DirectoryWalkOptions
         {

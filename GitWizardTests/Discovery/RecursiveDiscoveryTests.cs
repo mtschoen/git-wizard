@@ -154,4 +154,53 @@ public class RecursiveDiscoveryTests
             Assert.That(result.Errors, Does.ContainKey(normalizedRoot));
         }
     }
+
+    [Test]
+    public async Task DiscoverAndGenerateReport_ZeroByteGitFileIgnored_NonEmptyMalformedReported()
+    {
+        var emptyGitFileDir = Path.Combine(_tempDir, "empty-gitfile");
+        var malformedGitFileDir = Path.Combine(_tempDir, "malformed-gitfile");
+        Directory.CreateDirectory(emptyGitFileDir);
+        Directory.CreateDirectory(malformedGitFileDir);
+        await File.WriteAllBytesAsync(Path.Combine(emptyGitFileDir, ".git"), []);
+        await File.WriteAllTextAsync(Path.Combine(malformedGitFileDir, ".git"), "not a gitdir");
+
+        var configuration = new GitWizardConfiguration { SearchPaths = { _tempDir }, IncludeTempDirectories = true };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
+        var discovered = EnumeratedDiscovery.Run(request, _tempDir);
+        var emptyResolved = SearchPaths.ResolveOnDiskPath(emptyGitFileDir);
+        var malformedResolved = SearchPaths.ResolveOnDiskPath(malformedGitFileDir);
+
+        using var sandbox = new LocalFilesSandbox();
+        List<string> messages = [];
+        var (origLog, origVerbose, origSilent) = (GitWizardLog.LogMethod, GitWizardLog.VerboseMode, GitWizardLog.SilentMode);
+        (GitWizardLog.LogMethod, GitWizardLog.VerboseMode, GitWizardLog.SilentMode) = (m => { if (m is not null) { messages.Add(m); } }, false, false);
+        GitWizardReport report;
+        try
+        {
+            var options = new GitWizardReportOptions { NoMft = true, DiscoveryPurpose = DiscoveryPurpose.Rebuild, AllowRepositoryList = false };
+            report = await GitWizardReport.GenerateReportAsync(configuration, options: options);
+        }
+        finally
+        {
+            (GitWizardLog.LogMethod, GitWizardLog.VerboseMode, GitWizardLog.SilentMode) = (origLog, origVerbose, origSilent);
+        }
+
+        await using (report)
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(discovered.Paths, Does.Not.Contain(emptyResolved));
+            Assert.That(discovered.Paths, Does.Contain(malformedResolved));
+            Assert.That(report.Repositories, Does.Not.ContainKey(emptyResolved));
+            Assert.That(messages, Has.None.Matches<string>(m =>
+                m.Contains("Exception thrown trying to refresh", StringComparison.Ordinal) &&
+                m.Contains(emptyResolved, StringComparison.OrdinalIgnoreCase)));
+            Assert.That(report.Repositories, Does.ContainKey(malformedResolved));
+            Assert.That(report.Repositories[malformedResolved].RefreshError,
+                Is.Not.Null.And.Not.EqualTo(GitWizardRepository.NotAGitRepositoryError));
+            Assert.That(messages, Has.Some.Matches<string>(m =>
+                m.Contains("Exception thrown trying to refresh", StringComparison.Ordinal) &&
+                m.Contains(malformedResolved, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
 }

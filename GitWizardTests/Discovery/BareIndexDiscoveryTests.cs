@@ -108,4 +108,34 @@ public class BareIndexDiscoveryTests
             Assert.That(RepositoryCandidateProbe.Exists(unrelated, RepositoryCandidateKind.Bare), Is.False);
         }
     }
+
+    [Test]
+    public void CandidateProbe_ZeroByteGitFileRejected_NonEmptyMalformedAccepted()
+    {
+        using var directory = new TempDirectory("CandidateProbeGitFile_");
+        var emptyGitFile = Path.Combine(directory.Path, "empty-gitfile");
+        var malformedGitFile = Path.Combine(directory.Path, "malformed-gitfile");
+        var validGitFile = Path.Combine(directory.Path, "valid-gitfile");
+        var ordinaryDir = Path.Combine(directory.Path, "ordinary");
+        var missingGit = Path.Combine(directory.Path, "missing-git");
+        Directory.CreateDirectory(emptyGitFile);
+        Directory.CreateDirectory(malformedGitFile);
+        Directory.CreateDirectory(validGitFile);
+        Directory.CreateDirectory(Path.Combine(ordinaryDir, ".git"));
+        Directory.CreateDirectory(missingGit);
+        File.WriteAllBytes(Path.Combine(emptyGitFile, ".git"), []);
+        File.WriteAllText(Path.Combine(malformedGitFile, ".git"), "not a gitdir");
+        File.WriteAllText(Path.Combine(validGitFile, ".git"), "gitdir: /somewhere");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(RepositoryCandidateProbe.Exists(emptyGitFile, RepositoryCandidateKind.GitFile), Is.False);
+            Assert.That(RepositoryCandidateProbe.Exists(malformedGitFile, RepositoryCandidateKind.GitFile), Is.True);
+            Assert.That(RepositoryCandidateProbe.IsEmptyGitFile(emptyGitFile), Is.True);
+            Assert.That(RepositoryCandidateProbe.IsEmptyGitFile(malformedGitFile), Is.False);
+            Assert.That(RepositoryCandidateProbe.IsEmptyGitFile(validGitFile), Is.False);
+            Assert.That(RepositoryCandidateProbe.IsEmptyGitFile(ordinaryDir), Is.False);
+            Assert.That(RepositoryCandidateProbe.IsEmptyGitFile(missingGit), Is.False);
+        }
+    }
 }

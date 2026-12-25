@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using GitWizard.Discovery;
 using LibGit2Sharp;
 
 namespace GitWizard;
@@ -218,10 +219,10 @@ public partial class GitWizardRepository
 
             // Probe with IsValid before constructing Repository: a cached path whose .git is gone makes
             // the Repository ctor throw RepositoryNotFoundException on every refresh (first-chance
-            // exception spam in the log). IsValid returns false for that case without throwing, so we
-            // skip it cleanly. Other libgit2 errors reach the catch below for ownership and unsupported-
-            // format classification, so the check lives inside the try.
-            if (!Repository.IsValid(WorkingDirectory))
+            // exception spam in the log). Zero-byte .git files (such as cache markers) make IsValid throw
+            // "the .git file is malformed", so short-circuit them here as non-repositories while letting
+            // non-empty malformed .git files and other libgit2 errors reach the catch below.
+            if (RepositoryCandidateProbe.IsEmptyGitFile(WorkingDirectory) || !Repository.IsValid(WorkingDirectory))
             {
                 _refreshOutcome = RepositoryRefreshOutcome.NonRepository;
                 GitWizardLog.Log($"Working directory {WorkingDirectory} is not a git repository; skipping refresh.", GitWizardLog.LogType.Warning);

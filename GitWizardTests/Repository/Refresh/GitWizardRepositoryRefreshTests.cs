@@ -386,4 +386,52 @@ public class GitWizardRepositoryRefreshTests
         var resultNonGit = GitWizardRepository.FetchAllRemotes(nonGitDir.Path, FetchPrompting.Interactive);
         Assert.That(resultNonGit, Is.False);
     }
+
+    [Test]
+    public void RefreshWithOutcome_AndReportRefresh_ZeroByteAndMalformedGitFiles()
+    {
+        using var directory = new TempDirectory("gw-gitfile-refresh-");
+        var emptyDir = Path.Combine(directory.Path, "empty-gitfile");
+        var malformedDir = Path.Combine(directory.Path, "malformed-gitfile");
+        Directory.CreateDirectory(emptyDir);
+        Directory.CreateDirectory(malformedDir);
+        File.WriteAllBytes(Path.Combine(emptyDir, ".git"), []);
+        File.WriteAllText(Path.Combine(malformedDir, ".git"), "not a gitdir");
+
+        List<string> emptyMessages = [];
+        List<string> malformedMessages = [];
+        var (origLog, origVerbose, origSilent) = (GitWizardLog.LogMethod, GitWizardLog.VerboseMode, GitWizardLog.SilentMode);
+        (GitWizardLog.VerboseMode, GitWizardLog.SilentMode) = (false, false);
+        var emptyRepo = new GitWizardRepository(emptyDir);
+        var malformedRepo = new GitWizardRepository(malformedDir);
+        var report = new GitWizardReport();
+        RepositoryRefreshOutcome emptyOutcome, malformedOutcome;
+        try
+        {
+            GitWizardLog.LogMethod = m => { if (m is not null) { emptyMessages.Add(m); } };
+            emptyOutcome = emptyRepo.RefreshWithOutcome();
+            GitWizardLog.LogMethod = m => { if (m is not null) { malformedMessages.Add(m); } };
+            malformedOutcome = malformedRepo.RefreshWithOutcome();
+            report.Refresh([emptyDir, malformedDir]);
+        }
+        finally
+        {
+            (GitWizardLog.LogMethod, GitWizardLog.VerboseMode, GitWizardLog.SilentMode) = (origLog, origVerbose, origSilent);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(emptyOutcome, Is.EqualTo(RepositoryRefreshOutcome.NonRepository));
+            Assert.That(emptyRepo.RefreshError, Is.EqualTo(GitWizardRepository.NotAGitRepositoryError));
+            Assert.That(emptyMessages, Has.None.Contains("Exception thrown trying to refresh"));
+            Assert.That(report.Repositories, Does.Not.ContainKey(emptyDir));
+            Assert.That(report.NonRepositoryPaths, Does.Contain(emptyDir));
+            Assert.That(malformedOutcome, Is.EqualTo(RepositoryRefreshOutcome.TransientFailure));
+            Assert.That(malformedRepo.RefreshError, Is.Not.Null.And.Not.EqualTo(GitWizardRepository.NotAGitRepositoryError));
+            Assert.That(malformedMessages, Has.Some.Contains("Exception thrown trying to refresh"));
+            Assert.That(report.Repositories, Does.ContainKey(malformedDir));
+            Assert.That(report.Repositories[malformedDir].RefreshError, Is.Not.Null.And.Not.EqualTo(GitWizardRepository.NotAGitRepositoryError));
+            Assert.That(report.NonRepositoryPaths, Does.Not.Contain(malformedDir));
+        }
+    }
 }

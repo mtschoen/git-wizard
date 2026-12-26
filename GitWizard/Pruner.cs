@@ -290,7 +290,7 @@ public static partial class Pruner
         }
     }
 
-    static string[] LinkedGitDirectories(string commonDirectory)
+    internal static string[] LinkedGitDirectories(string commonDirectory)
     {
         try
         {
@@ -303,7 +303,7 @@ public static partial class Pruner
     }
 
     // Null only when the file is absent; any other failure to read it propagates.
-    static string? ReadStateFile(string path)
+    internal static string? ReadStateFile(string path)
     {
         try
         {

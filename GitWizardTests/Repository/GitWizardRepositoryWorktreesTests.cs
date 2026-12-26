@@ -90,6 +90,27 @@ public class GitWizardRepositoryWorktreesTests
     }
 
     [Test]
+    public void Refresh_RemovedWorktrees_AreDroppedFromTheSameObject_AndPrunableOnesStay()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var removedPath = fixture.AddWorktree("wt-removed");
+        var prunablePath = fixture.AddWorktree("wt-prunable");
+        var prunableKey = SearchPaths.ResolveOnDiskPath(prunablePath);
+        var repo = new GitWizardRepository(fixture.Path);
+        repo.Refresh();
+
+        // Deleted by hand: git still lists the worktree, as prunable, until it is pruned.
+        Directory.Delete(prunablePath, recursive: true);
+        TempRepoFixture.RunGit(fixture.Path, "worktree", "remove", removedPath);
+        repo.Refresh();
+        Assert.That(repo.Worktrees!.Keys, Is.EqualTo([prunableKey]));
+
+        TempRepoFixture.RunGit(fixture.Path, "worktree", "prune");
+        repo.Refresh();
+        Assert.That(repo.Worktrees, Is.Empty, "The last linked worktree must be dropped too.");
+    }
+
+    [Test]
     public void Refresh_WithWorktree_ReRefresh_ReusesExistingWorktree()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

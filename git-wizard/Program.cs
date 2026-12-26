@@ -275,18 +275,15 @@ public static partial class Program
             return null;
         }
 
-        // If it's a file, read lines from it
-        if (File.Exists(argument))
-        {
-            return [.. File.ReadLines(argument)
-                .Where(line => !string.IsNullOrWhiteSpace(line))
-                .Select(line => line.Trim())];
-        }
+        // If it's a file, read lines from it; otherwise treat as comma-separated.
+        var entries = File.Exists(argument)
+            ? File.ReadLines(argument)
+            : argument.Split(',');
 
-        // Otherwise treat as comma-separated
-        return [.. argument.Split(',')
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p.Trim())];
+        return [.. entries
+            .Where(entry => !string.IsNullOrWhiteSpace(entry))
+            .Select(entry => SearchPaths.ResolveOnDiskPath(entry.Trim()))
+            .Distinct(StringComparer.Ordinal)];
     }
 
     internal static bool EnsureUsableSearchPaths(GitWizardConfiguration configuration)

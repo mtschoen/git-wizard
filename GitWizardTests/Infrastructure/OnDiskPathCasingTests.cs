@@ -19,8 +19,9 @@ public class OnDiskPathCasingTests
     public void SetUp()
     {
         _tempDirectory = new TempDirectory("gw-casing-");
-        _storedRoot = Path.Combine(_tempDirectory.Path, "MixedCaseRoot");
-        Directory.CreateDirectory(_storedRoot);
+        var root = Path.Combine(_tempDirectory.Path, "MixedCaseRoot");
+        Directory.CreateDirectory(root);
+        _storedRoot = SearchPaths.ResolveOnDiskPath(root);
     }
 
     [TearDown]
@@ -32,11 +33,22 @@ public class OnDiskPathCasingTests
 
     static string Typed(string path) => path.ToUpperInvariant();
 
-    static void RequireCaseInsensitiveFilesystem()
+    bool IsCaseInsensitiveVolume() =>
+        Directory.Exists(Path.Combine(Path.GetDirectoryName(_storedRoot)!, "MIXEDCASEROOT"));
+
+    void RequireCaseInsensitiveFilesystem()
     {
-        if (!OperatingSystem.IsWindows())
+        if (!IsCaseInsensitiveVolume())
         {
-            Assert.Ignore("Typed casing only differs from stored casing on case-insensitive Windows paths.");
+            Assert.Ignore("Typed casing only differs from stored casing on case-insensitive volumes.");
+        }
+    }
+
+    void RequireCaseSensitiveFilesystem()
+    {
+        if (IsCaseInsensitiveVolume())
+        {
+            Assert.Ignore("Case-sensitive volume behavior requires a case-sensitive filesystem.");
         }
     }
 
@@ -109,5 +121,76 @@ public class OnDiskPathCasingTests
         var resolved = SearchPaths.ResolveOnDiskPath(Path.Combine(locked, "ChIlD"));
 
         Assert.That(resolved, Is.EqualTo(Path.Combine(SearchPaths.ResolveOnDiskPath(locked), "ChIlD")));
+    }
+
+    [Test]
+    public void ResolveOnDiskPath_StripsTrailingDirectorySeparators()
+    {
+        var repository = Path.Combine(_storedRoot, "MixedRepo");
+        Directory.CreateDirectory(repository);
+
+        var resolved = SearchPaths.ResolveOnDiskPath(repository + Path.DirectorySeparatorChar);
+
+        Assert.That(resolved, Is.EqualTo(repository));
+    }
+
+    [Test]
+    [Category("OsSpecific")]
+    public void ResolveOnDiskPath_HiddenSegment_RestoresStoredCasing()
+    {
+        RequireCaseInsensitiveFilesystem();
+        var hiddenParent = Path.Combine(_storedRoot, ".hidden");
+        var repository = Path.Combine(hiddenParent, "MixedRepo");
+        Directory.CreateDirectory(repository);
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(hiddenParent, File.GetAttributes(hiddenParent) | FileAttributes.Hidden);
+        }
+
+        var resolved = SearchPaths.ResolveOnDiskPath(Path.Combine(_storedRoot, ".HIDDEN", "mixedrepo"));
+
+        Assert.That(resolved, Is.EqualTo(repository));
+    }
+
+    [Test]
+    public void SelectStoredName_PrefersExactCaseOverCaseInsensitiveMatch()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(SearchPaths.SelectStoredName(["repo", "Repo"], "Repo"), Is.EqualTo("Repo"));
+            Assert.That(SearchPaths.SelectStoredName(["Repo", "repo"], "repo"), Is.EqualTo("repo"));
+            Assert.That(SearchPaths.SelectStoredName(["Repo"], "repo"), Is.EqualTo("Repo"));
+        }
+    }
+
+    [Test]
+    [Category("OsSpecific")]
+    public void ResolveOnDiskPath_CaseSensitiveVolume_PreservesBothExactSpellings()
+    {
+        RequireCaseSensitiveFilesystem();
+        var upper = Path.Combine(_storedRoot, "Repo");
+        var lower = Path.Combine(_storedRoot, "repo");
+        Directory.CreateDirectory(upper);
+        Directory.CreateDirectory(lower);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(SearchPaths.ResolveOnDiskPath(upper), Is.EqualTo(upper));
+            Assert.That(SearchPaths.ResolveOnDiskPath(lower), Is.EqualTo(lower));
+        }
+    }
+
+    [Test]
+    [Category("OsSpecific")]
+    public void ResolveOnDiskPath_CaseSensitiveVolume_DoesNotRewriteMissingCasingToSibling()
+    {
+        RequireCaseSensitiveFilesystem();
+        var existing = Path.Combine(_storedRoot, "Repo");
+        var missing = Path.Combine(_storedRoot, "repo");
+        Directory.CreateDirectory(existing);
+
+        var resolved = SearchPaths.ResolveOnDiskPath(missing);
+
+        Assert.That(resolved, Is.EqualTo(missing));
     }
 }

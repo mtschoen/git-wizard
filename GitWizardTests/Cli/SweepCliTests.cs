@@ -137,7 +137,7 @@ public class SweepCliTests
 
         var report = await RunSweepAsync([], "--sweep", "--paths", fixture.Path);
 
-        Assert.That(report.Repositories.Select(item => item.Path), Is.EqualTo([fixture.Path]));
+        Assert.That(report.Repositories.Select(item => item.Path), Is.EqualTo([SearchPaths.ResolveOnDiskPath(fixture.Path)]));
     }
 
     static RepositoryDiscoveryCoordinator CreateCoordinatorDiscovering(string repositoryPath) =>

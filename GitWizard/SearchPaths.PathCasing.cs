@@ -4,42 +4,43 @@ namespace GitWizard;
 
 public static partial class SearchPaths
 {
+    static readonly EnumerationOptions AllEntries = new() { AttributesToSkip = FileAttributes.None };
+
     /// <summary>
     /// Returns the absolute form of <paramref name="path"/> without trailing separators and with the
-    /// casing the filesystem stores. Windows matches names case-insensitively, so a typed path may differ
-    /// in case from the directory; published paths carry the stored casing and comparisons go through
-    /// <see cref="NormalizePath"/> or <see cref="WatchPath.StringComparer"/>. Segments that do not
-    /// exist or cannot be listed keep the casing they were given. Outside Windows every symbolic link
-    /// in the path is resolved, because change events name the real directory and a lexical match
-    /// against a link alias would never see them.
+    /// casing the filesystem stores on every OS. Case-insensitive volumes (such as Windows NTFS and
+    /// default macOS APFS) allow a typed path to differ in case from the directory on disk; published
+    /// paths carry the stored casing (preferring an exact-case match when both exist) and comparisons
+    /// go through <see cref="NormalizePath"/> or <see cref="WatchPath.StringComparer"/>. Segments that
+    /// do not exist or cannot be listed keep the casing they were given. Outside Windows every symbolic
+    /// link in the path is also resolved, because change events name the real directory and a lexical
+    /// match against a link alias would never see them.
     /// </summary>
     internal static string ResolveOnDiskPath(string path)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return ResolveSymbolicLinks(path, ReadLinkTarget, Directory.GetCurrentDirectory());
-        }
+        var normalized = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? TrimTrailingSeparators(Path.GetFullPath(path))
+            : ResolveSymbolicLinks(path, ReadLinkTarget, Directory.GetCurrentDirectory());
 
-        var trimmed = TrimTrailingSeparators(Path.GetFullPath(path));
-
-        var root = Path.GetPathRoot(trimmed) ?? string.Empty;
+        var root = Path.GetPathRoot(normalized) ?? string.Empty;
         if (root.Length >= 2 && root[1] == ':')
         {
             root = char.ToUpperInvariant(root[0]) + root[1..];
         }
 
         var resolved = root;
-        var segments = trimmed[root.Length..].Split(
+        var segments = normalized[root.Length..].Split(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
         for (var index = 0; index < segments.Length; index++)
         {
-            var stored = FindStoredName(resolved, segments[index]);
-            if (stored is null)
+            var candidate = Path.Combine(resolved, segments[index]);
+            if (!Path.Exists(candidate))
             {
                 return Path.Combine([resolved, .. segments[index..]]);
             }
 
-            resolved = Path.Combine(resolved, stored);
+            var stored = FindStoredName(resolved, segments[index]);
+            resolved = Path.Combine(resolved, stored ?? segments[index]);
         }
 
         return resolved;
@@ -58,11 +59,31 @@ public static partial class SearchPaths
     {
         try
         {
-            return new DirectoryInfo(parent).EnumerateFileSystemInfos(name).FirstOrDefault()?.Name;
+            var entryNames = Directory.EnumerateFileSystemEntries(parent, "*", AllEntries)
+                .Select(entry => Path.GetFileName(entry));
+            return SelectStoredName(entryNames, name);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    internal static string? SelectStoredName(IEnumerable<string> entryNames, string name)
+    {
+        string? caseInsensitiveMatch = null;
+        foreach (var entryName in entryNames)
+        {
+            if (string.Equals(entryName, name, StringComparison.Ordinal))
+            {
+                return entryName;
+            }
+
+            caseInsensitiveMatch ??= string.Equals(entryName, name, StringComparison.OrdinalIgnoreCase)
+                ? entryName
+                : null;
+        }
+
+        return caseInsensitiveMatch;
     }
 }

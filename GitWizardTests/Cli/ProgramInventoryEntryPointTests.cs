@@ -26,7 +26,7 @@ public class ProgramInventoryEntryPointTests
             Assert.That(result.StandardError, Is.Empty);
             Assert.That(result.StandardOutput.TrimEnd(), Does.Contain(Environment.NewLine));
             Assert.That(document.RootElement.GetProperty("SchemaVersion").GetString(), Is.EqualTo("1.0"));
-            Assert.That(repository.GetProperty("Path").GetString(), Is.EqualTo(fixture.Path));
+            Assert.That(repository.GetProperty("Path").GetString(), Is.EqualTo(SearchPaths.ResolveOnDiskPath(fixture.Path)));
             Assert.That(repository.GetProperty("DirtyTrackedFiles").GetArrayLength(), Is.Zero);
             Assert.That(repository.GetProperty("UnpushedBranches").GetArrayLength(), Is.Zero);
             Assert.That(repository.GetProperty("StashCount").GetInt32(), Is.Zero);

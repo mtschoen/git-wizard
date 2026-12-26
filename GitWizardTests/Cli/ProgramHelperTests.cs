@@ -271,7 +271,7 @@ public class ProgramHelperTests
         }
         else
         {
-            Assert.That(result, Is.EqualTo(expected));
+            Assert.That(result, Is.EqualTo(expected.Select(SearchPaths.ResolveOnDiskPath).ToArray()));
         }
     }
 
@@ -284,7 +284,7 @@ public class ProgramHelperTests
         var rc = new RunConfiguration { PathsArgument = tempFile };
 
         var result = Program.ParseExplicitPaths(rc);
-        Assert.That(result, Is.EqualTo(["/repo/a", "/repo/b", "/repo/c"]));
+        Assert.That(result, Is.EqualTo(new[] { "/repo/a", "/repo/b", "/repo/c" }.Select(SearchPaths.ResolveOnDiskPath).ToArray()));
     }
 
     [Test]
@@ -296,7 +296,7 @@ public class ProgramHelperTests
         var rc = new RunConfiguration { PathsArgument = tempFile };
 
         var result = Program.ParseExplicitPaths(rc);
-        Assert.That(result, Is.EqualTo(["/repo/a", "/repo/b"]));
+        Assert.That(result, Is.EqualTo(new[] { "/repo/a", "/repo/b" }.Select(SearchPaths.ResolveOnDiskPath).ToArray()));
     }
 
     #endregion

@@ -29,8 +29,10 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     readonly Dictionary<string, (GitWizardRepository Repository, CancellationTokenSource ExpireCts, long SequenceNumber)> _pendingDeletedRepos = new();
     readonly Dictionary<string, long> _pendingCreateSequenceNumbers = new();
     readonly ScanErrorChangeFilter _reportedLiveScanErrors = new();
-    readonly HashSet<string> _inFlightWindowsRefreshes = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> _inFlightPosixRefreshes = new(StringComparer.Ordinal);
+    // Roots being refreshed by a Live change. The value records that another change arrived during
+    // the refresh, so exactly one more refresh follows it. Read and written on the UI thread only.
+    readonly Dictionary<string, bool> _inFlightWindowsRefreshes = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, bool> _inFlightPosixRefreshes = new(StringComparer.Ordinal);
     long _liveEventSequenceNumber;
     long _liveRunSequenceNumber;
 
@@ -197,36 +199,50 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
         GitWizardRepository? repository = null;
         await _ui.InvokeAsync(() =>
         {
-            if (!inFlightRefreshes.Add(key))
+            if (inFlightRefreshes.ContainsKey(key))
             {
+                inFlightRefreshes[key] = true;
                 return;
             }
 
             if (_repositoryList.RepositoryMap.TryGetValue(repoRoot, out var node))
             {
                 repository = node.Repository;
-            }
-            else
-            {
-                inFlightRefreshes.Remove(key);
+                inFlightRefreshes.Add(key, false);
             }
         }).ConfigureAwait(false);
 
-        if (repository is null)
+        while (repository is not null)
         {
-            return;
-        }
+            var refreshing = repository;
+            try
+            {
+                await Task.Run(() => refreshing.Refresh()).ConfigureAwait(false);
+            }
+            catch
+            {
+                _ui.Post(() => inFlightRefreshes.Remove(key));
+                throw;
+            }
 
-        try
-        {
-            await Task.Run(() => repository.Refresh()).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ui.Post(() => inFlightRefreshes.Remove(key));
-        }
+            _ui.Post(() => _repositoryList.UpdateCompletedRepository(refreshing, streaming: _refresh.IsRefreshing));
 
-        _ui.Post(() => _repositoryList.UpdateCompletedRepository(repository, streaming: _refresh.IsRefreshing));
+            // Decide between a follow-up and releasing the root in one UI callback, so a change
+            // cannot arrive between the two and be lost.
+            await _ui.InvokeAsync(() =>
+            {
+                repository = null;
+                if (inFlightRefreshes[key] && (IsLive || IsLiveStarting) &&
+                    _repositoryList.RepositoryMap.TryGetValue(repoRoot, out var node))
+                {
+                    repository = node.Repository;
+                    inFlightRefreshes[key] = false;
+                    return;
+                }
+
+                inFlightRefreshes.Remove(key);
+            }).ConfigureAwait(false);
+        }
     }
 
     async Task ApplyLiveCreatedAsync(string repoRoot, long sequenceNumber)

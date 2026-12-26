@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using GitWizard;
 using GitWizardTests.TestSupport;
 
@@ -30,46 +31,61 @@ public class GitWizardConfigurationTests
         _sandbox = null;
     }
 
-    [Test]
-    public void CreateDefaultConfiguration_HasSearchPaths()
+    public sealed record DefaultPlatformCase(
+        string Name,
+        OSPlatform Platform,
+        string[] ExpectedSearchPaths,
+        string[] ExpectedIgnoredPaths)
     {
-        var config = GitWizardConfiguration.CreateDefaultConfiguration();
-        Assert.That(config.SearchPaths, Has.Count.GreaterThan(0));
+        public override string ToString() => Name;
+    }
+
+    static IEnumerable<DefaultPlatformCase> DefaultPlatformCases()
+    {
+        yield return new DefaultPlatformCase("Windows", OSPlatform.Windows, ["%USERPROFILE%"], ["%APPDATA%", "%WINDIR%"]);
+        yield return new DefaultPlatformCase("macOS", OSPlatform.OSX, ["~"], ["~/.Trash", "~/Library"]);
+        yield return new DefaultPlatformCase("Linux", OSPlatform.Linux, ["~"], []);
+    }
+
+    [TestCaseSource(nameof(DefaultPlatformCases))]
+    public void CreateDefaultConfiguration_SetsExpectedPathsForPlatform(DefaultPlatformCase platformCase)
+    {
+        var config = GitWizardConfiguration.CreateDefaultConfiguration(platformCase.Platform);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(config.SearchPaths, Is.EqualTo(platformCase.ExpectedSearchPaths));
+            Assert.That(config.IgnoredPaths, Is.EqualTo(platformCase.ExpectedIgnoredPaths));
+        }
     }
 
     [Test]
-    public void CreateDefaultConfiguration_HasIgnoredPaths_OnWindows()
+    public void CreateDefaultConfiguration_MatchesCurrentPlatformDefaults()
     {
         var config = GitWizardConfiguration.CreateDefaultConfiguration();
-        Assert.That(config, Is.Not.Null);
-        // On Windows, default ignored paths include common dev directories
-        Assert.That(config.IgnoredPaths, Is.Not.Null);
-    }
-
-    [Test]
-    [Category("OsSpecific")]
-    public void CreateDefaultConfiguration_SearchPath_ContainsHome_OnUnix()
-    {
+        string[] expectedSearchPaths;
+        string[] expectedIgnoredPaths;
         if (OperatingSystem.IsWindows())
         {
-            Assert.Ignore("Unix-only: Windows default search path is %USERPROFILE% (see Windows companion).");
+            expectedSearchPaths = ["%USERPROFILE%"];
+            expectedIgnoredPaths = ["%APPDATA%", "%WINDIR%"];
         }
-
-        var config = GitWizardConfiguration.CreateDefaultConfiguration();
-        Assert.That(config.SearchPaths, Does.Contain("~"));
-    }
-
-    [Test]
-    [Category("OsSpecific")]
-    public void CreateDefaultConfiguration_SearchPath_ContainsUserProfile_OnWindows()
-    {
-        if (!OperatingSystem.IsWindows())
+        else if (OperatingSystem.IsMacOS())
         {
-            Assert.Ignore("Windows-only: Unix default search path is ~ (see Unix companion).");
+            expectedSearchPaths = ["~"];
+            expectedIgnoredPaths = ["~/.Trash", "~/Library"];
+        }
+        else
+        {
+            expectedSearchPaths = ["~"];
+            expectedIgnoredPaths = [];
         }
 
-        var config = GitWizardConfiguration.CreateDefaultConfiguration();
-        Assert.That(config.SearchPaths, Does.Contain("%USERPROFILE%"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(config.SearchPaths, Is.EqualTo(expectedSearchPaths));
+            Assert.That(config.IgnoredPaths, Is.EqualTo(expectedIgnoredPaths));
+        }
     }
 
     [Test]

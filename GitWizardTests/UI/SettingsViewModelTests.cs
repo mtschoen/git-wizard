@@ -246,7 +246,7 @@ public class SettingsViewModelTests
     {
         var picker = new StubFolderPicker();
         var vm = TestViewModels.CreateSettings(folderPicker: picker);
-        // Default IgnoredPaths are platform-specific (none on Linux/macOS); seed one so this is
+        // Default IgnoredPaths are platform-specific (none on Linux); seed one so this is
         // cross-platform-deterministic rather than indexing [0] on a possibly-empty collection.
         vm.IgnoredPaths.Add("/seed/ignored");
 

@@ -155,6 +155,39 @@ public class RecursiveDiscoveryTests
         }
     }
 
+    // DeniedDirectory changes the process token on Windows.
+    [Test, NonParallelizable]
+    public void DiscoverRecursively_IgnoresDeniedSubtreesUnderIgnoredPaths()
+    {
+        var accessibleRepo = Path.Combine(_tempDir, "accessible", "repo");
+        Directory.CreateDirectory(Path.Combine(accessibleRepo, ".git"));
+        var ignoredLibrary = Path.Combine(_tempDir, "Library");
+        var deniedLibraryMail = Path.Combine(ignoredLibrary, "Mail");
+        Directory.CreateDirectory(Path.Combine(deniedLibraryMail, "V10"));
+        var deniedTrash = Path.Combine(_tempDir, ".Trash");
+        Directory.CreateDirectory(Path.Combine(deniedTrash, "old"));
+
+        var configuration = new GitWizardConfiguration
+        {
+            SearchPaths = { _tempDir },
+            IgnoredPaths = { ignoredLibrary, deniedTrash },
+            IncludeTempDirectories = true
+        };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
+
+        using var restoreMail = DeniedDirectory.Deny(deniedLibraryMail);
+        using var restoreTrash = DeniedDirectory.Deny(deniedTrash);
+        var result = EnumeratedDiscovery.Run(request, _tempDir);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Paths, Does.Contain(SearchPaths.ResolveOnDiskPath(accessibleRepo)));
+            Assert.That(result.FailedSubtrees, Is.Empty);
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(result.AccessDeniedSubtreeCount, Is.EqualTo(0));
+        }
+    }
+
     [Test]
     public async Task DiscoverAndGenerateReport_ZeroByteGitFileIgnored_NonEmptyMalformedReported()
     {

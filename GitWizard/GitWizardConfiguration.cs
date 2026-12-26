@@ -132,10 +132,13 @@ public class GitWizardConfiguration
     }
 
 
-    public static GitWizardConfiguration CreateDefaultConfiguration()
+    public static GitWizardConfiguration CreateDefaultConfiguration() =>
+        CreateDefaultConfiguration(CurrentPlatform());
+
+    internal static GitWizardConfiguration CreateDefaultConfiguration(OSPlatform platform)
     {
         var configuration = new GitWizardConfiguration();
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (platform == OSPlatform.Windows)
         {
             configuration.SearchPaths.Add("%USERPROFILE%");
             configuration.IgnoredPaths.Add("%APPDATA%");
@@ -144,9 +147,29 @@ public class GitWizardConfiguration
         else
         {
             configuration.SearchPaths.Add("~");
+            if (platform == OSPlatform.OSX)
+            {
+                configuration.IgnoredPaths.Add("~/Library");
+                configuration.IgnoredPaths.Add("~/.Trash");
+            }
         }
 
         return configuration;
+    }
+
+    static OSPlatform CurrentPlatform()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return OSPlatform.Windows;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return OSPlatform.OSX;
+        }
+
+        return OSPlatform.Linux;
     }
 
     public Task SaveAsync(string path, CancellationToken cancellationToken = default) =>

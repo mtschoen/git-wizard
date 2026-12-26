@@ -49,6 +49,8 @@ public class SearchPathsTests
     }
 
     [TestCase("~/Documents", "Documents")]
+    [TestCase("~/Library", "Library")]
+    [TestCase("~/.Trash", ".Trash")]
     [TestCase("~", "")]
     public void ExpandIgnoredPath_ExpandsTheHomeDirectoryAlias(string input, string expectedSuffix)
     {

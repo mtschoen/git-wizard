@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
@@ -12,6 +13,48 @@ public class MainViewModelLiveCapabilityTests
     static MainViewModel NewViewModel()
         => TestViewModels.Create();
 
+    [Test]
+    public async Task CapabilityProbe_ReadOnUnsupportedPlatform_DoesNotEnableLiveOrChangeTooltip()
+    {
+        await using var viewModel = new MainViewModel(new StubUiDispatcher(), new StubUserDialogs(), new StubClipboardService());
+        var liveWatch = viewModel.LiveWatch;
+        liveWatch.IsPlatform = platform => platform == OSPlatform.OSX;
+
+        var probe = liveWatch.CapabilityProbe;
+        var capability = probe();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(capability.IsSupported, Is.False);
+            Assert.That(liveWatch.CanToggleLive, Is.False);
+            Assert.That(liveWatch.LiveTooltip, Is.EqualTo("Live mode currently requires Windows or Linux."));
+        }
+
+        await liveWatch.ToggleLiveAsync();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(liveWatch.IsLive, Is.False);
+            Assert.That(viewModel.StatusHeader.HeaderText, Is.EqualTo("Live watch unavailable: Live mode currently requires Windows or Linux."));
+        }
+    }
+
+    [Test]
+    public async Task CapabilityProbe_ReadOnWindows_KeepsLiveAvailable()
+    {
+        await using var viewModel = new MainViewModel(new StubUiDispatcher(), new StubUserDialogs(), new StubClipboardService());
+        var liveWatch = viewModel.LiveWatch;
+        liveWatch.IsPlatform = platform => platform == OSPlatform.Windows;
+
+        var capability = liveWatch.CapabilityProbe();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(capability.Status, Is.EqualTo(FanotifyCapabilityStatus.Available));
+            Assert.That(liveWatch.CanToggleLive, Is.True);
+            Assert.That(liveWatch.LiveTooltip, Is.EqualTo("Start or stop live repository monitoring (requires elevation when starting)"));
+        }
+    }
 
     [Test]
     public void IsLive_DefaultsFalse_AndToggleLiveIsAllowed()
@@ -115,15 +158,17 @@ public class MainViewModelLiveCapabilityTests
     }
 
     [Test]
-    public void CanToggleLive_Available_IsTrue_AndTooltipIsDefault()
+    public async Task CanToggleLive_Available_IsTrue_AndTooltipIsDefault()
     {
-        var viewModel = NewViewModel();
-        viewModel.LiveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        await using var viewModel = new MainViewModel(new StubUiDispatcher(), new StubUserDialogs(), new StubClipboardService());
+        var liveWatch = viewModel.LiveWatch;
+        liveWatch.IsPlatform = platform => platform == OSPlatform.OSX;
+        liveWatch.CapabilityProbe = () => new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(viewModel.LiveWatch.CanToggleLive, Is.True);
-            Assert.That(viewModel.LiveWatch.LiveTooltip, Is.EqualTo("Start or stop live repository monitoring (requires elevation when starting)"));
+            Assert.That(liveWatch.CanToggleLive, Is.True);
+            Assert.That(liveWatch.LiveTooltip, Is.EqualTo("Start or stop live repository monitoring (requires elevation when starting)"));
         }
     }
 

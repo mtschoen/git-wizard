@@ -132,11 +132,13 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
 
     internal Func<bool> IsElevated { get; set; } = VolumeChangeSourceFactory.IsElevated;
 
+    internal Func<OSPlatform, bool> IsPlatform { get; set; } = RuntimeInformation.IsOSPlatform;
+
     Func<FanotifyCapabilityResult>? _liveCapabilityProbe;
 
     internal Func<FanotifyCapabilityResult> CapabilityProbe
     {
-        get => _liveCapabilityProbe ??= DefaultLiveCapabilityProbe;
+        get => _liveCapabilityProbe ?? DefaultLiveCapabilityProbe;
         set
         {
             _liveCapabilityProbe = value;
@@ -146,15 +148,15 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     }
 
     bool IsLiveSupported =>
-        RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || _liveCapabilityProbe != null
+        IsPlatform(OSPlatform.Linux) || _liveCapabilityProbe != null
             ? CapabilityProbe().IsSupported
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            : IsPlatform(OSPlatform.Windows);
 
     public string LiveTooltip
     {
         get
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || _liveCapabilityProbe != null)
+            if (IsPlatform(OSPlatform.Linux) || _liveCapabilityProbe != null)
             {
                 return CapabilityProbe().Status switch
                 {
@@ -164,7 +166,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
                 };
             }
 
-            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            return IsPlatform(OSPlatform.Windows)
                 ? "Start or stop live repository monitoring (requires elevation when starting)"
                 : "Live mode currently requires Windows or Linux.";
         }
@@ -387,10 +389,20 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
     void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-    static FanotifyCapabilityResult DefaultLiveCapabilityProbe() =>
-        RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-            ? ProbeLinuxCapability()
-            : new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+    FanotifyCapabilityResult DefaultLiveCapabilityProbe()
+    {
+        if (IsPlatform(OSPlatform.Linux) && OperatingSystem.IsLinux())
+        {
+            return ProbeLinuxCapability();
+        }
+
+        if (IsPlatform(OSPlatform.Windows))
+        {
+            return new FanotifyCapabilityResult(FanotifyCapabilityStatus.Available, 0);
+        }
+
+        return new FanotifyCapabilityResult(FanotifyCapabilityStatus.UnsupportedKernel, 0);
+    }
 
     [SupportedOSPlatform("linux")]
     static FanotifyCapabilityResult ProbeLinuxCapability()

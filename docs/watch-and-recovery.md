@@ -167,7 +167,7 @@ on arrival.
 
 `RepositoryChangeFilter` is I/O-free and cross-platform-testable.
 
-- It finds the longest tracked root containing a path by looking up the path's ancestors in per-syntax root tables (Windows folds case, POSIX does not), so classification costs the path's depth, not the number of tracked repositories.
+- It finds the longest tracked root containing a path by looking up the path's ancestors in per-syntax root tables (Windows folds case, POSIX does not), so classification costs the path's depth, not the number of tracked repositories. A change is credited to that innermost root alone; the desktop then also refreshes each listed superproject that records the root as a submodule, so a nested repository that is not a submodule leaves the one around it alone.
 - `AddRepositoryRoot` and `RemoveRepositoryRoot` mutate the tracked root set mid-run, single-threaded on the watch pump.
 - `ClassifyEntry` is path-based and emits Changed/Created/Deleted for one entry.
 - `TryClassifyMovedInCandidate` separately reports `MovedInCandidates` (untracked directories renamed into a search root, or a case-only rename of a tracked root, left for the service layer to probe - the filter itself never touches the filesystem).

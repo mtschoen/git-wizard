@@ -176,7 +176,7 @@ public sealed partial class LiveWatchViewModel : INotifyPropertyChanged, IAsyncD
         switch (changeEvent.Kind)
         {
             case RepositoryChangeKind.Changed:
-                await ApplyLiveChangedAsync(changeEvent.RepoRoot).ConfigureAwait(false);
+                await ApplyLiveChangedUpThroughSuperprojectsAsync(changeEvent.RepoRoot).ConfigureAwait(false);
                 break;
             case RepositoryChangeKind.Created:
                 await ApplyLiveCreatedAsync(changeEvent.RepoRoot, sequenceNumber).ConfigureAwait(false);

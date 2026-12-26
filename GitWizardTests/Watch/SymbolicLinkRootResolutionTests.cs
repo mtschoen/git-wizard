@@ -60,6 +60,7 @@ public class SymbolicLinkRootResolutionTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void ExpandRootPaths_ResolvesRealSymbolicLinksBeforeParentTraversal_Issue634()
     {
         if (OperatingSystem.IsWindows())

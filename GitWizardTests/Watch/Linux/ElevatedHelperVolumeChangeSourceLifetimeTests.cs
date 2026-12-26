@@ -314,6 +314,7 @@ public class ElevatedHelperVolumeChangeSourceLifetimeTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     public async Task RealTerminate_EndsAProcessStillRunningAsTheCaller()
     {
         var startInfo = LinuxWatchHelperLaunch.CreateRedirectedStartInfo("sleep");

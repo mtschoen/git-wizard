@@ -87,6 +87,7 @@ public class MainViewModelLiveStartupInventoryTests : MainViewModelLiveStartupFi
 
     [TestCase(false, IncludePlatform = "Linux", TestName = "ToggleLiveAsync_StartupInventory_AddsCaseDistinctPosixRepository_Issue1104")]
     [TestCase(true, TestName = "ToggleLiveAsync_StartupInventory_KeepsOneWindowsRepositoryAcrossCaseVariants_Issue1104")]
+    [Category("OsSpecific")]
     public async Task ToggleLiveAsync_StartupInventory_UsesPathSyntaxForCaseComparison(bool windowsSyntax)
     {
         using var parent = new TempDirectory();

@@ -109,6 +109,7 @@ public class ElevatedHelperVolumeChangeSourceTests : ElevatedHelperSourceFixture
 
     [Test]
     [Platform("Linux")]
+    [NUnit.Framework.Category("OsSpecific")]
     public async Task PkexecEndsBeforeTheHelperStarts_KeepsAnErrorForRootsThatDifferOnlyInCase()
     {
         using var parent = new TempDirectory("gw-helper-case-");
@@ -132,6 +133,7 @@ public class ElevatedHelperVolumeChangeSourceTests : ElevatedHelperSourceFixture
 
     [Test]
     [Platform("Linux")]
+    [NUnit.Framework.Category("OsSpecific")]
     public async Task HelperReadiness_ForRootsThatDifferOnlyInCase_KeepsTheHealthyRootBesideALocalExclusion()
     {
         using var parent = new TempDirectory("gw-helper-case-");

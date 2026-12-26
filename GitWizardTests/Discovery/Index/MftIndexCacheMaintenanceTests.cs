@@ -128,6 +128,7 @@ public class MftIndexCacheMaintenanceTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void ReadOnlyBlockReportsFailureAndRetainsIt()
     {
         using var files = new IndexCacheFixture();
@@ -190,6 +191,7 @@ public class MftIndexCacheMaintenanceTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public async Task Clear_RetainedBlocks_ReturnsInventoryInOrdinalPathOrder()
     {
         using var files = new IndexCacheFixture();

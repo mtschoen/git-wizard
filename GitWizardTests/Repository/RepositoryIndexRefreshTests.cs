@@ -44,6 +44,7 @@ public class RepositoryIndexRefreshTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public void Refresh_OldLockHeldOpenIsPreserved_Issue482()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

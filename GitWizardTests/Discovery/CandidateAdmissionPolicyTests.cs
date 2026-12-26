@@ -50,6 +50,7 @@ public class CandidateAdmissionPolicyTests
     }
 
     [TestCaseSource(nameof(Cases))]
+    [Category("OsSpecific")]
     public async Task EveryRouteAdmitsTheSameRepositories(AdmissionCase admissionCase)
     {
         if (admissionCase.HiddenAttributeDirectory is not null && !OperatingSystem.IsWindows())

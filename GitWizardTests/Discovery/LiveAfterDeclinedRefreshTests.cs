@@ -12,6 +12,7 @@ namespace GitWizardTests.Discovery;
 /// The user's Live click must still be able to ask for elevation once.
 /// </summary>
 [Platform("Win")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("windows")]
 [NonParallelizable]
 public class LiveAfterDeclinedRefreshTests

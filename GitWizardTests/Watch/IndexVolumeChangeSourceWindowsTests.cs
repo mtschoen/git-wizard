@@ -16,6 +16,7 @@ namespace GitWizardTests.Watch;
 // coverage runs do not mutate persistent volume configuration.
 [Category("RequiresAdmin")]
 [Platform("Win")]
+[Category("OsSpecific")]
 public class IndexVolumeChangeSourceWindowsTests
 {
     [Test]

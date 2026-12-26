@@ -60,6 +60,7 @@ public class IndexVolumeChangeSourceLifecycleTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public async Task QueryUsnJournalSettings_WithoutTheRequestedIndex_IsRejected()
     {
         var owner = new MftIndexSession([], null, ["X"], new Dictionary<string, string>());

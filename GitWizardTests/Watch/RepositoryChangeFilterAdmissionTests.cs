@@ -251,6 +251,7 @@ public class RepositoryChangeFilterAdmissionTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void Classify_NormalNamedHiddenAttributeDirectory_StaysPathOnlyInFilter()
     {
         using var scratch = new TempDirectory("gw-filter-io-free-");

@@ -93,6 +93,7 @@ public class IndexVolumeChangeSourceTests
     [TestCase(@"Y:\repository")]
     [TestCase(@"\\server\share")]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public async Task DirectorySpecRequiresAnExactPreparedRootSet(string directory)
     {
         using var files = new PackedIndexFixture();

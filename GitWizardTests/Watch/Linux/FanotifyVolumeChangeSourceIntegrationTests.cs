@@ -13,6 +13,7 @@ public class FanotifyVolumeChangeSourceIntegrationTests
     [Test]
     [Category("RequiresRoot")]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public async Task RealFanotify_DetectsFileCreationAndDeletion()
     {

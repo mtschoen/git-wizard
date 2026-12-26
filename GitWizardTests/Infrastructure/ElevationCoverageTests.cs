@@ -33,6 +33,7 @@ namespace GitWizardTests;
 /// </para>
 /// </summary>
 [Platform("Win")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("windows")]
 [NonParallelizable]
 public class ElevationCoverageTests

@@ -46,6 +46,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public void AddExclusions_NotElevatedButCanSelfElevate_RoutesThroughTryRunElevated()
     {
         var fake = new FakeElevationProvider { Elevated = false, SelfElevatable = true, RunElevatedResult = true };
@@ -65,6 +66,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public void AddExclusions_WhenActiveAndAlreadyElevated_RunsExclusionPowerShell()
     {
         WindowsDefender.ResetToDefaults();
@@ -85,6 +87,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     [TestCase(false, 0, PassiveDefenderJson)]
     [TestCase(true, 0, PassiveDefenderJson)]
     [TestCase(false, 1, ActiveDefenderJson)]
@@ -113,6 +116,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Unix")]
+    [Category("OsSpecific")]
     public void AddExclusions_OffWindows_ReturnsFalseWithoutElevating()
     {
         var fake = new FakeElevationProvider { Elevated = false, SelfElevatable = true, RunElevatedResult = true };
@@ -150,6 +154,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     [TestCase(true, 0)]
     [TestCase(false, 1)]
     public void TryRunElevatedHelper_WithHelperArgument_ReturnsExclusionOutcomeExitCode(bool succeeds, int expectedExitCode)
@@ -163,6 +168,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     [TestCase(0, PassiveDefenderJson)]
     [TestCase(1, ActiveDefenderJson)]
     [TestCase(-1, "")]
@@ -187,6 +193,7 @@ public class ElevationDecisionTests
 
     [Test]
     [Platform("Unix")]
+    [Category("OsSpecific")]
     public void TryRunElevatedHelper_WithHelperArgumentOffWindows_ReturnsFailureExitCode()
     {
         var fake = new FakeElevationProvider { Elevated = false, SelfElevatable = true, RunElevatedResult = true };

@@ -271,6 +271,7 @@ public class RemoteInventoryReportTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void Scan_NonTraversableGitDirectoryOnUnix_ReportsErrorInsteadOfOmitting()
     {
         if (OperatingSystem.IsWindows())

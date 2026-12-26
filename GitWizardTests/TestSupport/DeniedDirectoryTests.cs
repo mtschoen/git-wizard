@@ -6,6 +6,7 @@ namespace GitWizardTests.TestSupport;
 [TestFixture]
 [NonParallelizable]
 [Platform("Win")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("windows")]
 public class DeniedDirectoryTests
 {

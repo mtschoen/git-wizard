@@ -141,6 +141,7 @@ public class ProgramIndexCacheEntryPointTests
 
     [Category("Slow")]
     [Test, NonParallelizable, Platform("Win")]
+    [Category("OsSpecific")]
     public async Task IndexCacheStatusDoesNotClaimAnUnidentifiedLockHolder()
     {
         using var sandbox = new LocalFilesSandbox();

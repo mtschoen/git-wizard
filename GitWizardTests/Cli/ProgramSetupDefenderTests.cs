@@ -41,6 +41,7 @@ public class ProgramSetupDefenderTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public async Task SetupDefender_WhenActive_ProbesOnceAndRunsExclusionSetup()
     {
         using var sandbox = new LocalFilesSandbox();

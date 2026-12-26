@@ -131,6 +131,7 @@ public partial class ElevatedDataFolderOwnershipTests
     [TestCase(false)]
     [TestCase(true)]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void Walk_VisitsNestedEntriesAndNeverFollowsSymlinks(bool relativeRoot)
     {
@@ -261,6 +262,7 @@ public partial class ElevatedDataFolderOwnershipTests
     [TestCase("/")]
     [TestCase("/.")]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void Walk_RootThatIsASymlink_IsLeftAlone(string suffix)
     {
@@ -281,6 +283,7 @@ public partial class ElevatedDataFolderOwnershipTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void Reassign_MultiplyLinkedFile_LeavesTheSharedInodeAlone()
     {
@@ -306,6 +309,7 @@ public partial class ElevatedDataFolderOwnershipTests
     [TestCase(false)]
     [TestCase(true)]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void Reassign_RepairsContainedFilesWithoutFollowingSymlinks(bool relativeRoot)
     {

@@ -132,6 +132,7 @@ public class CliDiscoveryRoutingTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public async Task ConcurrentMappings_SameInitialDrive_BothRemainUsable()
     {
         if (!OperatingSystem.IsWindows())

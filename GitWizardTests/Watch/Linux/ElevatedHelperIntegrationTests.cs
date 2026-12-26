@@ -17,6 +17,7 @@ public class ElevatedHelperIntegrationTests
     [Explicit("Starts the real helper as root through passwordless sudo.")]
     [Category("RequiresSudo")]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     public async Task RealHelperUnderSudo_ArmsWatchesAndExitsOnEndOfInput()
     {
         var executable = Path.Combine(TestContext.CurrentContext.TestDirectory, "GitWizardUI");

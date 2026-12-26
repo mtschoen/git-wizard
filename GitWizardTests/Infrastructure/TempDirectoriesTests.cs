@@ -70,6 +70,7 @@ public class TempDirectoriesTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void ExpandConcretePaths_UnreadableProfilesRoot_IgnoresItAndKeepsProcessTemp()
     {
         using var temp = new TempDirectory();

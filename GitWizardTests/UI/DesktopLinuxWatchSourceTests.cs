@@ -8,6 +8,7 @@ namespace GitWizardTests.UI;
 // and the test assembly forbids pkexec launches, so no prompt can appear.
 [TestFixture]
 [Platform("Linux")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("linux")]
 public class DesktopLinuxWatchSourceTests
 {

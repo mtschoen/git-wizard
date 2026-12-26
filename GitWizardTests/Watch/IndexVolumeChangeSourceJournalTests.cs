@@ -58,6 +58,7 @@ public class IndexVolumeChangeSourceJournalTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("windows")]
     public async Task QueryMaximumRecommendedSizeReadsHostVolumeCap()
     {

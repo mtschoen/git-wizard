@@ -11,6 +11,7 @@ namespace GitWizardTests.Discovery;
 /// </summary>
 [TestFixture]
 [Platform("Win")]
+[Category("OsSpecific")]
 [NonParallelizable]
 public class RepositorySizeCalculatorTests : RepositorySizeCalculatorFixture
 {

@@ -64,6 +64,7 @@ public class MainViewModelGroupingTests : MainViewModelGroupingFixture
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void GroupByDrive_GroupsRepositoriesByDriveRoot()
     {
         var viewModel = NewViewModel();

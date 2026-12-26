@@ -9,6 +9,7 @@ namespace GitWizardTests.Discovery;
 // must keep both instead of throwing on a duplicate key or merging them.
 [TestFixture]
 [Platform("Linux")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("linux")]
 public class CaseDistinctPosixPathsTests
 {

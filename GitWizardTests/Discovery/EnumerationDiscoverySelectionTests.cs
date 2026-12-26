@@ -119,6 +119,7 @@ public class EnumerationDiscoverySelectionTests
 
     [Test]
     [UnsupportedOSPlatform("windows")]
+    [Category("OsSpecific")]
     public void Discover_RejectsMixedCaseMarkers_OnCaseSensitiveFilesystems()
     {
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())

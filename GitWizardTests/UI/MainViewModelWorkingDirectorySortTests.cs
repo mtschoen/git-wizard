@@ -124,6 +124,7 @@ public class MainViewModelWorkingDirectorySortTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void GroupByDrive_MixedCasePaths_ProduceOneGroupPerDrive()
     {
         if (!OperatingSystem.IsWindows())
@@ -148,6 +149,7 @@ public class MainViewModelWorkingDirectorySortTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void GroupByDrive_LiveArrivalWithDifferentCase_JoinsExistingGroup()
     {
         if (!OperatingSystem.IsWindows())

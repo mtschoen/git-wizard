@@ -141,6 +141,7 @@ public class LinuxWatchHelperHostTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public async Task Arm_WithRootsThatDifferOnlyInCaseAndBothMarksFailing_ReportsEachExactRoot()
     {
@@ -199,6 +200,7 @@ public class LinuxWatchHelperHostTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public async Task Arm_WithRootsThatDifferOnlyInCase_KeepsTheHealthyRootsReadinessBesideTheFailedOne()
     {
@@ -234,6 +236,7 @@ public class LinuxWatchHelperHostTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public async Task TerminalPollFailure_OverManyRoots_SendsOneReadinessFrameThenDiedAndExits3()
     {

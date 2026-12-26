@@ -216,6 +216,7 @@ public partial class LocalFilesTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void GetLocalFilesSize_DirectoryLinkToFile_IsSkippedAndTheRestStillCounted()
     {
         LocalFiles.EnsureLocalFolderExists();

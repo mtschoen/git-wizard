@@ -54,6 +54,7 @@ sealed class TempDirectoryTests
 
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public void TryDelete_RetriesUntilTheHandleIsReleased()
     {
         using var scratch = new TempDirectory();
@@ -78,6 +79,7 @@ sealed class TempDirectoryTests
     [Category("Slow")]
     [Test]
     [Platform("Win")]
+    [Category("OsSpecific")]
     public void Dispose_ReportsPathAndExceptionWhenHandleStaysOpen()
     {
         using var output = new StringWriter();

@@ -11,6 +11,7 @@ namespace GitWizardTests.Discovery;
 /// the saved list. Every root reports the true cause.
 /// </summary>
 [Platform("Win")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("windows")]
 [NonParallelizable]
 public class DeclinedElevationDiscoveryTests

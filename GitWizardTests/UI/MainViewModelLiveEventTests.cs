@@ -351,6 +351,7 @@ public class MainViewModelLiveEventTests : MainViewModelLiveEventFixture
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     public async Task ApplyLiveEvent_Changed_RefreshesCaseDistinctPosixRepositoryWhileSiblingIsInFlight_Issue1104()
     {
         using var parent = new TempDirectory();

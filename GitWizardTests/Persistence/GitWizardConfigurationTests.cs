@@ -47,6 +47,7 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void CreateDefaultConfiguration_SearchPath_ContainsHome_OnUnix()
     {
         if (OperatingSystem.IsWindows())
@@ -59,6 +60,7 @@ public class GitWizardConfigurationTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void CreateDefaultConfiguration_SearchPath_ContainsUserProfile_OnWindows()
     {
         if (!OperatingSystem.IsWindows())

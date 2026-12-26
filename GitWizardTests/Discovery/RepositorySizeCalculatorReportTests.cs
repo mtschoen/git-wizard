@@ -6,6 +6,7 @@ namespace GitWizardTests.Discovery;
 /// <summary>How a report refresh consumes the sizes computed during discovery.</summary>
 [TestFixture]
 [Platform("Win")]
+[Category("OsSpecific")]
 [NonParallelizable]
 public class RepositorySizeCalculatorReportTests : RepositorySizeCalculatorFixture
 {

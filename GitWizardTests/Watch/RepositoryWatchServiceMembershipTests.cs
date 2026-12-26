@@ -352,6 +352,7 @@ public class RepositoryWatchServiceMembershipTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public async Task WindowsCaseRenameAfterCreatedInSameBatch_EmitsCreatedDeletedCreated()
     {
         if (!OperatingSystem.IsWindows())
@@ -424,6 +425,7 @@ public class RepositoryWatchServiceMembershipTests
     }
 
     [TestCaseSource(nameof(HiddenAdmissionCases))]
+    [Category("OsSpecific")]
     public async Task HiddenDirectoryAdmission_FollowsTheStartupSkipHiddenSetting(HiddenAdmissionCase testCase)
     {
         if (testCase.HiddenAttributeDirectory is not null && !OperatingSystem.IsWindows())

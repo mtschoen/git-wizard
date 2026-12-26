@@ -245,6 +245,7 @@ public class FanotifyInteropTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void OpenDirectory_ReturnsADescriptorOpenByHandleAcceptsAsAMount()
     {
@@ -269,6 +270,7 @@ public class FanotifyInteropTests
     [TestCase(128)]
     [TestCase(1500)]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void ReadLink_ExistingSymbolicLink_ReturnsItsTarget(int targetLength)
     {
@@ -284,6 +286,7 @@ public class FanotifyInteropTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void ReadLink_MissingPath_ReturnsNull()
     {
@@ -296,6 +299,7 @@ public class FanotifyInteropTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void TryReadFilesystemIdentifier_IdentifiesDirectoryFilesystems()
     {
@@ -351,6 +355,7 @@ public class FanotifyInteropTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void TryReadFilesystemIdentifier_InvalidDescriptor_ReturnsFalse()
     {
@@ -365,6 +370,7 @@ public class FanotifyInteropTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void NativeInterop_UnprivilegedEntries_ExerciseLinuxSyscalls()
     {
@@ -410,6 +416,7 @@ public class FanotifyInteropTests
     [Test]
     [Category("RequiresRoot")]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void Probe_RealFanotify_MarksAndUnmarksTemporaryFilesystem()
     {

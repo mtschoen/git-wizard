@@ -17,6 +17,7 @@ public class VolumeChangeSourceFactoryTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void IsElevated_OnLinux_MatchesProcessPrivilege()
     {
         if (OperatingSystem.IsLinux())
@@ -61,6 +62,7 @@ public class VolumeChangeSourceFactoryTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public async Task Create_Default_ReturnsPlatformSpecificSource()
     {
         await using var source = VolumeChangeSourceFactory.Create();
@@ -82,6 +84,7 @@ public class VolumeChangeSourceFactoryTests
     [TestCase(true)]
     [TestCase(false)]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     public async Task LibraryDefaultDependencies_CreateTheInProcessSource_RegardlessOfElevation(bool isRoot)
     {
         VolumeChangeSourceFactory._isElevatedOverride = () => isRoot;
@@ -94,6 +97,7 @@ public class VolumeChangeSourceFactoryTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     [SupportedOSPlatform("linux")]
     public void ProbeLinuxCapability_MatchesFanotifyInteropProbe_AndValidatesPath()
     {
@@ -155,6 +159,7 @@ public class VolumeChangeSourceFactoryTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public async Task Create_OnWindows_OpensTheIndexThroughTheBrokerLauncherOnlyForRequestedDrives()
     {
         var launches = 0;

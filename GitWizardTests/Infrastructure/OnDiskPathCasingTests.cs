@@ -41,6 +41,7 @@ public class OnDiskPathCasingTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void ExpandSearchPath_PublishesStoredCasingOfATypedRoot()
     {
         RequireCaseInsensitiveFilesystem();
@@ -51,6 +52,7 @@ public class OnDiskPathCasingTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void ExpandIgnoredPath_PublishesStoredCasingOfATypedRoot()
     {
         RequireCaseInsensitiveFilesystem();
@@ -85,6 +87,7 @@ public class OnDiskPathCasingTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void ExpandAllClonePaths_PublishesStoredCasingAndDedupsTypedCasings()
     {
         RequireCaseInsensitiveFilesystem();

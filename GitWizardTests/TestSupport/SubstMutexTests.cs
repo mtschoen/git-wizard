@@ -6,6 +6,7 @@ namespace GitWizardTests.TestSupport;
 
 [TestFixture]
 [Platform("Win")]
+[Category("OsSpecific")]
 [SupportedOSPlatform("windows")]
 sealed class SubstMutexTests
 {

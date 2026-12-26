@@ -10,6 +10,7 @@ namespace GitWizardTests;
 public class ProgramLocalFilesEntryPointTests
 {
     [Test]
+    [Category("OsSpecific")]
     public async Task Main_ClearCacheFailureWithRebuildReport_KeepsDiagnosticOnStandardErrorAndStandardOutputIsJson()
     {
         if (!OperatingSystem.IsWindows())

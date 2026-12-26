@@ -17,6 +17,7 @@ public class DiskHiddenAncestorsTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void For_AncestorsThatDoNotExist_AreNotHidden()
     {
         using var directory = new TempDirectory("gw-hidden-", create: false);
@@ -26,6 +27,7 @@ public class DiskHiddenAncestorsTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public void For_HiddenAncestorWithinTheDepth_IsReported()
     {
         using var directory = new TempDirectory("gw-hidden-");

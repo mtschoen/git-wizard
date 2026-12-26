@@ -57,6 +57,7 @@ public class MainViewModelLiveElevationTests
 
     [Test]
     [Platform("Win,Linux")]
+    [Category("OsSpecific")]
     public async Task DefaultWatchPreparation_WithAMissingSearchRoot_PreservesCachedMembership()
     {
         using var home = new LocalFilesSandbox();
@@ -117,6 +118,7 @@ public class MainViewModelLiveElevationTests
 
     [Test]
     [Platform("Linux")]
+    [Category("OsSpecific")]
     public async Task DeclinedAuthentication_WithRootsThatDifferOnlyInCase_IsUnusableAndNeverDiscovers()
     {
         using var parent = new TempDirectory("gw-live-elevation-case-");

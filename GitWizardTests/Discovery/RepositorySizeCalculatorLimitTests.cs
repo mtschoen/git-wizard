@@ -8,6 +8,7 @@ namespace GitWizardTests.Discovery;
 
 [TestFixture]
 [Platform("Win")]
+[Category("OsSpecific")]
 [NonParallelizable]
 public class RepositorySizeCalculatorLimitTests
 {

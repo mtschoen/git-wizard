@@ -108,6 +108,7 @@ public class RepositoryInventoryTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public void GetRepositoryPaths_SkipsHiddenAttributeDirectory()
     {
         if (!OperatingSystem.IsWindows())

@@ -45,6 +45,7 @@ public class RepositoryDiscoveryCoordinatorOutcomeTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public async Task EveryDriveFailed_IsUnusable_ListWriterNeverCalled()
     {
         using var files = new PackedIndexFixture();

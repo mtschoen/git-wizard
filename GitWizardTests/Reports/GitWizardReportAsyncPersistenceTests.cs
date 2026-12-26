@@ -105,6 +105,7 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test]
+    [Category("OsSpecific")]
     public async Task WriteAtomicAsync_WhenDestinationIsReadOnly_ThrowsNamingTheDestinationAndKeepsIt()
     {
         Assume.That(OperatingSystem.IsWindows(), "Only Windows refuses to replace a read-only file.");
@@ -197,6 +198,7 @@ public class GitWizardReportAsyncPersistenceTests
     }
 
     [Test, Platform("Win")]
+    [Category("OsSpecific")]
     public async Task WriteAtomicAsync_WhenTempCleanupFails_PreservesTheOriginalFailure()
     {
         using var directory = new TempDirectory();

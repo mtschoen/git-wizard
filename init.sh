@@ -6,7 +6,7 @@
 #
 # Usage:
 #   git clean -ffxd && ./init.sh
-#   git clean -ffxd && ./init.sh --build    # also build MFTLib (native + managed) and the solution
+#   git clean -ffxd && ./init.sh --build    # also build MFTLib and the solution
 #
 # Safe to run at any time; every step is idempotent.
 

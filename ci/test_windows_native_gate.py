@@ -1,40 +1,15 @@
 """Contracts for the Windows native gate in ci/gates.sh, run as a Windows host with stubs."""
 
-import subprocess
 import unittest
 
-import fake_executables
-from preflight_scratch import BASH, ROOT, ScratchDirectoryTestCase
+from preflight_scratch import BASH, ScratchDirectoryTestCase
 
 
 @unittest.skipUnless(BASH, "bash is required")
 class WindowsNativeGateTests(ScratchDirectoryTestCase):
     def run_windows_gate(self, gate, **extra_environment):
         """Run one ci/gates.sh gate as a Windows host with logging pwsh and dotnet stubs."""
-        log = self.directory / "commands.log"
-        log.touch()
-        environment = fake_executables.install(
-            self.directory / "executables",
-            {
-                "uname": "#!/usr/bin/env bash\necho MINGW64_NT\n",
-                "pwsh": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "pwsh\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
-                "dotnet": '#!/usr/bin/env bash\nIFS=$\'\\t\'; printf "dotnet\\t%s\\n" "$*" >> "$COMMAND_LOG"\n',
-            },
-            bash=BASH,
-            ceiling=self.directory,
-        )
-        environment["COMMAND_LOG"] = str(log)
-        environment.update(extra_environment)
-        result = subprocess.run(
-            [BASH, "ci/gates.sh", gate],
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        invocations = [line.split("\t") for line in log.read_text().splitlines()]
-        return result, invocations
+        return self.run_gate_as("MINGW64_NT", gate, ("pwsh", "dotnet"), **extra_environment)
 
     def native_configurations(self, invocations):
         configurations = []

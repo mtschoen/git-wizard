@@ -24,7 +24,7 @@ Scan, organize, and manage all the git repositories on your machine. Find duplic
 The GitWizardUI build is available as an asset on the [releases page](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/releases).
 
 Download the latest release from the [Releases](https://github.com/mtschoen/git-wizard/releases) page,
-or run `.\init.ps1 -Build` on Windows or `./init.sh --build` on Linux to build from source.
+or run `.\init.ps1 -Build` on Windows or `./init.sh --build` on Linux and macOS to build from source.
 The build uses [MFTLib](https://github.com/mtschoen/MFTLib) from a Git submodule. See
 [building and testing](docs/testing.md#build) for the required native and managed build steps.
 

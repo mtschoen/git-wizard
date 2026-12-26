@@ -6,9 +6,14 @@ set -euo pipefail
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 windows=false
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=true ;; esac
-# Linux restores run in locked mode against packages.lock.json, which keeps a warm
-# restore off the network (the lock files are Linux-generated; see Directory.Build.props).
+platform=linux
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) windows=true; platform=windows ;;
+    Darwin) platform=macos ;;
+esac
+# Linux and macOS restores run in locked mode against packages.lock.json, which keeps a warm
+# restore off the network (the lock files are Linux-generated and name no runtime identifier, so
+# they fit macOS too; see Directory.Build.props).
 locked_mode=()
 if ! $windows; then locked_mode=(-p:RestoreLockedMode=true); fi
 python_command=python3
@@ -17,23 +22,28 @@ case "${1:?gate required}" in
     native)
         if $windows; then
             pwsh -NoProfile -File ci/windows-gates.ps1 native
-        else
+        elif [[ "$platform" == linux ]]; then
             cmake -S external/MFTLib/MFTLibNative -B external/MFTLib/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
             cmake --build external/MFTLib/build/linux
         fi
+        # MFTLib has no macOS native library, and its Platform=x64 makes MFTLibTestExtensions an x64
+        # assembly, which an Apple Silicon test host cannot load.
+        test_extensions_target=()
+        if [[ "$platform" == macos ]]; then test_extensions_target=(-p:PlatformTarget=AnyCPU); fi
         # GitWizard ships MFTLib's assembly and symbols from this gate, but on Gitea CI the submodule's
         # ../MFTLib.git origin resolves to this forge, which SourceLink.GitHub cannot map. Those builds
         # already lacked usable SourceLink, so this gate intentionally omits it rather than warn with an
         # empty source link.
-        dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false "${locked_mode[@]}"
-        dotnet build external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false "${locked_mode[@]}"
+        dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false ${locked_mode[@]+"${locked_mode[@]}"}
+        dotnet build external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj -c Release -p:Platform=x64 -p:EnableSourceLink=false \
+            ${locked_mode[@]+"${locked_mode[@]}"} ${test_extensions_target[@]+"${test_extensions_target[@]}"}
         ;;
     restore|build)
         operation=$1
         arguments=()
         if [[ "$operation" == build ]]; then arguments=(-c Release --no-restore); fi
-        if [[ "$operation" == restore ]]; then arguments=("${locked_mode[@]}"); fi
-        dotnet "$operation" git-wizard.slnx "${arguments[@]}"
+        if [[ "$operation" == restore ]]; then arguments=(${locked_mode[@]+"${locked_mode[@]}"}); fi
+        dotnet "$operation" git-wizard.slnx ${arguments[@]+"${arguments[@]}"}
         ;;
     format) dotnet format git-wizard.slnx --verify-no-changes ;;
     inspect) pwsh -NoProfile -File ci/windows-gates.ps1 inspect ;;
@@ -106,8 +116,6 @@ case "${1:?gate required}" in
         results=${CI_RESULTS_DIRECTORY:-TestResults}
         invocation=$(cat "$results/current-test-directory")
         test -n "$invocation"
-        platform=linux
-        if $windows; then platform=windows; fi
         if [[ "$1" == coverage-gate ]]; then
             gate=(--gate-measurement "$platform")
         else

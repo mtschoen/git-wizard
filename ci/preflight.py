@@ -78,7 +78,7 @@ def run(arguments):
     options = parse_arguments(arguments)
     host = platform.system()
     if host not in ("Windows", "Linux"):
-        print(f"REFUSED: {host} has no matching CI job", flush=True)
+        print(f"REFUSED: {host} has no matching pull request CI job", flush=True)
         return 2
     selected = options.only or list(GATES)
     base = options.changed_from or "main"

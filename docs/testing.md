@@ -4,7 +4,8 @@
 
 MFTLib is a git **submodule** at `external/MFTLib`, built from source. Run
 `git submodule update --init` once after cloning. `ci/gates.sh native` owns the
-platform recipe; Windows delegates native compilation to `ci/windows-gates.ps1`.
+platform recipe; Windows delegates native compilation to `ci/windows-gates.ps1`, and macOS builds
+only the managed assemblies, because MFTLib has no macOS native library.
 `Directory.Build.targets` owns the assembly-reference bridge and native copying.
 Use these files rather than copying a machine-specific MSBuild path.
 
@@ -24,11 +25,15 @@ dotnet restore git-wizard.slnx
 dotnet build git-wizard.slnx -c Release --no-restore
 ```
 
+Keep `--no-restore` on Linux and macOS. `Avalonia.Diagnostics` is a Debug-only package, so the restore
+inside a plain `dotnet build -c Release` rewrites `GitWizardUI/packages.lock.json` without it, while the
+default Debug restore matches the lock file.
+
 Every git-wizard project consumes MFTLib as a built **assembly** (a HintPath `<Reference>` in the
 repo-root `Directory.Build.targets`), not a `<ProjectReference>` - a `ProjectReference` would drag
 the native `.vcxproj` into every consumer's `dotnet` build graph, which `dotnet` cannot load
 (MSB4278). `Directory.Build.targets` also copies the built native library beside each project's
-output on both platforms. `dotnet publish` works normally against the source-built submodule -
+output on Windows and Linux. `dotnet publish` works normally against the source-built submodule -
 there is no publish guard. The header of `Directory.Build.targets` carries the retire-to-NuGet
 note (swap to a `PackageReference` when MFTLib `0.3.0` ships); see it for the exact steps rather
 than duplicating them here. The bridge resolves both managed assemblies from their `net10.0`
@@ -85,6 +90,17 @@ checkout, and give each run its own results directory:
 $results = Join-Path $env:TEMP ("GitWizard/test-results/" + [Guid]::NewGuid().ToString('N'))
 dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo --results-directory "$results"
 ```
+
+On a Mac, with the .NET 10 SDK and Python 3.10 or newer on PATH, this one command builds
+and runs the whole suite. A per-user SDK also needs `export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"`.
+
+```bash
+results="$HOME/Library/Caches/GitWizard/test-results/$(uuidgen)" && mkdir -p "$results/home" && ./init.sh --build &&
+    GITWIZARD_HOME="$results/home" CI_RESULTS_DIRECTORY="$results" CI_TEST_SELECTION=full bash ci/gates.sh test
+```
+
+`GitWizardTests` targets x64 except on macOS (`GitWizardHostIsMacOS` in `Directory.Build.props`), where
+`ci/gates.sh native` builds `MFTLibTestExtensions` for any processor to match, so no command passes `PlatformTarget`.
 
 The results directory is deliberately outside a disposable checkout, so it survives a
 `git clean -ffxd` or a worktree teardown. `GitWizardTests/coverlet.runsettings` enables TRX

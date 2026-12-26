@@ -1,0 +1,86 @@
+name: macos-tests
+
+# The whole NUnit suite on the Mac runner. Scheduled and manual only: a pull request or push trigger
+# would report a status that branch protection requires, so an offline Mac would block every pull request.
+on:
+  schedule:
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: macos-tests
+  cancel-in-progress: true
+
+jobs:
+  test-macos:
+    name: Test (macOS)
+    # Opt-in: set the repository Actions variable MACOS_CI to "on" once a macos-latest runner is
+    # registered. Without one the job would queue forever; skipped, it needs no runner.
+    if: vars.MACOS_CI == 'on' && (github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off')
+    runs-on: macos-latest
+    timeout-minutes: 45
+    # The host provides /bin/bash 3.2, Apple's Python 3.9 and no PowerShell, so the job calls the gates
+    # directly instead of init.sh (Python 3.10 or newer) and runs no contract tests.
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Host-mode jobs run as the runner's own user. Tests must not read or change that user's Git or
+      # GitWizard settings, so later steps get a throwaway home and keep only the SDK and the package
+      # cache. The runner service's PATH lacks the per-user SDK.
+      - name: Use the installed .NET SDK and a throwaway home
+        run: |
+          set -euo pipefail
+          sdk="$HOME/.dotnet"
+          if [[ ! -x "$sdk/dotnet" ]]; then
+            echo "Runner provisioning bug: no .NET SDK in $sdk" >&2
+            exit 1
+          fi
+          job_home=$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")
+          echo "$sdk" >> "$GITHUB_PATH"
+          {
+            echo "DOTNET_ROOT=$sdk"
+            echo "NUGET_PACKAGES=${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+            echo "HOME=$job_home"
+            echo "GITWIZARD_HOME=$job_home/GitWizard"
+          } >> "$GITHUB_ENV"
+
+      - name: Build MFTLib (managed)
+        run: bash ci/gates.sh native
+
+      - name: Restore (full solution)
+        run: bash ci/gates.sh restore
+
+      - name: Build (full solution)
+        run: bash ci/gates.sh build
+
+      - name: Test
+        run: bash ci/gates.sh test
+        env:
+          CI_TEST_SCOPE: all
+          CI_TEST_SELECTION: full
+          CI_COLLECT_COVERAGE: 'true'
+
+      - name: Upload test results
+        if: always()
+        uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
+        with:
+          name: test-results-macos
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+
+      # Advisory: macOS has no tracked coverage threshold.
+      - name: Post coverage status and summary (advisory)
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" \
+            --context pr-crew/coverage-macos --advisory --summary --runner-os macOS

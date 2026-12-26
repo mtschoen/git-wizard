@@ -103,6 +103,10 @@ class PostCoverageStatusTests(unittest.TestCase):
                 float(entry["line"]), STATUS._tracked_line_threshold(measurement)
             )
 
+    def test_a_measurement_without_a_tracked_threshold_fails_naming_it(self):
+        with self.assertRaisesRegex(SystemExit, "tracks no coverage threshold for macos"):
+            self.run_main("--cobertura", self.pattern, "--skip-post", "--gate-measurement", "macos")
+
     def test_advisory_never_fails_and_says_why_a_measurement_is_unavailable(self):
         code, posts, _ = self.run_main("--cobertura", self.pattern, "--advisory")
         self.assertEqual(

@@ -97,6 +97,14 @@ CLASSIFICATION = {
         LINUX,
         "ci/gates.sh as a simulated Windows host with logging pwsh and dotnet stubs under bash",
     ),
+    "test_macos_gates": (
+        LINUX,
+        "ci/gates.sh as a simulated Darwin host with logging stubs under bash; evaluates one project property",
+    ),
+    "test_macos_workflow": (
+        LINUX,
+        "parses the macOS workflow YAML and evaluates its condition; runs its provisioning step under bash",
+    ),
     "test_ci_job_routing": (
         LINUX,
         "parses the workflow YAML and evaluates its conditions for each event and switch",

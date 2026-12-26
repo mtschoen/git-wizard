@@ -47,7 +47,12 @@ THRESHOLDS_PATH = Path(__file__).with_name("coverage-thresholds.json")
 
 def _tracked_line_threshold(measurement: str) -> float:
     with open(THRESHOLDS_PATH, encoding="utf-8") as handle:
-        return float(json.load(handle)[measurement]["line"])
+        thresholds = json.load(handle)
+    if measurement not in thresholds:
+        sys.exit(
+            f"{THRESHOLDS_PATH.name} tracks no coverage threshold for {measurement}"
+        )
+    return float(thresholds[measurement]["line"])
 
 
 def _cobertura_paths(patterns: list[str]) -> list[str]:

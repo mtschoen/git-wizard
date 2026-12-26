@@ -303,7 +303,7 @@ Use the Release GitWizardUI executable for the remaining checks.
 5. On a Linux desktop, launch the Release executable from two terminals. Expect
    one main window, the second terminal's already-running message and exit 1.
    Close the first and verify a subsequent launch succeeds. Repeat the launch
-   check on macOS when an attended machine is available; there is no macOS CI.
+   check on macOS when an attended machine is available; no CI job covers it.
 6. Where two user sessions are available, verify two different users can each
    open one UI, while the same user in a second login session is refused. Record
    unavailable multi-user/platform checks explicitly rather than claiming them.

@@ -29,7 +29,7 @@ step and the Windows InspectCode step ([issue 817](https://gitea.fleet.sticktoit
 while local Windows preflight runs `format`, `inspect` and `aislop` (`GATES` in `ci/preflight.py`).
 The local runs are kept because they are not equivalent to the scanner's: the pull-request tier skips the scanner's InspectCode, and the standalone `inspect` gate selects a .NET 10 runtime view.
 Neither host proves the other host's platform-specific tests. macOS is
-refused because there is no matching CI job. Missing required tools fail their gate.
+refused because no pull request job runs there; run single gates with `bash ci/gates.sh <gate>` on a Mac. Missing required tools fail their gate.
 In full scope (`CONTRACT_SCOPE=all`, used by local preflight, the nightly and a manual `workflow_dispatch` replay of it), the contracts gate also validates the maintained-tools inventory, parses Bash/Python scripts, and tests hook logic on both hosts; Windows requires PowerShell parsing and isolated helper tests (and reports an explicit skip for the PyYAML workflow contract when PyYAML is absent), and Linux requires PyYAML for the workflow contract (and reports an explicit PowerShell skip when pwsh is absent).
 
 ### Platform-split contract tests
@@ -196,6 +196,8 @@ satellite per operating system for what must run there. `ci/test_ci_job_routing.
 | `publish-report` | `ubuntu-latest` | Does not run | On `main` |
 | `ci-complete`, `CI complete` | `platform-agnostic-light` | Pull requests only | Does not run |
 
+The [macOS tests](#macos-tests) are a separate, opt-in workflow.
+
 A test that passes on the core's operating system and fails on the other is found by the nightly, which runs the
 whole suite on both; fix the test or give it the `OsSpecific` category ([OS-specific tests](testing.md#os-specific-tests)).
 
@@ -207,6 +209,8 @@ For a long absence, set one repository Actions variable to `off` (unset means on
 | `WINDOWS_CI` | `Test (Windows)`, and with it `init-verify`; the release's Windows jobs ([release checklist](#release-checklist)) | `Test (core)`, on a Linux runner |
 | `LINUX_CI` | `Test (Linux)`, and with it `publish-report` | `Test (core)`, on a Windows runner |
 | `NIGHTLY_CI` | Every scheduled job | Pull requests, pushes and dispatches |
+
+`MACOS_CI` works the other way round: `Test (macOS)` runs only while it is `on`.
 
 A switch never skips the core, `report-guard` or `CI complete`, and a skipped job passes the required checks. While a
 satellite is off its share of the contract tests does not run, and `main` pushes repeat the gates because verified-tree
@@ -308,7 +312,27 @@ The `ci.yml` screenshot step uses the wrapper's Release default.
 - **GitHub release mirror:** after a tag push creates the Gitea release and uploads all assets, `release.yml` creates the matching GitHub release and uploads the same zip files. The mirror is deliberately skipped by PR publish-smoke runs. PR smoke runs create a draft Gitea release (which produces no Git tag), upload the staged zip assets, and run an `always()` cleanup step that deletes the draft release (accepting HTTP 204 or already-absent 404), verifies HTTP 404 absence for the release ID, `/releases/tags/{tag}` and `/tags/{tag}`, and fails on remaining resources or unexpected HTTP/transport errors. A mirror failure fails the release job loudly; the Gitea release may already exist, so repair or remove the partial releases before rerunning the tag workflow.
 - **GitHub mirror secret:** store a GitHub PAT with `repo` scope for the configured mirror repository as `GITHUB_RELEASE_TOKEN`. The workflow validates that credential before creating the Gitea release, so a missing or revoked token fails without leaving a Gitea-only release. Before first release, use a throwaway branch/version/tag to verify both prerelease pages and assets, then remove the test releases/tag.
 - **Branch protection:** require `CI / Test (core) (pull_request)`, `CI / Test (Linux) (pull_request)`, `CI / Test (Windows) (pull_request)` and `aislop / quality-gate (pull_request)`, one approval, and restricted force-pushes. Configure only after the checks first run successfully. Protection is an operator setting, not a workflow declaration.
-- **Deliberate non-goals:** no binary signing, no MAUI, and no macOS CI runner.
+- **Deliberate non-goals:** no binary signing, no MAUI, and no macOS job on pull requests.
+
+### macOS tests
+
+`.gitea/workflows/macos-tests.yml` runs `Test (macOS)` on `macos-latest`: the managed build, then every test with
+coverage, through `ci/gates.sh`. It uploads `test-results-macos` and posts the advisory `pr-crew/coverage-macos`;
+macOS has no tracked threshold, so `ci/gates.sh coverage-gate` fails there. It runs nightly (12:17 UTC, also skipped
+while `NIGHTLY_CI` is `off`) and by `workflow_dispatch`, only while the repository Actions variable `MACOS_CI` is `on`.
+It has no pull request or push trigger, because branch protection requires every reported status and an offline Mac
+would then block every pull request. For the same reason `.pr-crew.toml` does not map it. `ci/test_macos_workflow.py`
+pins the triggers, the switch and the steps.
+
+The job runs directly on the Mac as the runner's user, with a throwaway home. Before setting `MACOS_CI`, provision:
+
+- a runner with the label `macos-latest`, and `node` on its service PATH for the checkout and upload actions;
+- the .NET 10 SDK in that user's `~/.dotnet` (the workflow adds it to PATH);
+- a warm `~/.nuget/packages`, by running `./init.sh --build` once as that user; the locked restore otherwise
+  downloads what is missing.
+
+It needs neither PowerShell nor a newer Python: it runs no contract tests, and the coverage post works with Apple's
+Python 3.9.
 
 ### Coverage
 
@@ -421,7 +445,7 @@ action, not a build step or a claim that the checkout records live account state
 
 The release attaches `git-wizard-{ver}-{rid}.zip` and
 `GitWizardUI-{ver}-{rid}.zip` for `win-x64`, `linux-x64`, and `osx-x64`.
-The macOS artifact is managed-only; there is no macOS native-build runner.
+The macOS artifact is managed-only: MFTLib has no macOS native library.
 Manual workflow versions and PR smoke filenames are separate from tag validation.
 
 While the repository variable `WINDOWS_CI` is `off` (no Windows runner), Windows jobs

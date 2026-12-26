@@ -5,7 +5,8 @@
 
        git-wizard needs MFTLib 0.3.0 (FileIndex and IElevationProvider), not yet on NuGet. MFTLib is a
        git submodule pinned at external/MFTLib and built FROM SOURCE on each platform:
-         - native: MSVC vcxproj on Windows / CMake into external/MFTLib/build/linux on Linux
+         - native: MSVC vcxproj on Windows / CMake into external/MFTLib/build/linux on Linux /
+           none on macOS
          - managed: `dotnet build external/MFTLib/MFTLib/MFTLib.csproj -p:Platform=x64`
        Every git-wizard project consumes MFTLib as a built ASSEMBLY (HintPath <Reference>); a
        ProjectReference would drag the native vcxproj into every consumer's build graph, which
@@ -76,9 +77,9 @@
   <Target Name="_VerifyMFTLibReferences" BeforeTargets="ResolveAssemblyReferences"
           Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(TargetFramework)' != ''">
     <Error Condition="!Exists('$(_MFTLibDll)')"
-           Text="MFTLib.dll ($(_MFTLibTfm)) not found at $(_MFTLibDll). Build the submodule first: dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c $(Configuration) -p:Platform=x64. If MFTLib has changed target framework, update _MFTLibTfm in Directory.Build.targets. Also ensure the submodule is checked out (git submodule update --init --recursive)." />
+           Text="MFTLib.dll ($(_MFTLibTfm)) not found at $(_MFTLibDll). Build the submodule first: dotnet build external/MFTLib/MFTLib/MFTLib.csproj -c $(Configuration) -p:Platform=x64 (on macOS: bash ci/gates.sh native). If MFTLib has changed target framework, update _MFTLibTfm in Directory.Build.targets. Also ensure the submodule is checked out (git submodule update --init --recursive)." />
     <Error Condition="'$(MSBuildProjectName)' == 'GitWizardTests' And !Exists('$(_MFTLibTestExtensionsDll)')"
-           Text="MFTLibTestExtensions.dll ($(_MFTLibTfm)) not found at $(_MFTLibTestExtensionsDll). Build it first: dotnet build external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj -c $(Configuration) -p:Platform=x64. If MFTLib has changed target framework, update _MFTLibTfm in Directory.Build.targets. Also ensure the submodule is checked out (git submodule update --init --recursive)." />
+           Text="MFTLibTestExtensions.dll ($(_MFTLibTfm)) not found at $(_MFTLibTestExtensionsDll). Build it first: dotnet build external/MFTLib/MFTLibTestExtensions/MFTLibTestExtensions.csproj -c $(Configuration) -p:Platform=x64 (on macOS: bash ci/gates.sh native). If MFTLib has changed target framework, update _MFTLibTfm in Directory.Build.targets. Also ensure the submodule is checked out (git submodule update --init --recursive)." />
   </Target>
 
   <!-- (2a) Windows native lib - the one MFTLibNative.dll the documented VS MSBuild command (AGENTS.md,

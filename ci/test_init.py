@@ -42,12 +42,13 @@ def tools(*present):
     return lambda name: f"/tools/{name}" if name in present else None
 
 
-def run_main(arguments, fake, present=("dotnet", "aislop"), windows=False):
+def run_main(arguments, fake, present=("dotnet", "aislop"), windows=False, macos=False):
     output = io.StringIO()
     errors = io.StringIO()
     with (
         patch.object(init, "run_command", fake),
         patch.object(init, "is_windows", return_value=windows),
+        patch.object(init, "is_macos", return_value=macos),
         patch.object(init.shutil, "which", tools(*present)),
         patch.object(init, "resolve_bash", return_value=BASH),
         contextlib.redirect_stdout(output),
@@ -78,7 +79,7 @@ class ArgumentTests(unittest.TestCase):
 
 
 class PrerequisiteTests(unittest.TestCase):
-    def check(self, present, windows):
+    def check(self, present, windows, macos=False):
         with (
             patch.object(
                 init, "run_command", FakeCommands({"": completed(0, "1.2.3\n")})
@@ -86,7 +87,7 @@ class PrerequisiteTests(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             return *init.check_prerequisites(
-                ROOT, tools(*present), windows
+                ROOT, tools(*present), windows, macos
             ), output.getvalue()
 
     def test_linux_requires_the_native_toolchain(self):
@@ -99,6 +100,12 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertTrue(missing[0].startswith("ninja - "))
         self.assertTrue(missing[1].startswith("g++ - "))
         self.assertIn("cmake", report)
+
+    def test_macos_requires_no_native_toolchain(self):
+        _, _, missing, report = self.check(("dotnet", "aislop"), windows=False, macos=True)
+        self.assertEqual([], missing)
+        for tool in (*init.LINUX_NATIVE_TOOLS, "MSBuild"):
+            self.assertNotIn(tool, report)
 
     def test_windows_reports_msbuild_through_the_gate_discovery(self):
         fake = FakeCommands({"": completed(0, "C:/VS/MSBuild.exe\n")})
@@ -147,7 +154,7 @@ class PrerequisiteTests(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()),
         ):
             init.check_prerequisites(
-                ROOT, tools("dotnet", "aislop", "cmake", "ninja", "g++"), False
+                ROOT, tools("dotnet", "aislop", "cmake", "ninja", "g++"), False, False
             )
         self.assertFalse(
             any("windows-gates.ps1" in " ".join(command) for command in fake.commands)
@@ -276,6 +283,16 @@ class BuildTests(unittest.TestCase):
         )
         self.assertIn("MFTLib and solution built (Release)", output)
         self.assertNotIn("Next: ", output)
+
+    def test_macos_build_runs_the_same_gates_and_reports_nothing_missing(self):
+        fake = FakeCommands()
+        code, output, _ = run_main(["--build"], fake, macos=True)
+        self.assertEqual(0, code)
+        self.assertEqual(
+            [[BASH, "ci/gates.sh", "native"], [BASH, "ci/gates.sh", "build"]],
+            fake.commands[-2:],
+        )
+        self.assertNotIn("Missing prerequisites", output)
 
     def test_native_failure_skips_the_solution_build(self):
         fake = FakeCommands({f"{BASH} ci/gates.sh native": completed(1)})

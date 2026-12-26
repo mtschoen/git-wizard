@@ -2,9 +2,9 @@
 
 A deep clean removes everything not tracked, which is safe by design, but several things do not
 come back on their own: the git submodule checkout, the NuGet restore and the agent instruction
-files the aislop installer generates. This does all three on Windows and Linux and reports any
-prerequisite it cannot install for you. `--build` also builds MFTLib (native and managed) and the
-solution by running the same `ci/gates.sh native` and `ci/gates.sh build` recipes CI runs.
+files the aislop installer generates. This does all three on Windows, Linux and macOS and reports any
+prerequisite it cannot install for you. `--build` also builds MFTLib (managed, and native except on
+macOS) and the solution by running the same `ci/gates.sh native` and `ci/gates.sh build` recipes CI runs.
 
 The entry points `init.ps1`, `init.sh` and `init.bat` find Python and forward here.
 Every step is idempotent, so it is safe to run at any time.
@@ -50,6 +50,10 @@ def is_windows():
     return os.name == "nt"
 
 
+def is_macos():
+    return sys.platform == "darwin"
+
+
 def child_environment():
     # The SDK's first-run setup would otherwise install a development certificate in the
     # current-user certificate store, which an isolated profile does not redirect.
@@ -80,10 +84,11 @@ def tool_version(executable, arguments, root):
     return lines[0] if lines else "present"
 
 
-def check_prerequisites(root, find_executable=None, windows=None):
+def check_prerequisites(root, find_executable=None, windows=None, macos=None):
     """Print the prerequisite report; return (dotnet, aislop, missing descriptions)."""
     find_executable = find_executable or shutil.which
     windows = is_windows() if windows is None else windows
+    macos = is_macos() if macos is None else macos
     missing = []
     print("Checking prerequisites...")
     dotnet = find_executable("dotnet")
@@ -92,7 +97,7 @@ def check_prerequisites(root, find_executable=None, windows=None):
     else:
         print(f"  {'dotnet SDK':<20} MISSING")
         missing.append(DOTNET_MISSING)
-    if not windows:
+    if not windows and not macos:
         for tool, reason in LINUX_NATIVE_TOOLS.items():
             if find_executable(tool):
                 print(f"  {tool:<20} present")
@@ -222,7 +227,7 @@ def build(root):
         raise InitFailure(failure)
     bash = resolve_bash()
     print()
-    print("Building MFTLib (native + managed)...")
+    print("Building MFTLib...")
     require_success([bash, "ci/gates.sh", "native"], root, "MFTLib build failed.")
     print()
     print("Building solution (Release)...")
@@ -237,7 +242,7 @@ def parse_arguments(arguments):
     parser.add_argument(
         "--build",
         action="store_true",
-        help="also build MFTLib (native + managed) and the solution (Release) via ci/gates.sh",
+        help="also build MFTLib and the solution (Release) via ci/gates.sh",
     )
     return parser.parse_args(arguments)
 

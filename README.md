@@ -152,7 +152,7 @@ siblings and unrelated files remain. Do not manually delete the lock files.
 **Delete All Local Files** refuses while the `mft-index` subtree exists,
 including after successful block clearing. Configuration and report/list files
 are not removed by **Clear Index Cache**. Recursive discovery on Linux and with
-`--no-mft` walks the root into an uncached enumeration index on every run.
+`--no-mft` walks the root into an uncached index on every run.
 
 `git-wizard --index-cache-status` reports the current Windows index cache directory, requested and stored cache tags, volume serial, size, directory-entry last-write time and age, validation and availability, then exits without discovery or elevation. Active sessions also report the observed producer and MFT-unavailability reason; an unreported serial prints `unavailable`. Linux and other platforms report that this cache is not applicable. Do not combine the status flag with cache deletion flags. Exit 0 means inspection succeeded, including invalid or busy blocks; exit 1 means inspection failed, and exit 2 means the arguments were invalid.
 

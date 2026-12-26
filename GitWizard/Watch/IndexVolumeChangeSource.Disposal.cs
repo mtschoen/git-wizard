@@ -55,7 +55,7 @@ public sealed partial class IndexVolumeChangeSource
             foreach (var result in results.Where(result => result.Outcome == RootOperationOutcome.Failed))
             {
                 GitWizardLog.Log($"Live watch on {result.Root} stopped after a fault: " +
-                                 result.Failure?.Message, GitWizardLog.LogType.Verbose);
+                                 result.Exception?.Message, GitWizardLog.LogType.Verbose);
             }
         }
         finally

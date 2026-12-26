@@ -5,7 +5,7 @@ Retained repositories outside the configured roots add exact-root views. A retai
 repository inside a configured search root is covered by that view. Prepared discovery
 owners are reused by root identity; watch arming requires the exact requested root set.
 
-`ProducerSelection.Automatic` lets MFTLib select MFT or enumeration. Discovery opens roots
+`ProducerSelection.Automatic` lets MFTLib select MFT or a directory walk. Discovery opens roots
 cache-only and then rescans a root that has no usable block; that rescan keeps the MFT
 producer, so declined or unavailable elevation fails the root and the discovery is unusable,
 with no walk. One discovery pass, or one watch start from its rescans through arming,
@@ -13,7 +13,7 @@ launches the broker at most once, so one decline or timeout does not prompt agai
 other roots, and each root reports the first attempt's cause. A later user action may prompt
 once: a prepared session with a root whose MFT was unavailable for declined or missing
 elevation is disposed and reopened, not reused. Other eligibility reasons, such as a
-non-NTFS volume, can select enumeration. A failure during an MFT scan remains a failure.
+non-NTFS volume, can select a walk. A failure during an MFT scan remains a failure.
 `--no-mft` selects uncached `WalkOnly` opens and is the way to walk without elevation.
 `RootStatus.Producer` and `MftUnavailable` describe what happened.
 
@@ -24,7 +24,7 @@ candidate admission and validates repository structure. The application cache ta
 
 Directory walks prune `.git` contents and apply the configured ignored, hidden and
 temporary-directory policy. The same options-configuration dependency reaches session,
-default discovery, enumeration and watch opens. Tests apply `SyntheticVolumeFacts.Apply`
+default discovery, walk and watch opens. Tests apply `SyntheticVolumeFacts.Apply`
 to the actual options and supply owned roots. Auxiliary clone roots have a dependency
 provider so inventory tests can supply owned clone directories.
 

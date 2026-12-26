@@ -42,7 +42,7 @@ public sealed partial class IndexVolumeChangeSource
         foreach (var result in results.Where(result => result.Outcome == RootOperationOutcome.Failed))
         {
             RecordStartupDriveFailure((Session ?? throw new InvalidOperationException("No index session available."))
-                .VolumeFor(result.Root).Letter, result.Failure?.Message ?? "The drive watch could not start.");
+                .VolumeFor(result.Root).Letter, result.Exception?.Message ?? "The drive watch could not start.");
         }
 
         CompleteWatchOpening();

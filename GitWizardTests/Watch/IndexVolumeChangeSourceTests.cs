@@ -74,7 +74,7 @@ public class IndexVolumeChangeSourceTests
                 Assert.That(owner.Indices.Single().Status.Watch.IsSupported, Is.False);
             }
             await using var reader = source.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
-            Assert.That(await reader.MoveNextAsync(), Is.False, "Enumeration ownership does not start a live pump.");
+            Assert.That(await reader.MoveNextAsync(), Is.False, "Walk-backed ownership does not start a live pump.");
             await source.DisposeAsync();
             await source.DisposeAsync();
             using (Assert.EnterMultipleScope())

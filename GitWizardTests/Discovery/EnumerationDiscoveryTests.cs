@@ -192,7 +192,7 @@ public class EnumerationDiscoveryTests
     }
 
     [Test]
-    public void DefaultCrawlDependencyDiscoversRepositoriesThroughTheEnumerationIndex()
+    public void DefaultCrawlDependencyDiscoversRepositoriesThroughTheWalkIndex()
     {
         var repository = Path.Combine(_root, "repo");
         Directory.CreateDirectory(Path.Combine(repository, ".git"));

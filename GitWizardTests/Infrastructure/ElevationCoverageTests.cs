@@ -134,7 +134,7 @@ public class ElevationCoverageTests
         {
             Assert.That(receivedBrokerArguments, Has.Count.EqualTo(1));
             Assert.That(session.ScanErrors, Is.Empty);
-            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
+            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Walk));
             Assert.That(status.IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.ElevationDeclined));
         }
         using (Assert.EnterMultipleScope())
@@ -171,7 +171,7 @@ public class ElevationCoverageTests
         {
             Assert.That(receivedBrokerArguments, Has.Count.EqualTo(1));
             Assert.That(session.ScanErrors, Is.Empty);
-            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Enumeration));
+            Assert.That(status.IndexStatus!.Producer, Is.EqualTo(ProducerKind.Walk));
             Assert.That(status.IndexStatus!.MftUnavailable, Is.EqualTo(MftUnavailableReason.BrokerUnavailable));
         }
         using (Assert.EnterMultipleScope())

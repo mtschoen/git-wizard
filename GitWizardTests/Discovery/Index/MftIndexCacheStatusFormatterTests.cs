@@ -22,7 +22,7 @@ public class MftIndexCacheStatusFormatterTests
 
     [TestCase(null, null, "unavailable", "none")]
     [TestCase(ProducerKind.Mft, null, "Mft", "none")]
-    [TestCase(ProducerKind.Enumeration, MftUnavailableReason.NotNtfs, "Enumeration", "NotNtfs")]
+    [TestCase(ProducerKind.Walk, MftUnavailableReason.NotNtfs, "Walk", "NotNtfs")]
     public void StatusDescribesObservedProducerAndFallback(ProducerKind? producer, MftUnavailableReason? reason,
         string expectedProducer, string expectedReason)
     {
@@ -80,7 +80,7 @@ public class MftIndexCacheStatusFormatterTests
         }
         Assert.That(text, Does.Contain("Size:"));
         Assert.That(text, Does.Contain("serial 00000001"));
-        Assert.That(text, Does.Contain(sameDirectory ? "producer: Enumeration" : "producer: unavailable"));
+        Assert.That(text, Does.Contain(sameDirectory ? "producer: Walk" : "producer: unavailable"));
     }
 
     [TestCase(false)]

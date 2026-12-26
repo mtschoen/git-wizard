@@ -50,8 +50,8 @@ public class DirectoryRootAliasTests
             {
                 Assert.That(result.Inventory.RootStatuses.Single().IndexStatus!.Root, Is.EqualTo(RootKey.FromDirectory(alias)));
                 Assert.That(result.Inventory.RootStatuses.Single().IndexStatus!.Producer,
-                    Is.EqualTo(walkOnly ? ProducerKind.Enumeration : ProducerKind.Mft));
-                Assert.That(updates.Messages, Has.Some.Contains($"producer: {(walkOnly ? "Enumeration" : "Mft")}"));
+                    Is.EqualTo(walkOnly ? ProducerKind.Walk : ProducerKind.Mft));
+                Assert.That(updates.Messages, Has.Some.Contains($"producer: {(walkOnly ? "Walk" : "Mft")}"));
             }
         }
 

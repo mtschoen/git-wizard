@@ -147,7 +147,7 @@ public static class IndexCandidateSelector
         }
     }
 
-    // A scope root is a logical Windows path even when the index was enumerated on another host, so the
+    // A scope root is a logical Windows path even when the index was built on another host, so the
     // host-dependent IsDriveRoot alone would miss "X:/" on Linux.
     static bool IsLogicalDriveRoot(WatchPath root) =>
         SearchPaths.IsDriveRoot(root.Original) ||

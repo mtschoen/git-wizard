@@ -50,7 +50,7 @@ public class DiscoveryWalkProgressTests
         await using var result = await coordinator.DiscoverAsync(request, handler, cancellationToken);
     }
 
-    static IndexScanProgress Sample(string root, uint rows, IndexScanPhase phase = IndexScanPhase.Enumerating) =>
+    static IndexScanProgress Sample(string root, uint rows, IndexScanPhase phase = IndexScanPhase.Walking) =>
         SyntheticNotifications.CreateIndexScanProgress(RootKey.FromDirectory(root), phase, rows,
             currentDirectory: Path.Combine(root, "directory-" + rows));
 

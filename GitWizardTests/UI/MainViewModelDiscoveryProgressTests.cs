@@ -127,7 +127,7 @@ public class MainViewModelDiscoveryProgressTests
         for (var row = first; row <= last; row++)
         {
             progress?.Report(SyntheticNotifications.CreateIndexScanProgress(RootKey.FromDirectory(root),
-                IndexScanPhase.Enumerating, row, currentDirectory: Path.Combine(root, $"directory-{row}")));
+                IndexScanPhase.Walking, row, currentDirectory: Path.Combine(root, $"directory-{row}")));
         }
     }
 }

@@ -119,7 +119,7 @@ public class IndexChangeMappingTests
     [Test]
     public void RenameInvalidatesBothLocations()
     {
-        // P17 constructs captured locations because enumeration blocks reject journal mutation.
+        // P17 constructs captured locations because walk blocks reject journal mutation.
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.Renamed, Entry("file.txt", false),
             @"T:\new\file.txt", "file.txt", ChangeTime, previousPath: @"T:\old\file.txt");
         ObserveDivergence(change);

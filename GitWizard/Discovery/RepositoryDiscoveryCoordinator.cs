@@ -260,7 +260,7 @@ public partial class RepositoryDiscoveryCoordinator
                     accumulator.RescannedDrives.Add(drive);
                     break;
                 case RootOperationOutcome.Failed:
-                    accumulator.Errors[drive] = result.Failure?.Message ?? "The drive rescan failed.";
+                    accumulator.Errors[drive] = result.Exception?.Message ?? "The drive rescan failed.";
                     break;
                 case RootOperationOutcome.NotApplicable:
                     break;

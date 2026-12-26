@@ -23,10 +23,10 @@ public class RepositorySizeRootsTests
     public void DescribeIncompleteFields_ListsEveryReasonTheRootWasNotACompleteSnapshot()
     {
         var description = RepositorySizeRoots.DescribeIncompleteFields(
-            Status(RootState.Failed, ProducerKind.Enumeration, capacityExhausted: true, deniedSubtrees: 3));
+            Status(RootState.Failed, ProducerKind.Walk, capacityExhausted: true, deniedSubtrees: 3));
 
         Assert.That(description, Is.EqualTo(
-            "State=Failed, Producer=Enumeration, capacity exhausted, AccessDeniedSubtreeCount=3"));
+            "State=Failed, Producer=Walk, capacity exhausted, AccessDeniedSubtreeCount=3"));
     }
 
     [Test]

@@ -18,7 +18,7 @@ sealed class DiscoveryScanProgress(IUpdateHandler updateHandler) : IProgress<Ind
 
     public void Report(IndexScanProgress value)
     {
-        if (value.Phase != IndexScanPhase.Enumerating)
+        if (value.Phase != IndexScanPhase.Walking)
         {
             return;
         }

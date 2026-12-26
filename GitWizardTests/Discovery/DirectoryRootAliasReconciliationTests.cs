@@ -14,7 +14,7 @@ namespace GitWizardTests.Discovery;
 [TestFixture]
 public class DirectoryRootAliasReconciliationTests
 {
-    // The crawl case takes the enumeration route a non-Windows host uses, on every host.
+    // The crawl case takes the walk route a non-Windows host uses, on every host.
     [TestCase(false)]
     [TestCase(true)]
     public async Task Rebuild_PartialAliasDiscovery_PrunesResolvedStaleEntryAndKeepsFailedRootEntry(bool crawl)

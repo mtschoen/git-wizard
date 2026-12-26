@@ -4,7 +4,7 @@ namespace GitWizard.Discovery;
 /// <summary>
 /// Decides whether a repository candidate may enter an inventory. The recursive walk, indexed
 /// candidate filter, watch replay and Linux retained roots call it. It takes plain values (paths and flags) so the
-/// enumeration-backed discovery reuses it unchanged.
+/// walk-backed discovery reuses it unchanged.
 /// </summary>
 /// <remarks>
 /// Ignored roots reject the root itself and every descendant. With <see cref="SkipHiddenDirectories"/>

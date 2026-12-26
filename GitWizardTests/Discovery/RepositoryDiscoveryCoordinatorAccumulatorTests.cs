@@ -20,7 +20,7 @@ public class RepositoryDiscoveryCoordinatorAccumulatorTests
         { AccessDeniedSubtreeCount = deniedSubtrees };
         var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(RootKey.FromDirectory(files.TreePath),
             RootState.Ready, block, null) with
-        { Producer = ProducerKind.Enumeration };
+        { Producer = ProducerKind.Walk };
         var accumulator = new DiscoveryAccumulator(scope, new List<string>());
         accumulator.RecordDriveStatuses([new MftRootStatus(files.TreePath, status)]);
         accumulator.AddIndexedObservations(false, DiscoverySource.Scan, null);

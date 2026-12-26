@@ -114,7 +114,7 @@ sealed class PackedIndexFixture : IDisposable
         File.WriteAllText(Path.Combine(path, "HEAD"), "ref: refs/heads/main");
     }
 
-    /// <summary>Opens one enumeration-backed index over the fixture tree for <paramref name="drive" />.</summary>
+    /// <summary>Opens one walk-backed index over the fixture tree for <paramref name="drive" />.</summary>
     public Task<FileIndex> OpenIndexAsync(char drive = 'X', RootKey? root = null) => FileIndex.OpenAsync(ConfigureOptions(new FileIndexOptions
     {
         Root = root ?? new VolumeKey(drive),
@@ -122,7 +122,7 @@ sealed class PackedIndexFixture : IDisposable
         Producer = ProducerSelection.WalkOnly
     }), CancellationToken.None);
 
-    /// <summary>Opens one enumeration-backed index per drive, in the order given.</summary>
+    /// <summary>Opens one walk-backed index per drive, in the order given.</summary>
     public Task<FileIndex[]> OpenIndicesAsync(params char[] drives) =>
         Task.WhenAll(drives.Select(drive => OpenIndexAsync(drive)));
 

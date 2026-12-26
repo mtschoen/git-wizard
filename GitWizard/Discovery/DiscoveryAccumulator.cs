@@ -198,7 +198,7 @@ sealed class DiscoveryAccumulator
         indexStatus is
         {
             State: RootState.Ready,
-            Producer: ProducerKind.Enumeration,
+            Producer: ProducerKind.Walk,
             Failure: null,
             Block: { IsCapacityExhausted: false, AccessDeniedSubtreeCount: > 0 }
         };

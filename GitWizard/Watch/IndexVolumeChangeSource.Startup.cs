@@ -59,7 +59,7 @@ public sealed partial class IndexVolumeChangeSource
                         await StartupCatchUpSettledForTest(upper).ConfigureAwait(false);
                     }
                     break;
-                case { Outcome: RootOperationOutcome.Failed, Failure: var failure }:
+                case { Outcome: RootOperationOutcome.Failed, Exception: var failure }:
                     GitWizardLog.Log($"Live watch on {upper}: catch-up wait ended without catching up: " +
                         failure?.Message, GitWizardLog.LogType.Verbose);
                     break;

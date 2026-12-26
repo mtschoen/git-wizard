@@ -4,7 +4,7 @@ using MFTLib.Index;
 namespace GitWizard.Discovery;
 
 /// <summary>
-/// Discovers repositories under one recursive root by walking it into an enumeration-backed
+/// Discovers repositories under one recursive root by walking it into a walk-backed
 /// <see cref="FileIndex" /> with git-wizard's vocabulary passed as options, then running the same
 /// <see cref="IndexCandidateSelector.SelectRepositoryCandidates" /> query the MFT route uses. Every call
 /// opens an uncached index, so each ordinary discovery rescans; age-based reuse is a separate policy.

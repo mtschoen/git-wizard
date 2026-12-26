@@ -28,7 +28,7 @@ public class MftIndexSessionTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(session.Indices.Single().Status.Producer, Is.EqualTo(ProducerKind.Enumeration));
+            Assert.That(session.Indices.Single().Status.Producer, Is.EqualTo(ProducerKind.Walk));
             Assert.That(session.IndexSet.Search(new SearchQuery(".git", NameMatchMode.Exact)), Has.Count.EqualTo(1));
             Assert.That(session.IndexSet.Search(new SearchQuery("private-object", NameMatchMode.Exact)), Is.Empty);
         }
@@ -325,7 +325,7 @@ public class MftIndexSessionTests
     }
 
     [Test]
-    public async Task EnumerationSessionRetainsMarkersWithoutConnectingBroker()
+    public async Task WalkSessionRetainsMarkersWithoutConnectingBroker()
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repository", isDirectory: false);
@@ -334,7 +334,7 @@ public class MftIndexSessionTests
         await File.WriteAllTextAsync(Path.Combine(files.TreePath, "repository", "ordinary.txt"), "not retained");
         var drive = (RootKey)new VolumeKey('X');
         await using var session = await MftIndexSession.OpenAsync([drive],
-            BrokerTestHarness.CreateSession(_ => throw new AssertionException("Enumeration must not connect.")),
+            BrokerTestHarness.CreateSession(_ => throw new AssertionException("A walk session must not connect.")),
             new MftIndexSession.CacheSelection(files.BlockDirectory, CacheMode.Persistent), null, CancellationToken.None,
             options => files.ConfigureOptions(options) with { Producer = ProducerSelection.WalkOnly });
         using (Assert.EnterMultipleScope())

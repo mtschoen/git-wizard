@@ -3,7 +3,7 @@ using MFTLibTestExtensions;
 
 namespace GitWizardTests.TestSupport;
 
-/// <summary>Runs the enumeration-backed discovery of one recursive root the way production does.</summary>
+/// <summary>Runs the walk-backed discovery of one recursive root the way production does.</summary>
 static class EnumeratedDiscovery
 {
     static RecursiveDiscovery Run(

@@ -132,7 +132,7 @@ new Dictionary<string, string>());
     }
 
     [Test]
-    public async Task EnumerationBackedDriveIsExcludedNotCaughtUp()
+    public async Task WalkBackedDriveIsExcludedNotCaughtUp()
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");

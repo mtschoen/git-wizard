@@ -112,9 +112,9 @@ public class PartialDiscoverySummaryTests
         Assert.That(PartialDiscoverySummary.FromInventory(inventory), Is.Null);
     }
 
-    [TestCase(ProducerKind.Enumeration, false, false, true)]
-    [TestCase(ProducerKind.Enumeration, true, false, false)]
-    [TestCase(ProducerKind.Enumeration, false, true, false)]
+    [TestCase(ProducerKind.Walk, false, false, true)]
+    [TestCase(ProducerKind.Walk, true, false, false)]
+    [TestCase(ProducerKind.Walk, false, true, false)]
     [TestCase(ProducerKind.Mft, false, false, false)]
     public void RecordDriveStatuses_DeniedSubtrees_QueriesOnlyReadyWalkWithoutOtherFailuresAndKeepsObservationIncomplete(
         ProducerKind producer, bool capacityExhausted, bool priorError, bool expectedQueryable)

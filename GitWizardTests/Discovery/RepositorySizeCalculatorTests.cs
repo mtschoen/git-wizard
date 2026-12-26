@@ -196,7 +196,7 @@ public class RepositorySizeCalculatorTests : RepositorySizeCalculatorFixture
         using (Assert.EnterMultipleScope())
         {
             Assert.That(sizes, Is.Empty);
-            Assert.That(log, Does.Contain("0 of 1 from the index; 1 walked (1 on ").And.Contain("(index not a complete snapshot: Producer=Enumeration)"));
+            Assert.That(log, Does.Contain("0 of 1 from the index; 1 walked (1 on ").And.Contain("(index not a complete snapshot: Producer=Walk)"));
         }
     }
 

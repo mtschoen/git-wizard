@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TREE = "1" * 40
 OTHER_TREE = "2" * 40
 COMMIT = "c" * 40
-LINUX_JOB, WINDOWS_JOB = verified_tree.CI_JOBS
 TRAIN = {"event": "push", "head_branch": "pr-crew/merge-train/1"}
 
 
@@ -30,10 +29,10 @@ def archive(*members):
 
 
 ARCHIVES = {
-    "test-results-linux": archive("test-a/TestResults.trx"),
-    "coverage-cobertura": archive("test-a/guid/coverage.cobertura.xml"),
-    "test-results-windows": archive("test-b/TestResults.trx"),
-    "coverage-cobertura-windows": archive("test-b/guid/coverage.cobertura.xml"),
+    "test-results-core": archive("test-a/TestResults.trx"),
+    "coverage-cobertura-core": archive("test-a/guid/coverage.cobertura.xml"),
+    "test-results-linux": archive("test-b/TestResults.trx"),
+    "test-results-windows": archive("test-c/TestResults.trx"),
 }
 
 
@@ -54,7 +53,7 @@ class FakeForge:
             ci_id - 1, "aislop.yml", commit, ["quality-gate"],
             path="aislop.yml@refs/heads/pr-crew/merge-train/1", **TRAIN,
         )
-        self.add_run(ci_id, "ci.yml", commit, [LINUX_JOB, WINDOWS_JOB], **ci)
+        self.add_run(ci_id, "ci.yml", commit, verified_tree.CI_JOBS, **ci)
         listed = []
         for offset, (name, content) in enumerate(ARCHIVES.items()):
             artifact_id = ci_id * 10 + offset
@@ -111,7 +110,7 @@ class VerifiedTreeTests(unittest.TestCase):
         self.enterContext(patch.object(verified_tree, "head_tree", return_value=TREE))
         self.enterContext(redirect_stdout(io.StringIO()))
 
-    def lookup(self, names=("test-results-linux", "coverage-cobertura")):
+    def lookup(self, names=("test-results-core", "coverage-cobertura-core")):
         verified, reason = verified_tree.lookup(
             self.forge, list(names), self.destination
         )
@@ -128,12 +127,12 @@ class VerifiedTreeTests(unittest.TestCase):
         self.assertIsNotNone(verified)
         self.assertEqual((101, COMMIT), (verified.run_id, verified.commit))
         self.assertTrue(
-            (self.destination / "test-results-linux/test-a/TestResults.trx").is_file()
+            (self.destination / "test-results-core/test-a/TestResults.trx").is_file()
         )
         self.assertTrue(
             (
                 self.destination
-                / "coverage-cobertura/test-a/guid/coverage.cobertura.xml"
+                / "coverage-cobertura-core/test-a/guid/coverage.cobertura.xml"
             ).is_file()
         )
         self.assertFalse((self.destination / "test-results-windows").exists())
@@ -177,6 +176,7 @@ class VerifiedTreeTests(unittest.TestCase):
     def test_failed_or_partial_matched_run_is_not_reused(self):
         for change in (
             lambda forge: forge.runs[1].update(conclusion="failure"),
+            lambda forge: forge.jobs[101][0].update(conclusion="skipped"),
             lambda forge: forge.jobs[101][1].update(conclusion="skipped"),
             lambda forge: forge.jobs[101].pop(),
             lambda forge: forge.runs[0].update(conclusion="failure"),
@@ -210,7 +210,7 @@ class VerifiedTreeTests(unittest.TestCase):
 
     def test_missing_or_bad_unrequested_archive_allows_reuse_issue_1066(self):
         for names, change in (
-            (("test-results-linux",), lambda forge: forge.artifacts[101].pop(1)),
+            (("test-results-core",), lambda forge: forge.artifacts[101].pop(1)),
             ((), lambda forge: forge.archives.update({1012: b"not a zip"})),
         ):
             with self.subTest(names=names):
@@ -307,6 +307,10 @@ class VerifiedTreeTests(unittest.TestCase):
         for source, command in (
             (
                 ci,
+                '"$PYTHON_COMMAND" ci/verified_tree.py --download test-results-core\n',
+            ),
+            (
+                ci,
                 "python3 ci/verified_tree.py --download test-results-linux\n",
             ),
             (
@@ -317,7 +321,7 @@ class VerifiedTreeTests(unittest.TestCase):
             (aislop, "python3 ci/verified_tree.py\n"),
         ):
             self.assertIn(command, source)
-        for source, count in ((ci, 2), (aislop, 1)):
+        for source, count in ((ci, 3), (aislop, 1)):
             lookups = [
                 block
                 for block in source.split("      - name: ")
@@ -363,33 +367,6 @@ class VerifiedTreeTests(unittest.TestCase):
             for block in ci.split("      - name: ")[1:]:
                 if step in block:
                     self.assertIn("steps.verified.outputs.run_id == ''", block, step)
-        # Main pushes measure no coverage, so every coverage step is off for them.
-        coverage_steps = [
-            block
-            for block in ci.split("      - name: ")[1:]
-            if "post-coverage-status.py" in block
-            or "path: TestResults/**/coverage.cobertura.xml" in block
-            or "ci/gates.sh ${{" in block
-        ]
-        self.assertEqual(6, len(coverage_steps))
-        for block in coverage_steps:
-            self.assertIn(
-                "(github.event_name != 'push' || github.ref != 'refs/heads/main')",
-                block,
-            )
-        self.assertEqual(
-            2,
-            ci.count(
-                "CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}"
-            ),
-        )
-        # Only the nightly run and manual dispatches run the Slow category.
-        self.assertEqual(
-            2,
-            ci.count(
-                "CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}"
-            ),
-        )
         self.assertNotIn("VERIFIED_RUN", ci)
         self.assertNotIn("VERIFIED_COMMIT", ci)
         self.assertNotIn("reused-from", ci)

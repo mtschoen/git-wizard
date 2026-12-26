@@ -3,6 +3,7 @@
 
 The status context defaults to pr-crew/coverage (the exact context pr-crew's merge
 gate reads); --context overrides it, e.g. pr-crew/coverage-windows for the Windows job.
+--runner-os names the operating system that measured the report, for a job any runner can take.
 
 Computes line-coverage percent from a coverage report and can:
   * POST it as a Gitea commit status (context=pr-crew/coverage) on $GITHUB_SHA
@@ -102,12 +103,14 @@ def _branch_percent_from_cobertura(patterns: list[str]) -> float:
     return 100.0 * sum(rates) / len(rates) if rates else 0.0
 
 
-def _write_summary(line_percent: float, branch_percent: float) -> None:
+def _write_summary(
+    line_percent: float, branch_percent: float, runner_label: str
+) -> None:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
     with open(path, "a") as handle:
-        handle.write("## Coverage\n\n")
+        handle.write(f"## Coverage{runner_label}\n\n")
         handle.write("| Metric | Coverage |\n| --- | --- |\n")
         handle.write(f"| Line | {line_percent}% |\n")
         handle.write(f"| Branch | {branch_percent}% |\n")
@@ -185,9 +188,16 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="do not POST the commit status (e.g. for the dedicated gate step)",
     )
+    parser.add_argument(
+        "--runner-os",
+        default="",
+        help="operating system that measured the report, named in the status and summary",
+    )
     arguments = parser.parse_args(argv[1:])
     if arguments.advisory and arguments.gate_measurement:
         parser.error("--advisory cannot be combined with --gate-measurement")
+
+    runner_label = f" ({arguments.runner_os})" if arguments.runner_os else ""
 
     try:
         percent = _percent_from_cobertura(arguments.cobertura)
@@ -197,7 +207,7 @@ def main(argv: list[str]) -> int:
             _post_if_requested(
                 arguments,
                 "success",
-                f"coverage unavailable: {str(error)[:140]}",
+                f"coverage unavailable{runner_label}: {str(error)[:140]}",
             )
         else:
             _post_if_requested(arguments, "error", "coverage measurement failed")
@@ -207,8 +217,9 @@ def main(argv: list[str]) -> int:
 
     percent = round(percent, 2)
 
-    if _post_if_requested(arguments, "success", f"{percent}% line coverage"):
-        print(f"posted {arguments.context} success: {percent}% line coverage")
+    description = f"{percent}% line coverage{runner_label}"
+    if _post_if_requested(arguments, "success", description):
+        print(f"posted {arguments.context} success: {description}")
 
     if arguments.summary:
         try:
@@ -217,7 +228,7 @@ def main(argv: list[str]) -> int:
                 if arguments.cobertura
                 else 0.0
             )
-            _write_summary(percent, branch_percent)
+            _write_summary(percent, branch_percent, runner_label)
         except (OSError, ValueError, ElementTree.ParseError) as error:
             if not arguments.advisory:
                 raise

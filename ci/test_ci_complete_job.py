@@ -1,12 +1,12 @@
 """The final pull request job must wait for every other job of the CI workflow."""
 
-import json
 import os
-import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
+import fake_executables
 from bash_resolution import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,81 +40,35 @@ class CiCompleteJobTests(unittest.TestCase):
         job = workflow_jobs(self)[FINAL_JOB]
         self.assertEqual("always() && github.event_name == 'pull_request'", job["if"])
         self.assertEqual("CI complete", job["name"])
-        self.assertEqual("ubuntu-latest", job["runs-on"])
+        self.assertEqual("platform-agnostic-light", job["runs-on"])
 
-    def test_does_nothing_but_check_results(self):
-        steps = workflow_jobs(self)[FINAL_JOB]["steps"]
-        self.assertEqual(1, len(steps))
-        step = steps[0]
-        self.assertNotIn("uses", step)
-        script = step["run"]
-
-        try:
-            bash = resolve_bash()
-        except FileNotFoundError:
-            bash = None
-        jq = shutil.which("jq")
-        if not bash or not jq:
-            if os.name == "nt":
-                self.skipTest("bash and jq step checks are enforced by Linux CI")
-            self.fail("Linux contracts require bash and jq on PATH")
-
-        cases = [
-            (
-                "all success or skipped",
-                {
-                    "test-linux": {"result": "success"},
-                    "test-windows": {"result": "success"},
-                    "init-verify": {"result": "skipped"},
-                    "report-guard": {"result": "success"},
-                    "publish-report": {"result": "skipped"},
-                },
-                0,
-                None,
-            ),
-            (
-                "upstream failure",
-                {
-                    "test-linux": {"result": "success"},
-                    "test-windows": {"result": "failure"},
-                    "init-verify": {"result": "skipped"},
-                    "report-guard": {"result": "success"},
-                    "publish-report": {"result": "skipped"},
-                },
-                1,
-                "test-windows",
-            ),
-            (
-                "upstream cancelled",
-                {
-                    "test-linux": {"result": "success"},
-                    "test-windows": {"result": "cancelled"},
-                    "init-verify": {"result": "skipped"},
-                    "report-guard": {"result": "success"},
-                    "publish-report": {"result": "skipped"},
-                },
-                1,
-                "test-windows",
-            ),
-        ]
-
-        for label, needs_payload, expected_code, expected_stderr in cases:
-            with self.subTest(case=label):
-                environment = {**os.environ, "NEEDS": json.dumps(needs_payload)}
-                result = subprocess.run(
-                    [bash, "-c", script],
-                    env=environment,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(
-                    expected_code,
-                    result.returncode,
-                    f"stdout={result.stdout!r} stderr={result.stderr!r}",
-                )
-                if expected_stderr is not None:
-                    self.assertIn(expected_stderr, result.stderr)
+    def test_pull_request_checks_run_the_shared_script_on_either_operating_system(self):
+        jobs = workflow_jobs(self)
+        self.assertEqual({"NEEDS": "${{ toJSON(needs) }}"}, jobs[FINAL_JOB]["steps"][-1]["env"])
+        bash = resolve_bash()
+        recorder = '#!/usr/bin/env bash\nprintf "%s %s\\n" "${0##*/}" "$*"\n'
+        for job_id in (FINAL_JOB, "report-guard"):
+            job = jobs[job_id]
+            self.assertEqual("platform-agnostic-light", job["runs-on"])
+            checkout, step = job["steps"]
+            self.assertEqual("actions/checkout@v4", checkout["uses"])
+            self.assertEqual("bash", step["shell"])
+            for runner_os, python in (("Linux", "python3"), ("Windows", "python")):
+                with self.subTest(job=job_id, runner_os=runner_os), tempfile.TemporaryDirectory() as directory:
+                    environment = fake_executables.install(
+                        Path(directory) / "executables",
+                        {"python": recorder, "python3": recorder},
+                        bash=bash,
+                        ceiling=directory,
+                    )
+                    result = subprocess.run(
+                        [bash, "-c", step["run"]],
+                        env=environment | {"RUNNER_OS": runner_os},
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertEqual(f"{python} ci/pull_request_checks.py {job_id}\n", result.stdout)
 
 
 if __name__ == "__main__":

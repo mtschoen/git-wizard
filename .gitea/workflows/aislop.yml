@@ -76,7 +76,7 @@ jobs:
         shell: bash
         env:
           VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
-        # Same interpreter names as ci.yml's two lookups: python3 on the Linux
+        # Same interpreter names as ci.yml's lookups: python3 on the Linux
         # image, python on the Windows hosts.
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then

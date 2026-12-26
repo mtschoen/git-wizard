@@ -1,0 +1,16 @@
+[ci.runner_labels]
+# Status context to the runner label(s) it waits for. pr-crew reads this from main and
+# reports a merge train as starved, blaming no pull request, when a pending context has no
+# online runner. The map waives nothing by itself.
+"CI / Test (core) (pull_request)" = "platform-agnostic"
+"CI / Test (core) (push)" = "platform-agnostic"
+"CI / Test (Linux) (pull_request)" = "linux-light"
+"CI / Test (Linux) (push)" = "linux-light"
+"CI / Test (Windows) (pull_request)" = "windows-latest"
+"CI / Test (Windows) (push)" = "windows-latest"
+"CI / Post-clean init (Windows, main only) (pull_request)" = "windows-latest"
+"CI / Post-clean init (Windows, main only) (push)" = "windows-latest"
+# publish-report and CI complete wait for the jobs they need, even where they then skip.
+"CI / publish-report (pull_request)" = ["linux-light", "windows-latest"]
+"CI / publish-report (push)" = ["linux-light", "windows-latest"]
+"CI / CI complete (pull_request)" = ["platform-agnostic", "platform-agnostic-light", "linux-light", "windows-latest"]

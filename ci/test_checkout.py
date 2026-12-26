@@ -41,7 +41,7 @@ class CheckoutTests(unittest.TestCase):
     def test_workflows_reuse_shared_checkout_and_native_recipes(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".gitea/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertEqual(2, workflow.count("ci/checkout.py pin-only"))
+        self.assertEqual(3, workflow.count("ci/checkout.py pin-only"))
         self.assertEqual(2, workflow.count("ci/checkout.py clean"))
         lines = workflow.splitlines()
         contract_guard = (
@@ -161,6 +161,7 @@ class CheckoutTests(unittest.TestCase):
             (["tools/ci-preflight.sh"], True),
             ([".gitea/workflows/ci.yml"], True),
             (["AGENTS.md"], True),
+            ([".pr-crew.toml"], True),
             ([".gitattributes"], True),
             (["GitWizard/.gitattributes"], True),
             (["GitWizard/deep/.gitattributes"], True),

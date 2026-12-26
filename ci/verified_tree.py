@@ -2,7 +2,7 @@
 
 On a push to main, the newest completed `ci.yml` pull request or merge-train run whose
 commit has a byte-identical tree to `HEAD^{tree}` is the matched run. It is reused only
-when it succeeded with both test jobs, its requested test artifacts are present
+when it succeeded with the core and both satellite test jobs, its requested test artifacts are present
 and unexpired, and the newest completed merge-train `aislop.yml` run on the same commit succeeded
 with its quality gate. Every other outcome, including any API, git or download error,
 writes an empty `run_id` so the workflow runs every gate as before.
@@ -27,15 +27,16 @@ MERGE_TRAIN_PREFIX = "pr-crew/merge-train/"
 CI_WORKFLOW = "ci.yml"
 AISLOP_WORKFLOW = "aislop.yml"
 CI_JOBS = (
-    "Build + Test (Linux, cross-platform projects)",
-    "Build + Test (Windows, full solution)",
+    "Test (core)",
+    "Test (Linux)",
+    "Test (Windows)",
 )
 AISLOP_JOBS = ("quality-gate",)
 REQUIRED_ARTIFACTS = (
+    "test-results-core",
+    "coverage-cobertura-core",
     "test-results-linux",
-    "coverage-cobertura",
     "test-results-windows",
-    "coverage-cobertura-windows",
 )
 ARTIFACT_CONTENT = {
     "test-results": ".trx",

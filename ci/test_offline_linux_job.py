@@ -135,10 +135,12 @@ internal static class WallClockProbe
         errors = re.findall(r"WallClockProbe\.cs\((\d+),\d+\): error RS0030:", output)
         self.assertEqual({"7", "8", "9", "10", "11", "12"}, set(errors), output)
 
-    def test_linux_job_downloads_no_toolchain(self):
-        job = linux_job_text()
-        self.assertNotIn("setup-dotnet", job)
-        self.assertNotIn("apt-get", job)
+    def test_jobs_on_the_linux_image_download_no_toolchain(self):
+        workflow = (ROOT / ".gitea/workflows/ci.yml").read_text(encoding="utf-8")
+        core = workflow[workflow.index("  test-core:") : workflow.index("  test-linux:")]
+        for job in (core, linux_job_text()):
+            self.assertNotIn("setup-dotnet", job)
+            self.assertNotIn("apt-get", job)
 
     def test_linux_job_uploads_timings_on_main_pushes(self):
         job = linux_job_text()
@@ -161,7 +163,7 @@ internal static class WallClockProbe
         self.assertNotIn(-1, positions)
         self.assertEqual(sorted(positions), positions)
         self.assertIn(
-            "JOB_CONTEXT: ${{ github.workflow }} / Build + Test (Linux, cross-platform projects)"
+            "JOB_CONTEXT: ${{ github.workflow }} / Test (Linux)"
             " (${{ github.event_name }})",
             job,
         )

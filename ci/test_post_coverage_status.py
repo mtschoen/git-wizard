@@ -116,6 +116,21 @@ class PostCoverageStatusTests(unittest.TestCase):
             posts[0][2].startswith("coverage unavailable: no Cobertura XML")
         )
 
+    def test_runner_os_is_named_in_the_status_and_the_summary(self):
+        summary = self.directory / "summary.md"
+        missing = (self.directory / "absent/**/coverage.cobertura.xml").as_posix()
+        with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": str(summary)}):
+            for pattern, expected in (
+                (self.pattern, "50.0% line coverage (Windows)"),
+                (missing, "coverage unavailable (Windows): no Cobertura XML"),
+            ):
+                code, posts, _ = self.run_main(
+                    "--cobertura", pattern, "--advisory", "--summary", "--runner-os", "Windows"
+                )
+                self.assertEqual(0, code)
+                self.assertTrue(posts[0][2].startswith(expected), posts)
+        self.assertIn("## Coverage (Windows)\n", summary.read_text())
+
     def test_advisory_cannot_be_combined_with_a_gate(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_main(

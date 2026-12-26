@@ -18,10 +18,185 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Every test any operating system can run, once, on whichever runner is free: Linux container or
+  # Windows host. The satellites below run the rest. The nightly run and manual dispatches skip this
+  # job because the satellites then run the whole suite. No per-OS switch applies here.
+  test-core:
+    name: Test (core)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: platform-agnostic
+    # 75 minutes: the slowest platform-agnostic host (llamabox-windows) needed more than the
+    # 41 minutes it was given while the Windows satellite shared it (run 86647).
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # The Linux image provides python3; the Windows hosts provide python.
+      - name: Describe the runner
+        id: host
+        shell: bash
+        run: |
+          python_command=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_command=python; fi
+          echo "PYTHON_COMMAND=$python_command" >> "$GITHUB_ENV"
+          echo "runner_os_slug=$(tr '[:upper:]' '[:lower:]' <<< "$RUNNER_OS")" >> "$GITHUB_OUTPUT"
+
+      # Pin-only PRs (a bump of .aislop/fork-commit, opened by the aislop fork's
+      # sync-consumers workflow) don't touch anything this job builds or tests.
+      # Detect that case and skip the rest of the job's steps (still SUCCESS,
+      # not skipped-as-failure, so branch protection's required check is
+      # satisfied) instead of paying for a full build+test cycle. Never use
+      # workflow-level paths/paths-ignore for this: on Gitea that leaves the
+      # required check permanently pending for any PR that doesn't touch the
+      # matched paths (gitea issue 36895).
+      #
+      # Docs-only PRs take the same exit unless the diff contains a contract input.
+      - name: Determine changed files (pin-only and docs-only PR early exit)
+        id: changed-files
+        shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_AFTER: ${{ github.event.after }}
+        run: |
+          "$PYTHON_COMMAND" ci/checkout.py pin-only
+
+      # A main push whose tree is byte-identical to a commit that already passed ci.yml and
+      # a full-tier merge-train aislop.yml run reuses the earlier ci.yml test results
+      # instead of repeating the gates (docs/ci-and-release.md). Main pushes collect no coverage.
+      # Any doubt leaves run_id empty, and continue-on-error keeps a crashed lookup from failing the job.
+      - name: Reuse the run that verified this exact tree (main pushes)
+        id: verified
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          VERIFIED_TREE_TOKEN: ${{ secrets.CI_REPORT_TOKEN }}
+        run: |
+          "$PYTHON_COMMAND" ci/verified_tree.py --download test-results-core
+
+      - name: Fetch pinned timing reporter
+        id: timing_fetch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        continue-on-error: true
+        shell: bash
+        env:
+          REPORTER_SHA: ${{ vars.TIMING_REPORT_SHA }}
+        run: |
+          set -eu
+          [[ "$REPORTER_SHA" =~ ^[0-9a-f]{40}$ ]]
+          directory=$(mktemp -d "${RUNNER_TEMP:-$PWD}/timings.XXXXXXXX")
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            "https://gitea.fleet.sticktoitive.net/schoen/schoen-lab/raw/commit/$REPORTER_SHA/ci/timing_report.py" \
+            --output "$directory/timing_report.py"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp job start
+        id: timing_start
+        if: steps.timing_fetch.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          DIRECTORY: ${{ steps.timing_fetch.outputs.directory }}
+        run: |
+          "$PYTHON_COMMAND" "$DIRECTORY/timing_report.py" --write-start-stamp "$DIRECTORY/start.json"
+
+      # The runner provides the toolchain: the fleet Linux image bakes the .NET 10 SDK, cmake, ninja and
+      # g++, and the Windows hosts carry the .NET 10 SDK and Visual Studio. ci/gates.sh picks the native
+      # recipe of the operating system it runs on.
+      - name: Setup MSBuild (Windows)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == '' && runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
+
+      - name: Build MFTLib (native + managed)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh native
+
+      - name: Restore (full solution)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh restore
+
+      - name: Build (full solution)
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        # TreatWarningsAsErrors (Directory.Build.props) gates analyzer warnings here.
+        shell: bash
+        run: bash ci/gates.sh build
+
+      # Main pushes run without coverage instrumentation; pull requests and merge-train pushes collect it.
+      - name: Test
+        if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
+        shell: bash
+        run: bash ci/gates.sh test
+        env:
+          CI_TEST_SCOPE: core
+          CI_TEST_SELECTION: fast
+          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}
+
+      - name: Upload test results
+        if: always() && steps.changed-files.outputs.skip_gates != 'true'
+        # Gitea-native action: actions/upload-artifact@v3 uploads are not listed by the
+        # artifacts REST API that reviews read.
+        uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
+        with:
+          name: test-results-core
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+
+      # Advisory: the figure covers the core tests on the runner's operating system, which the status names.
+      # The tracked thresholds are enforced on the satellites' whole-suite nightly runs.
+      - name: Post coverage status and summary
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: true
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          "$PYTHON_COMMAND" ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" \
+            --runner-os "$RUNNER_OS" --advisory --summary
+
+      - name: Upload coverage report
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        continue-on-error: true
+        uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
+        with:
+          name: coverage-cobertura-core
+          path: TestResults/**/coverage.cobertura.xml
+          if-no-files-found: warn
+
+      - name: Write test timings even if tests failed
+        id: timing_report
+        if: always() && steps.timing_start.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          DIRECTORY: ${{ steps.timing_fetch.outputs.directory }}
+          JOB_CONTEXT: ${{ github.workflow }} / Test (core) (${{ github.event_name }})
+        run: |
+          "$PYTHON_COMMAND" "$DIRECTORY/timing_report.py" --artifact-dir TestResults \
+            --trx-glob 'test-*/TestResults.trx' --job-name "$JOB_CONTEXT" \
+            --start-stamp "$DIRECTORY/start.json" --output "$DIRECTORY/ci-timings.json"
+
+      - name: Upload test timings
+        if: always() && steps.timing_report.outcome == 'success'
+        continue-on-error: true
+        uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
+        with:
+          name: ci-timings-core-${{ steps.host.outputs.runner_os_slug }}
+          path: ${{ steps.timing_fetch.outputs.directory }}/ci-timings.json
+          retention-days: 7
+
   test-linux:
-    name: Build + Test (Linux, cross-platform projects)
-    if: (github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off')
-    runs-on: ubuntu-latest
+    name: Test (Linux)
+    # LINUX_CI=off skips this satellite while no Linux runner is online; the core still runs.
+    if: vars.LINUX_CI != 'off' && (github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off')
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'linux-light' || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       coverage_gate_failed: ${{ steps.coverage_gate.outcome == 'failure' }}
@@ -97,22 +272,25 @@ jobs:
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh native
 
-      - name: Restore (cross-platform projects)
+      - name: Restore (full solution)
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh restore
 
-      - name: Build (cross-platform projects)
+      - name: Build (full solution)
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         # TreatWarningsAsErrors (Directory.Build.props) makes this the analyzer
         # gate: any CA*/IDE*/RCS* warning on a git-wizard project fails the build.
         run: bash ci/gates.sh build
 
-      # Main pushes run without coverage instrumentation; every other event collects it.
+      # On pull requests and pushes, only the tests bound to this operating system (test-core runs the others) and no
+      # coverage, because a slice of the suite has no meaningful percentage. The nightly run and manual
+      # dispatches run the whole suite with coverage.
       - name: Test
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         run: bash ci/gates.sh test
         env:
-          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}
+          CI_TEST_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'os-specific' }}
+          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
           CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}
 
       - name: Preflight contract tests
@@ -137,19 +315,16 @@ jobs:
           path: TestResults/**/*.trx
           if-no-files-found: warn
 
-      # Pull requests and merge-train pushes post an advisory status that never fails; the nightly run
-      # and manual dispatches post the measurement and gate on it below. Main pushes measure nothing.
+      # The nightly run and manual dispatches post the whole-suite measurement and gate on it below.
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--advisory' || '' }}
+        run: python3 ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml"
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
-        # Supplementary artifact only - the coverage gate runs in "Coverage summary or nightly gate" below
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        # Supplementary artifact only - the coverage gate runs in "Coverage gate" below
         # (which reads the cobertura file directly); the nightly report publisher reads these artifacts.
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
@@ -157,15 +332,13 @@ jobs:
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
 
-      # Write a line/branch table to the job summary. Only the nightly run (and manual dispatches) fails
-      # below this platform's tracked line threshold in ci/coverage-thresholds.json; pull requests and
-      # merge-train pushes are advisory. The whole GitWizardUI assembly is in scope: the app's untestable
+      # Write a line/branch table to the job summary and fail below this platform's tracked line
+      # threshold in ci/coverage-thresholds.json. The whole GitWizardUI assembly is in scope: the app's untestable
       # Avalonia glue (Views/App/Program) counts. Ratchet the thresholds up as ViewModel coverage grows (issue #36).
-      - name: Coverage summary or nightly gate
+      - name: Coverage gate
         id: coverage_gate
-        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
-        run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
+        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: bash ci/gates.sh coverage-gate
 
       - name: Write test timings even if tests failed
         id: timing_report
@@ -173,7 +346,7 @@ jobs:
         continue-on-error: true
         env:
           DIRECTORY: ${{ steps.timing_fetch.outputs.directory }}
-          JOB_CONTEXT: ${{ github.workflow }} / Build + Test (Linux, cross-platform projects) (${{ github.event_name }})
+          JOB_CONTEXT: ${{ github.workflow }} / Test (Linux) (${{ github.event_name }})
         run: |
           python3 "$DIRECTORY/timing_report.py" --artifact-dir TestResults \
             --trx-glob 'test-*/TestResults.trx' --job-name "$JOB_CONTEXT" \
@@ -189,8 +362,9 @@ jobs:
           retention-days: 7
 
   test-windows:
+    # WINDOWS_CI=off skips this satellite while no Windows runner is online; the core still runs.
     if: vars.WINDOWS_CI != 'off' && (github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off')
-    name: Build + Test (Windows, full solution)
+    name: Test (Windows)
     runs-on: windows-latest
     timeout-minutes: 45
     outputs:
@@ -275,13 +449,16 @@ jobs:
         shell: bash
         run: bash ci/gates.sh build
 
-      # Main pushes run without coverage instrumentation; every other event collects it.
+      # On pull requests and pushes, only the tests bound to this operating system (test-core runs the others) and no
+      # coverage, because a slice of the suite has no meaningful percentage. The nightly run and manual
+      # dispatches run the whole suite with coverage.
       - name: Test
         if: steps.changed-files.outputs.skip_gates != 'true' && steps.verified.outputs.run_id == ''
         shell: bash
         run: bash ci/gates.sh test
         env:
-          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'false' || 'true' }}
+          CI_TEST_SCOPE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'all' || 'os-specific' }}
+          CI_COLLECT_COVERAGE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
           CI_TEST_SELECTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'fast' }}
 
       - name: Upload test results
@@ -293,28 +470,25 @@ jobs:
           if-no-files-found: warn
 
       - name: Post coverage status
-        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" --context pr-crew/coverage-windows ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--advisory' || '' }}
+        run: python ci/post-coverage-status.py --cobertura "TestResults/**/coverage.cobertura.xml" --context pr-crew/coverage-windows
 
       - name: Upload coverage report
-        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        if: always() && steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: ChristopherHX/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7
         with:
           name: coverage-cobertura-windows
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
 
-      - name: Coverage summary or nightly gate
+      - name: Coverage gate
         id: coverage_gate
-        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
-        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        if: steps.changed-files.outputs.skip_gates != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         shell: bash
-        run: bash ci/gates.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'coverage-gate' || 'coverage' }}
+        run: bash ci/gates.sh coverage-gate
 
       # The screenshot generator runs on main pushes, nightly (schedule), and manual
       # workflow_dispatch runs, not on pull requests or merge-train pushes. It renders the real
@@ -353,7 +527,7 @@ jobs:
   # a job-level `if:` on the event, not by workflow-level `paths`: on Gitea a `paths`
   # filter leaves a required check permanently pending for any pull request that does
   # not touch the matched paths (gitea issue 36895). No branch-protection check is
-  # required from this job; the required names are the two test jobs above.
+  # required from this job; the required names are the three test jobs above.
   #
   # `needs: test-windows` keeps the old ordering (verification only after the job's own
   # build and test pass) and carries the `pin_only` early exit: on `main`, a generated-
@@ -443,7 +617,7 @@ jobs:
 
   report-guard:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: platform-agnostic-light
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -454,13 +628,10 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          set -euo pipefail
-          test -n "$PR_BASE"
-          git fetch origin "$PR_BASE"
-          changed=$(git diff --name-only "$PR_BASE"...HEAD -- TEST-REPORT.md)
-          if [ -n "$changed" ]; then
-            echo 'TEST-REPORT.md is generated on main by CI and must not be edited in a pull request.' >&2
-            exit 1
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python ci/pull_request_checks.py report-guard
+          else
+            python3 ci/pull_request_checks.py report-guard
           fi
 
   # The report carries coverage, which only the nightly run (or a dispatch on main) measures, so main pushes do not publish.
@@ -619,19 +790,18 @@ jobs:
   ci-complete:
     name: CI complete
     if: always() && github.event_name == 'pull_request'
-    needs: [test-linux, test-windows, init-verify, report-guard, publish-report]
-    runs-on: ubuntu-latest
+    needs: [test-core, test-linux, test-windows, init-verify, report-guard, publish-report]
+    runs-on: platform-agnostic-light
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: Require every needed job to be success or skipped
         shell: bash
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          set -euo pipefail
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key' <<< "$NEEDS")
-          if [[ -n "$failed" ]]; then
-            echo "Not success or skipped: $failed" >&2
-            exit 1
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python ci/pull_request_checks.py ci-complete
+          else
+            python3 ci/pull_request_checks.py ci-complete
           fi

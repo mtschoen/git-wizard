@@ -64,7 +64,7 @@ class CoverageCollectionTests(unittest.TestCase):
                     REQUIRED_TIMEOUT, (directory / "timeout").read_text().strip()
                 )
 
-    def test_test_gate_selects_the_fast_tests_unless_the_run_is_full(self):
+    def test_test_gate_composes_the_scope_and_selection_filters(self):
         scratch = ROOT / "artifacts"
         scratch.mkdir(exist_ok=True)
         directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
@@ -74,22 +74,35 @@ class CoverageCollectionTests(unittest.TestCase):
             bash=BASH,
             ceiling=directory,
         )
+        fast, core, os_specific = "Category!=Slow", "Category!=OsSpecific", "Category=OsSpecific"
         cases = (
-            (None, 0, True),
-            ("fast", 0, True),
-            ("full", 0, False),
-            ("everything", 2, False),
+            (None, None, 0, fast),
+            ("", "", 0, fast),
+            (None, "fast", 0, fast),
+            (None, "full", 0, None),
+            (None, "everything", 2, None),
+            ("all", None, 0, fast),
+            ("all", "full", 0, None),
+            ("core", None, 0, f"{core}&{fast}"),
+            ("core", "fast", 0, f"{core}&{fast}"),
+            ("core", "full", 0, core),
+            ("os-specific", None, 0, f"{os_specific}&{fast}"),
+            ("os-specific", "fast", 0, f"{os_specific}&{fast}"),
+            ("os-specific", "full", 0, os_specific),
+            ("windows", "fast", 2, None),
+            ("core", "everything", 2, None),
         )
-        for selection, expected_exit, filtered in cases:
-            with self.subTest(selection=selection):
+        for scope, selection, expected_exit, expected_filter in cases:
+            with self.subTest(scope=scope, selection=selection):
                 environment = dict(
                     fakes,
                     RECORD_DIRECTORY=str(directory),
                     CI_RESULTS_DIRECTORY=str(directory / "results"),
                 )
-                environment.pop("CI_TEST_SELECTION", None)
-                if selection is not None:
-                    environment["CI_TEST_SELECTION"] = selection
+                for name, value in (("CI_TEST_SCOPE", scope), ("CI_TEST_SELECTION", selection)):
+                    environment.pop(name, None)
+                    if value is not None:
+                        environment[name] = value
                 (directory / "arguments").unlink(missing_ok=True)
                 result = subprocess.run(
                     [BASH, "ci/gates.sh", "test"],
@@ -104,11 +117,12 @@ class CoverageCollectionTests(unittest.TestCase):
                     self.assertFalse((directory / "arguments").exists())
                     continue
                 arguments = (directory / "arguments").read_text().splitlines()
-                self.assertEqual(filtered, "--filter" in arguments)
-                if filtered:
-                    self.assertEqual(
-                        "Category!=Slow", arguments[arguments.index("--filter") + 1]
-                    )
+                filters = [
+                    arguments[index + 1]
+                    for index, argument in enumerate(arguments)
+                    if argument == "--filter"
+                ]
+                self.assertEqual([expected_filter] if expected_filter else [], filters)
 
 
 if __name__ == "__main__":

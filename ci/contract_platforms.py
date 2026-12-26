@@ -97,6 +97,10 @@ CLASSIFICATION = {
         LINUX,
         "ci/gates.sh as a simulated Windows host with logging pwsh and dotnet stubs under bash",
     ),
+    "test_ci_job_routing": (
+        LINUX,
+        "parses the workflow YAML and evaluates its conditions for each event and switch",
+    ),
     "test_verify_windows": (
         LINUX,
         "scripts/verify-windows.sh under bash with a stub ssh",

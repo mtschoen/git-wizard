@@ -36,7 +36,7 @@ In full scope (`CONTRACT_SCOPE=all`, used by local preflight, the nightly and a 
 
 Pull requests, `main` pushes and merge-train pushes split preflight contract tests by platform through `CONTRACT_SCOPE=platform`.
 
-- On pull requests and on pushes to `main` and the merge train, both `Preflight contract tests` steps set `CONTRACT_SCOPE=platform`, so `ci/run_contracts.py` runs only the tests classified for that job's platform plus test IDs with no matching module or dotted prefix in `CLASSIFICATION`.
+- On pull requests and on pushes to `main` and the merge train, the `Preflight contract tests` steps of `Test (Linux)` and `Test (Windows)` set `CONTRACT_SCOPE=platform`, so `ci/run_contracts.py` runs only the tests classified for that satellite's platform plus test IDs with no matching module or dotted prefix in `CLASSIFICATION`.
 - `ci/contract_platforms.py` is the reviewable table (module or dotted test id, platform, reason; the longest entry wins).
 - Platform-neutral modules (text, JSON, YAML, Python, Bash or Node checks, simulated hosts) are `linux` and run in the Linux job only.
 - Tests that spawn PowerShell (`test_jb_log_gate`, the two PowerShell tests in `test_developer_tools`, and the bootstrap and single-quote round-trip tests in `test_verify_windows`) are `windows` and run in the Windows job only.
@@ -109,7 +109,7 @@ These checks use tracked repository files and exclude `external/`.
 | --- | --- | --- |
 | `bash ci/gates.sh ruff` | Either `platform-agnostic-light` host | Ruff `0.17.1` on `PATH`, using its default lint rules. The direct invocation propagates tool failures as well as findings. |
 | `bash ci/gates.sh powershell-lint` | `windows-latest` | PowerShell 7 (`pwsh` on `PATH`) with PSScriptAnalyzer `1.25.0` on `PSModulePath`. The only enabled rule is `PSAvoidAssignmentToAutomaticVariable`. |
-| `bash ci/gates.sh shellcheck` | `ubuntu-latest` | ShellCheck `0.9.0` on `PATH`, including the extensionless preview scripts. The workflow reports failures without blocking CI. |
+| `bash ci/gates.sh shellcheck` | `linux-light` (nightly: `ubuntu-latest`) | ShellCheck `0.9.0` on `PATH`, including the extensionless preview scripts. The workflow reports failures without blocking CI. |
 
 Ruff and ShellCheck use fleet-provisioned binaries. Provision PowerShell 7 and
 the pinned module for the runner account before enabling these gates; the jobs
@@ -179,7 +179,45 @@ Run evidence is not tracked in the repository: coverage figures live in the info
 ## CI infrastructure
 
 Workflows live in `.gitea/workflows/`; YAML is the source of truth for jobs and
-steps. Preserve job names and required checks. `ci/checkout.py pin-only` is the
+steps. Preserve job names and required checks.
+
+### Test jobs
+
+`ci.yml` runs each test once per pull request: a platform-agnostic core on whichever runner is free, and one
+satellite per operating system for what must run there. `ci/test_ci_job_routing.py` pins this table.
+
+| Job | Runner label | Pull requests, merge-train and `main` pushes | Nightly and `workflow_dispatch` |
+| --- | --- | --- | --- |
+| `test-core`, `Test (core)` | `platform-agnostic` (a Linux container or a Windows host) | Native and managed build, restore, analyzer build, and the fast tests without the `OsSpecific` category (`CI_TEST_SCOPE=core`) | Does not run |
+| `test-linux`, `Test (Linux)` | `linux-light`; nightly `ubuntu-latest` | The same build, the fast `OsSpecific` tests (`CI_TEST_SCOPE=os-specific`), the Linux share of the contract tests, advisory ShellCheck | Every test with coverage and the Linux threshold gate, all contract tests, ShellCheck |
+| `test-windows`, `Test (Windows)` | `windows-latest` | The same build with VS MSBuild, the fast `OsSpecific` tests, the Windows share of the contract tests, PowerShell lint; on `main` also the screenshot and the clean-tree check | Every test with coverage and the Windows threshold gate, all contract tests, PowerShell lint, screenshot |
+| `init-verify`, `Post-clean init (Windows, main only)` | `windows-latest` | `main` pushes only | Does not run |
+| `report-guard` | `platform-agnostic-light` | Pull requests only | Does not run |
+| `publish-report` | `ubuntu-latest` | Does not run | On `main` |
+| `ci-complete`, `CI complete` | `platform-agnostic-light` | Pull requests only | Does not run |
+
+A test that passes on the core's operating system and fails on the other is found by the nightly, which runs the
+whole suite on both; fix the test or give it the `OsSpecific` category ([OS-specific tests](testing.md#os-specific-tests)).
+
+**An offline runner.** A job with no online runner stays pending and the pull request waits; nothing skips by itself.
+For a long absence, set one repository Actions variable to `off` (unset means on):
+
+| Variable | Skips | Still runs |
+| --- | --- | --- |
+| `WINDOWS_CI` | `Test (Windows)`, and with it `init-verify`; the release's Windows jobs ([release checklist](#release-checklist)) | `Test (core)`, on a Linux runner |
+| `LINUX_CI` | `Test (Linux)`, and with it `publish-report` | `Test (core)`, on a Windows runner |
+| `NIGHTLY_CI` | Every scheduled job | Pull requests, pushes and dispatches |
+
+A switch never skips the core, `report-guard` or `CI complete`, and a skipped job passes the required checks. While a
+satellite is off its share of the contract tests does not run, and `main` pushes repeat the gates because verified-tree
+reuse needs all three test jobs. The nightly and `publish-report` need a Linux runner.
+
+`.pr-crew.toml` maps each of these status contexts to the runner labels it waits for, so pr-crew can tell an offline
+runner from a slow one. The map waives nothing. Change it together with a job name or `runs-on`.
+
+### Early exits
+
+`ci/checkout.py pin-only` is the
 single early-exit implementation for Linux and Windows. It sets `pin_only` only for a successful diff
 containing exactly `TEST-REPORT.md`, or exactly `.aislop/fork-commit` on a pull request; on a push to `main` or the
 merge train, the pin-only classifier does not skip gates for a `.aislop/fork-commit`-only diff (exact-tree reuse below still applies).
@@ -187,7 +225,7 @@ Either singleton or a
 docs-only pull request (below) sets `skip_gates`. The same command writes `run_contracts`, which is `false` only
 when the diff succeeded, is nonempty and touches none of the contract tests' inputs
 (`CONTRACT_INPUT_*` in `ci/checkout.py`: `ci/`, `scripts/`, `tools/`, `.gitea/workflows/`,
-`.preview/`, `.aislop/`, `docs/`, `AGENTS.md`, `.gitignore`, `TEST-REPORT.md`,
+`.preview/`, `.aislop/`, `docs/`, `AGENTS.md`, `.pr-crew.toml`, `.gitignore`, `TEST-REPORT.md`,
 `Directory.Build.props`, `git-wizard.slnx`, root `global.json`, depth-one project files (and anything beneath a depth-one name) with a
 case-insensitive `.csproj` suffix, lock files, and `.gitattributes` files at any depth; every comparison case-folds the path, so spellings such as U+017F in `.csproj` match as on Windows, while the
 `pin_only` singleton stays exact). On pull requests the diff runs from the merge base
@@ -196,8 +234,8 @@ branch was cut never count; an unreachable merge base runs everything. On pull r
 `Preflight contract tests` steps skip pin/report-only changes or a diff with
 `run_contracts=false`. A failed fetch or diff, an empty diff or missing outputs
 run the contracts. Push and scheduled events always select the contracts on enabled jobs,
-including pin/report-only pushes and main pushes that reuse a verified tree (below); the Windows job switch (`WINDOWS_CI`, `.gitea/workflows/ci.yml`) still disables
-the Windows backstop while it is `off`.
+including pin/report-only pushes and main pushes that reuse a verified tree (below); a satellite's switch (`WINDOWS_CI`, `LINUX_CI`) still disables
+its share while it is `off`.
 Never use workflow-level path filtering on required checks.
 `ci/checkout.py clean` supplies both destructive Windows clean/status checks.
 
@@ -208,7 +246,7 @@ Owner decision of 2026-12-05
 on a pull request whose whole diff qualifies as docs-only, the test jobs skip their heavy steps.
 Measured cost: 13% of pull request runs were docs-only. `ci/checkout.py pin-only` writes `skip_gates`,
 which is `true` for a pin/report-only diff (the `pin_only` rule above) or a docs-only diff, and every
-heavy step in `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
+heavy step in `test-core`, `test-linux` and `test-windows` is conditioned on it, so the required checks still run and
 pass. The Windows `pin_only` output stays separate because `init-verify` reads it.
 
 A diff is docs-only when the event is `pull_request`, the diff computed successfully and is nonempty, and
@@ -233,12 +271,12 @@ non-ASCII punctuation rule scans `.md` and `.txt` files, so a prose-only diff ca
 A push to `main` does not repeat the gates on a tree that already passed them
 (owner decision of 2026-12-05,
 [issue 655 design option A](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/655#issuecomment-200881)).
-`ci/verified_tree.py` runs right after the pin-only check in `test-linux` and `test-windows`, and first
+`ci/verified_tree.py` runs right after the pin-only check in `test-core`, `test-linux` and `test-windows`, and first
 in `aislop / quality-gate`. It reads the Actions API with `CI_REPORT_TOKEN` and takes, among the newest
 200 runs, the newest completed `ci.yml` run whose event is `pull_request` or a push to
 `pr-crew/merge-train/**` and whose commit's tree is byte-identical to `HEAD^{tree}`. Only the newest
-completed run of each commit counts. That run is reused only when it concluded `success` with both test
-jobs successful, each artifact requested with `--download` is present exactly once and unexpired, and the newest completed
+completed run of each commit counts. That run is reused only when it concluded `success` with all three test
+jobs successful (a satellite skipped by its switch does not count), each artifact requested with `--download` is present exactly once and unexpired, and the newest completed
 merge-train `aislop.yml` run on the same commit succeeded with its `quality-gate`
 job. Only a push to `pr-crew/merge-train/**` qualifies as full-tier reuse evidence;
 a pull request `aislop.yml` run never qualifies. The lookup searches runs by commit, never
@@ -248,7 +286,7 @@ anywhere, including only `TEST-REPORT.md`, is not a match.
 On reuse the test jobs skip build, analyzers, tests,
 the screenshot and the timings, and still succeed; contracts still run, and aislop skips every step
 after the lookup. Each caller downloads and zip-tests only its requested archives before any reuse is
-allowed; the aislop caller requests none. Each test job extracts only its platform's test-results
+allowed; the aislop caller requests none. Each test job extracts only its own test-results
 artifact from the reused run into `TestResults/verified` and uploads it again under the same name in
 the current run. Main pushes measure no coverage, so the coverage steps do not run for them and no
 coverage artifact is requested.
@@ -260,29 +298,29 @@ or failed aislop run, or an empty token. The step has `continue-on-error: true`,
 its `run_id` output empty. Pull requests, merge-train pushes, nightly runs and manual dispatches never
 call it. The step log names the reused run and commit, or says why nothing was reused.
 
-Both test jobs initialize the submodule and use shared native, restore, build and
+All three test jobs initialize the submodule and use shared native, restore, build and
 test recipes. Release and preview builds also use `bash ci/gates.sh native`.
 The `ci.yml` screenshot step uses the wrapper's Release default.
 
 - **Windows toolchain:** `windows-latest` is a host-mode runner; the .NET SDK is provisioned on the host, so Windows jobs in `ci.yml`, `preview.yml` and `release.yml` carry no `actions/setup-dotnet` step under the runner provisioning policy (setup actions are permitted only in Linux containers).
-- **Runners:** `ci.yml` uses `ubuntu-latest` for cross-platform build and NUnit with coverage, and `windows-latest` for full-solution build and NUnit with coverage. Both runners run the suite and collect coverage.
+- **Any-OS jobs:** `test-core`, `report-guard`, `ci-complete` and the aislop gate can land on a Linux container or a Windows host. Their steps use `shell: bash`, call `python3` on Linux and `python` on Windows, and gate OS-specific steps on `runner.os`. The fleet's Linux runners serve `platform-agnostic`, `platform-agnostic-light`, `linux-light` and `ubuntu-latest` from one job image, so the baked .NET SDK, cmake, ninja, g++ and the mounted NuGet cache are the same under each label. `report-guard` and `ci-complete` run `ci/pull_request_checks.py`.
 - **Release identity:** the release workflow reads `CI_GITEA_TOKEN` for repository releases/assets. Provision a write collaborator and a repository-scoped token. Rotate by replacing the repository Actions secret, not by editing code.
 - **GitHub release mirror:** after a tag push creates the Gitea release and uploads all assets, `release.yml` creates the matching GitHub release and uploads the same zip files. The mirror is deliberately skipped by PR publish-smoke runs. PR smoke runs create a draft Gitea release (which produces no Git tag), upload the staged zip assets, and run an `always()` cleanup step that deletes the draft release (accepting HTTP 204 or already-absent 404), verifies HTTP 404 absence for the release ID, `/releases/tags/{tag}` and `/tags/{tag}`, and fails on remaining resources or unexpected HTTP/transport errors. A mirror failure fails the release job loudly; the Gitea release may already exist, so repair or remove the partial releases before rerunning the tag workflow.
 - **GitHub mirror secret:** store a GitHub PAT with `repo` scope for the configured mirror repository as `GITHUB_RELEASE_TOKEN`. The workflow validates that credential before creating the Gitea release, so a missing or revoked token fails without leaving a Gitea-only release. Before first release, use a throwaway branch/version/tag to verify both prerelease pages and assets, then remove the test releases/tag.
-- **Branch protection:** require `CI / Build + Test (Linux, cross-platform projects) (pull_request)`, `CI / Build + Test (Windows, full solution) (pull_request)` and `aislop / quality-gate (pull_request)`, one approval, and restricted force-pushes. Configure only after the checks first run successfully. Protection is an operator setting, not a workflow declaration.
+- **Branch protection:** require `CI / Test (core) (pull_request)`, `CI / Test (Linux) (pull_request)`, `CI / Test (Windows) (pull_request)` and `aislop / quality-gate (pull_request)`, one approval, and restricted force-pushes. Configure only after the checks first run successfully. Protection is an operator setting, not a workflow declaration.
 - **Deliberate non-goals:** no binary signing, no MAUI, and no macOS CI runner.
 
 ### Coverage
 
 CI collects advisory coverage on pull requests and merge-train pushes, skips instrumentation on main pushes, and enforces tracked line thresholds on nightly and manual runs.
 
-- Pull requests and merge-train pushes collect Cobertura and post an advisory `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`) that is always success (`N% line coverage`, or `coverage unavailable: <cause>` for an unreadable report) with the line and branch table in the job summary; nothing fails on a figure.
+- On pull requests and merge-train pushes only `Test (core)` collects Cobertura. It posts an advisory `pr-crew/coverage` that is always success and names the operating system that ran it (`N% line coverage (Linux)`, or `coverage unavailable (Linux): <cause>` for an unreadable report), with the line and branch table in the job summary; nothing fails on a figure. The figure covers the core tests, so it is lower than the nightly's and moves a little with the runner's operating system. The satellites collect and post nothing there: a slice of the suite has no meaningful percentage.
 - Main pushes run the suite without coverage instrumentation (`CI_COLLECT_COVERAGE=false` for `ci/gates.sh test`), post no coverage status and upload no Cobertura.
-- The nightly run (04:53 UTC) and manual `workflow_dispatch` runs measure coverage and fail below the tracked line threshold of each platform through `ci/gates.sh coverage-gate`; the nightly's `pr-crew/coverage` status is posted as a measurement, `error` when unreadable.
+- The nightly run (04:53 UTC) and manual `workflow_dispatch` runs measure coverage and fail below the tracked line threshold of each platform through `ci/gates.sh coverage-gate`; their `pr-crew/coverage` (Linux) and `pr-crew/coverage-windows` (Windows, via `--context`) statuses are posted as measurements, `error` when unreadable.
 - This reflects owner ruling 2026-12-07 on [issue 829](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/829#issuecomment-212295), following MFTLib's arrangement ([MFTLib issue 1292](https://gitea.fleet.sticktoitive.net/schoen/MFTLib/issues/1292)), replacing the 2026-11-08 ruling that gated every run on both platforms ([issue 531 record](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/531#issuecomment-166167)).
 - **Tracked thresholds:** `ci/coverage-thresholds.json` holds one line threshold per measurement (`linux`, `windows`), each starting at 90 percent, the previous gate value. Measured at the ruling (the `pr-crew/coverage` statuses on main commit `669af94d`): Linux 92.95 percent, Windows 90.87 percent. To ratchet one up, raise its number in that file in a pull request after the nightly has measured above it; `ci/test_post_coverage_status.py` pins the file's shape. A missing or unreadable report fails the nightly gate and the error names the searched glob.
 - **Decrease comment:** after a nightly generates `TEST-REPORT.md`, the `Report any coverage decrease` step compares it with the report main carries (the previous nightly's) using `ci/coverage_decrease.py`. Any decrease in a platform's managed line or branch coverage, with no tolerance, is filed as the open issue "Nightly coverage decreased" or added to it as a comment (closed by hand). A decrease is advisory; a delivery failure stops publication so the previous report stays as the baseline. The step uses the job's `github.token`.
-- **Collector note:** the test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the nightly report publisher reads both.
+- **Collector note:** the test gate extends vstest's testhost shutdown wait so Coverlet hits flushed at process exit are not cut short ([coverage collection](testing.md#coverage-collection)). This mitigates a possible mechanism, not a verified repair for the collector incident: issue 531 remains open with its historical cause unknown, and an in-process flush failure would not be addressed by this timeout. Whole-assembly GitWizardUI coverage includes Avalonia glue. The Cobertura XML is uploaded as `coverage-cobertura-core` by the core, and by the nightly as `coverage-cobertura` (Linux) and `coverage-cobertura-windows`; the report publisher reads the nightly's two.
 - **Slow tests:** pull requests, main pushes and merge-train pushes run the fast selection (`ci/gates.sh test` filters `Category!=Slow`); the nightly run and manual dispatches set `CI_TEST_SELECTION=full` and run every test, including the `Slow` category ([fast and slow tests](testing.md#fast-and-slow-tests)). Owner ruling 2026-12-07 on [issue 900](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/900), after file-wizard issue 1134. `publish-report` runs from the nightly or a manual dispatch on main, so `TEST-REPORT.md` always carries the full suite's totals. Local `bash tools/ci-preflight.sh` runs the fast selection too; `CI_TEST_SELECTION=full bash tools/ci-preflight.sh` runs everything. This repository has no dump-file tests (they live in MFTLib's suite).
 
 ### Generated test summary
@@ -290,11 +328,11 @@ CI collects advisory coverage on pull requests and merge-train pushes, skips ins
 `CI / CI complete (pull_request)` is the last job of every pull request run. It `needs` every other job of the
 workflow, runs under `always()`, and fails unless each needed job ended `success` or `skipped`. Main-only jobs
 (`init-verify`, `publish-report`) are skipped on pull requests, and a trailing `skipped` status does not make Gitea
-re-check a scheduled auto-merge (`merge_when_checks_succeed`); the final job's success does. It has no checkout
-and no restore. `ci/test_ci_complete_job.py` parses the workflow YAML and fails when a job is missing from its `needs`.
+re-check a scheduled auto-merge (`merge_when_checks_succeed`); the final job's success does. It checks out the repository without submodules and runs
+`ci/pull_request_checks.py ci-complete` over the job results. `ci/test_ci_complete_job.py` parses the workflow YAML and fails when a job is missing from its `needs`.
 
-`CI / report-guard` runs on every pull request and rejects any PR diff touching
-`TEST-REPORT.md`, including additions and deletions. The report is generated on main
+`CI / report-guard` runs `ci/pull_request_checks.py report-guard` on every pull request and rejects any PR diff
+(from the merge base) touching `TEST-REPORT.md`, including additions and deletions. The report is generated on main
 by CI, never edited in a PR or written by local coverage scripts.
 
 The `CI` workflow also runs nightly at 04:53 UTC, and `workflow_dispatch` runs the same jobs by hand.
@@ -363,7 +401,7 @@ action, not a build step or a claim that the checkout records live account state
 2. Update the screenshot using [local capture or CI](testing.md#screenshots).
 3. Commit and push intended version/screenshot changes.
 4. Run full validation on the release commit before tagging (with `WINDOWS_CI`
-   not `off`, so both Linux and Windows run), confirm both manual runs are green,
+   and `LINUX_CI` not `off`, so both Linux and Windows run), confirm both manual runs are green,
    and record both run links in the attended release checklist
    ([issue 143](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/143)):
    - (a) Manually dispatch (`workflow_dispatch`) `.gitea/workflows/aislop.yml` on
@@ -402,7 +440,9 @@ Shell contracts that shadow `git`, `dotnet`, `npx` or `curl` with scripts instal
 `ci/fake_executables.py` (`ci/test_fake_executables.py` tests it): LF scripts, bash must resolve every
 fake name into the fake directory first or the test fails, and git discovery stops at the scratch
 directory so a real git can never adopt the enclosing checkout and reach its remote.
-`ci/test_ci_complete_job.py` owns the final-job `needs` inventory. `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
+`ci/test_ci_complete_job.py` owns the final-job `needs` inventory, `ci/test_ci_job_routing.py` the core and satellite
+events, scopes, switches and labels (`ci/workflow_expressions.py` evaluates the workflow conditions), and
+`ci/test_pull_request_checks.py` the behavior of `ci/pull_request_checks.py`. `ci/checkout.py` / `ci/test_checkout.py` own conservative pin detection and
 clean/status failures. `ci/init.py` / `ci/test_init.py` own the post-clean restore and build recipe behind `init.ps1`, `init.sh` and `init.bat`. `ci/verified_tree.py` / `ci/test_verified_tree.py` own the
 verified-tree reuse rule and its fail-open cases. Analyzer settings are in `Directory.Build.props` and
 `.editorconfig`; `.aislop/config.yml`, `.aislop/fork-commit` and

@@ -75,10 +75,21 @@ case "${1:?gate required}" in
         # pull requests, main pushes, merge-train pushes and local runs use it. The nightly run and manual dispatches
         # set CI_TEST_SELECTION=full to run everything.
         case "${CI_TEST_SELECTION:-fast}" in
-            fast) selection=(--filter 'Category!=Slow') ;;
-            full) selection=() ;;
+            fast) speed_filter='Category!=Slow' ;;
+            full) speed_filter='' ;;
             *) echo "CI_TEST_SELECTION must be fast or full, not ${CI_TEST_SELECTION}" >&2; exit 2 ;;
         esac
+        # The core job runs every test any operating system can run, and each satellite job the OsSpecific
+        # category (docs/testing.md); the nightly run, manual dispatches and local runs keep the whole suite.
+        case "${CI_TEST_SCOPE:-all}" in
+            all) scope_filter='' ;;
+            core) scope_filter='Category!=OsSpecific' ;;
+            os-specific) scope_filter='Category=OsSpecific' ;;
+            *) echo "CI_TEST_SCOPE must be all, core or os-specific, not ${CI_TEST_SCOPE}" >&2; exit 2 ;;
+        esac
+        filter=${scope_filter}${scope_filter:+${speed_filter:+&}}${speed_filter}
+        selection=()
+        if [[ -n "$filter" ]]; then selection=(--filter "$filter"); fi
         # vstest.console kills the testhost 100 ms after ending the session, before the
         # Coverlet collector reads the hits files; a module flushed at process exit is cut
         # short (docs/testing.md, Coverage collection). The wait is an upper bound: a

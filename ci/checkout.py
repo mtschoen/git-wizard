@@ -26,6 +26,7 @@ CONTRACT_INPUT_PREFIXES = (
 CONTRACT_INPUT_FILES = frozenset(
     {
         "agents.md",
+        ".pr-crew.toml",
         ".editorconfig",
         ".gitignore",
         "test-report.md",

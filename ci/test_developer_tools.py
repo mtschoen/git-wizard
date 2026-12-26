@@ -1,7 +1,6 @@
 """Contracts for repository developer tools, inventory, and syntax checks."""
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -12,71 +11,10 @@ from pathlib import Path
 from bash_resolution import resolve_bash
 from developer_tools import script_paths, validate_inventory
 from test_ci_complete_job import workflow_jobs
+from workflow_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 SCREENSHOT_STEPS = ("Generate headless screenshot", "Upload screenshot")
-
-
-_EXPRESSION_TOKEN = re.compile(r"\s+|==|!=|&&|\|\||[()]|'[^']*'|[A-Za-z0-9_.-]+")
-
-
-def _expression_tokens(source):
-    tokens, position = [], 0
-    for match in _EXPRESSION_TOKEN.finditer(source):
-        if match.start() != position:
-            raise ValueError(f"Unrecognized token at {position}")
-        position = match.end()
-        if not match.group().isspace():
-            tokens.append(match.group())
-    if position != len(source):
-        raise ValueError(f"Unrecognized token at {position}")
-    return tokens
-
-
-def _evaluate_expression(source, context):
-    tokens, index = _expression_tokens(source), 0
-
-    def primary():
-        nonlocal index
-        if index >= len(tokens):
-            raise ValueError("Unexpected end of expression")
-        token = tokens[index]
-        index += 1
-        if token == "(":
-            value = parse(2)
-            if index >= len(tokens) or tokens[index] != ")":
-                raise ValueError("Expected closing parenthesis")
-            index += 1
-            return value
-        if len(token) >= 2 and token[0] == "'" and token[-1] == "'":
-            return token[1:-1]
-        if token in context:
-            return context[token]
-        raise ValueError(f"Unexpected token or unknown context: {token}")
-
-    def parse(level):
-        nonlocal index
-        left = primary() if level == 0 else parse(level - 1)
-        if level == 0:
-            if index < len(tokens) and tokens[index] in ("==", "!="):
-                operator = tokens[index]
-                index += 1
-                right = primary()
-                return (left == right) if operator == "==" else (left != right)
-            if isinstance(left, bool):
-                return left
-            raise ValueError("Expected comparison")
-        operator = "&&" if level == 1 else "||"
-        while index < len(tokens) and tokens[index] == operator:
-            index += 1
-            right = parse(level - 1)
-            left = (left and right) if operator == "&&" else (left or right)
-        return left
-
-    result = parse(2)
-    if index != len(tokens):
-        raise ValueError("Trailing tokens")
-    return result
 
 
 class DeveloperToolsTests(unittest.TestCase):
@@ -255,9 +193,9 @@ class DeveloperToolsTests(unittest.TestCase):
         for *values, expected in cases:
             context = dict(zip(keys, values))
             with self.subTest(context=context):
-                job_runs = _evaluate_expression(job_if, context)
+                job_runs = evaluate(job_if, context)
                 outcomes = {
-                    name: job_runs and _evaluate_expression(condition, context)
+                    name: job_runs and evaluate(condition, context)
                     for name, condition in zip(names, conditions)
                 }
                 self.assertEqual(dict.fromkeys(names, expected), outcomes)

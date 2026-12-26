@@ -162,6 +162,8 @@ class CoverageDecreaseTests(unittest.TestCase):
         steps = workflow_jobs(self)["publish-report"]["steps"]
         summary = next(step["run"] for step in steps if step.get("id") == "summary")
         publish = steps[-1]["run"]
+        self.assertNotIn("globstar", summary)
+        self.assertNotIn(",,}", summary)
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
             (fixture / "scripts").mkdir()
@@ -169,19 +171,28 @@ class CoverageDecreaseTests(unittest.TestCase):
             (fixture / "summary.sh").write_bytes(summary.encode())
             (fixture / "publish.sh").write_bytes(publish.encode())
             artifacts = fixture / "artifacts"
-            (artifacts / "test-report-linux").mkdir(parents=True)
-            (artifacts / "test-report-linux/result.trx").write_text(
+            (artifacts / "test-report-linux/run-1").mkdir(parents=True)
+            (artifacts / "test-report-linux/run-1/result.trx").write_text(
                 trx_text(1, 0, 0), encoding="utf-8"
             )
-            (artifacts / "test-report-coverage").mkdir()
-            (artifacts / "test-report-coverage/coverage.cobertura.xml").write_text(
+            (artifacts / "test-report-coverage/run-1/guid").mkdir(parents=True)
+            (
+                artifacts / "test-report-coverage/run-1/guid/coverage.cobertura.xml"
+            ).write_text(
                 '<coverage line-rate="0.94" branch-rate="0.90"/>', encoding="utf-8"
+            )
+            (artifacts / "test-report-coverage/run-1/In/HOST").mkdir(parents=True)
+            (
+                artifacts / "test-report-coverage/run-1/In/HOST/coverage.cobertura.xml"
+            ).write_text(
+                '<coverage line-rate="0.01" branch-rate="0.01"/>', encoding="utf-8"
             )
             result = subprocess.run(
                 [resolve_bash(), "-c", REPORT_FRESHNESS_REPLAY],
                 cwd=fixture,
                 env={
                     **os.environ,
+                    "BASH_COMPAT": "3.2",
                     "FIXTURE_PYTHON": Path(sys.executable).as_posix(),
                     "GIT_AUTHOR_NAME": "Fixture",
                     "GIT_AUTHOR_EMAIL": "fixture@example.invalid",

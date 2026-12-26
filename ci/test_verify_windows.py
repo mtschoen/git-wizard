@@ -285,6 +285,27 @@ class VerifyWindowsTests(unittest.TestCase):
                         self.assertNotIn("INJECTED", eval_result.stdout)
                         self.assertEqual(output_path.read_text(encoding="utf-8-sig"), remote_value)
 
+    def test_bash_3_2_compat_doubles_single_quote_delimiters_without_literal_double_quotes(self):
+        remote_value = "a'b\u2018c\u2019d\u201ae\u201bf"
+        expected_assignment = "$remote = 'a''b\u2018\u2018c\u2019\u2019d\u201a\u201ae\u201b\u201bf'"
+        with tempfile.TemporaryDirectory() as stub_directory:
+            stub_path = Path(stub_directory)
+            capture_path = stub_path / "captured.ps1"
+            self._run_verify_windows(
+                stub_path,
+                {
+                    "ssh": "#!/usr/bin/env bash\n"
+                    f'cat > "{capture_path.as_posix()}"\nexit 1\n'
+                },
+                extra_env={
+                    "BASH_COMPAT": "3.2",
+                    "HOST": "operator@example",
+                    "REMOTE": remote_value,
+                },
+            )
+            script = capture_path.read_bytes().decode("utf-8")
+            self.assertIn(expected_assignment, script)
+
 
 if __name__ == "__main__":
     unittest.main()

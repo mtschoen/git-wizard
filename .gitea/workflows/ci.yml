@@ -693,39 +693,39 @@ jobs:
           fi
           timestamp=$(jq -er '.created_at' <<< "$run")
 
-          shopt -s globstar nullglob
+          find_single() {
+            local directory="$1" name="$2" exclude_in="$3" label="$4"
+            local candidate relative lower match="" count=0
+            if [[ -d "$directory" ]]; then
+              while IFS= read -r -d '' candidate; do
+                if [[ "$exclude_in" == true ]]; then
+                  relative=${candidate#"$directory"}
+                  lower=$(printf '%s' "$relative" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+                  if [[ "$lower" == */in/* ]]; then
+                    continue
+                  fi
+                fi
+                match="$candidate"
+                count=$((count + 1))
+              done < <(find "$directory" -type f -name "$name" -print0)
+            fi
+            if [[ "$count" -ne 1 ]]; then
+              echo "Expected exactly one $label" >&2
+              return 1
+            fi
+            printf '%s\n' "$match"
+          }
+
           windows_arguments=(--windows-skipped)
           if [[ "$WINDOWS_RESULT" != skipped ]]; then
-            windows_results=("$RUNNER_TEMP"/test-report-windows/**/*.trx)
-            if [[ ${#windows_results[@]} != 1 || ! -f "${windows_results[0]}" ]]; then
-              echo 'Expected exactly one Windows TRX' >&2
-              exit 1
-            fi
-            windows_coverage=()
-            for candidate in "$RUNNER_TEMP"/test-report-windows-coverage/**/coverage.cobertura.xml; do
-              if [[ -f "$candidate" && ${candidate,,} != */in/* ]]; then
-                windows_coverage+=("$candidate")
-              fi
-            done
-            if [[ ${#windows_coverage[@]} != 1 ]]; then
-              echo 'Expected exactly one Windows Cobertura XML' >&2
-              exit 1
-            fi
-            windows_arguments=(--windows-trx "${windows_results[0]}" --windows-cobertura "${windows_coverage[0]}")
+            windows_trx=$(find_single "$RUNNER_TEMP/test-report-windows" '*.trx' false 'Windows TRX')
+            windows_cobertura=$(find_single "$RUNNER_TEMP/test-report-windows-coverage" 'coverage.cobertura.xml' true 'Windows Cobertura XML')
+            windows_arguments=(--windows-trx "$windows_trx" --windows-cobertura "$windows_cobertura")
           fi
-          linux_results=("$RUNNER_TEMP"/test-report-linux/**/*.trx)
-          coverage_files=()
-          for candidate in "$RUNNER_TEMP"/test-report-coverage/**/coverage.cobertura.xml; do
-            if [[ -f "$candidate" && ${candidate,,} != */in/* ]]; then
-              coverage_files+=("$candidate")
-            fi
-          done
-          if [[ ${#linux_results[@]} != 1 || ! -f "${linux_results[0]}" || ${#coverage_files[@]} != 1 ]]; then
-            echo 'Expected exactly one Linux TRX and one Cobertura XML' >&2
-            exit 1
-          fi
+          linux_trx=$(find_single "$RUNNER_TEMP/test-report-linux" '*.trx' false 'Linux TRX')
+          linux_cobertura=$(find_single "$RUNNER_TEMP/test-report-coverage" 'coverage.cobertura.xml' true 'Linux Cobertura XML')
           python3 scripts/generate_test_report.py "${windows_arguments[@]}" \
-            --linux-trx "${linux_results[0]}" --linux-cobertura "${coverage_files[0]}" \
+            --linux-trx "$linux_trx" --linux-cobertura "$linux_cobertura" \
             --commit "$SOURCE_COMMIT" --run-id "$WORKFLOW_RUN" --generated-at "$timestamp" \
             --output-path "$RUNNER_TEMP/TEST-REPORT.md"
 

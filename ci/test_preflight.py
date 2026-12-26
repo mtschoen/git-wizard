@@ -2,6 +2,7 @@
 
 import io
 import os
+import platform
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +32,10 @@ class PreflightTests(ScratchDirectoryTestCase):
         )
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
 
+    @unittest.skipUnless(
+        platform.system() in ("Windows", "Linux"),
+        "tools/ci-preflight.sh refuses hosts without a matching CI job",
+    )
     def test_all_selected_gates_finish_after_failure(self):
         # A fake dotnet is the executable boundary; the actual dispatcher and
         # shared gate scripts must still run and aggregate their exit statuses.

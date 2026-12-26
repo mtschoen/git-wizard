@@ -258,7 +258,7 @@ public partial class GitWizardRepository
 
         using var repository = new Repository(WorkingDirectory);
         var branch = repository.Branches[branchName];
-        Commands.Checkout(repository, branch.Tip);
+        Commands.Checkout(repository, branch);
     }
 
     /// <summary>

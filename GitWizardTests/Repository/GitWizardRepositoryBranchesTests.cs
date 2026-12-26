@@ -27,6 +27,10 @@ public class GitWizardRepositoryBranchesTests
         {
             Assert.That(library.Head.Tip!.Sha, Is.EqualTo(featureTip),
                 "Checkout must move HEAD to the named branch's tip commit.");
+            Assert.That(library.Info.IsHeadDetached, Is.False,
+                "Checkout must attach HEAD, or the next commit lands on no branch.");
+            Assert.That(library.Head.FriendlyName, Is.EqualTo("feature"),
+                "HEAD must name the branch that was checked out.");
             Assert.That(File.Exists(Path.Combine(fixture.Path, "feature.txt")), Is.True,
                 "The branch's file must be present in the working tree after checkout.");
         }

@@ -122,7 +122,7 @@ public class LiveWatchViewModelCompositionTests
     [Test]
     public async Task CapabilityProbe_WithoutAnOverride_ReportsTheHostsLiveCapability()
     {
-        await using var viewModel = TestViewModels.Create();
+        await using var viewModel = new MainViewModel(new StubUiDispatcher(), new StubUserDialogs(), new StubClipboardService());
 
         var capability = viewModel.LiveWatch.CapabilityProbe();
 

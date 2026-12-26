@@ -290,7 +290,8 @@ the main doubles and fixtures are inventoried below.
 - `RecordingUpdateHandler`: Unified concurrent recording `IUpdateHandler` double with snapshot array properties and optional invocation hooks (`StartingProgress`, `ReportingDiscovery`, `CreatingRepository`, `CompletingRefresh`, etc.).
 - `QueuedUiDispatcher`: Synchronous or queued `IUiDispatcher` supporting manual draining, stepping, and off-UI-thread simulation without background threads.
 - `ThreadedUiDispatcher`: Dedicated-thread FIFO `IUiDispatcher` pumping callbacks for realistic UI-thread affinity and debounce assertions.
-- `TestViewModels`: Centralized factory methods for `MainViewModel` and `SettingsViewModel` with defaults to prevent scattered stub construction.
+- `TestViewModels`: Centralized factory methods for `MainViewModel` and `SettingsViewModel` with defaults to prevent scattered stub construction. Created view models report Live as available on every host; a test of another capability sets `LiveWatch.CapabilityProbe`, and a test that constructs a window assigns `TestViewModels.LiveAvailable` to it.
+- `SimulatedWatchPlatform`: Declares an elevated Windows host to the CLI watch command, so fixtures that drive `--watch` through fake sources pass its platform gate on every host and never reach the sudo relaunch. Fixtures using it are `[NonParallelizable]` and call `Reset` in teardown.
 - `ScriptedVolumeChangeSource`: Unified `IVolumeChangeSource` and `IVolumeScanProgress` double for scripted batch delivery, arm gates, failure simulation, and late subscriber death replay.
 - `FakeFanotifyNative` / `FanotifyMarkCall`: Rich in-memory Linux fanotify native mock supporting initialization, descriptor maps, directory opening, marks, read/poll, and handle resolution.
 - `RootStatuses`: Consistent factory for synthetic `RootStatus` instances with independent `watchSupported` policy.

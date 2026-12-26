@@ -17,7 +17,7 @@ public abstract class ProgramWatchStartupFixture
     [SetUp]
     public void SetUp()
     {
-        VolumeChangeSourceFactory._isElevatedOverride = () => true;
+        SimulatedWatchPlatform.UseElevatedWindows();
         _previousInvokingUser = Environment.GetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable);
         Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, null);
         _sandbox = new LocalFilesSandbox();
@@ -40,7 +40,7 @@ public abstract class ProgramWatchStartupFixture
         finally
         {
             Environment.SetEnvironmentVariable(ElevatedDataFolderOwnership.InvokingUserVariable, _previousInvokingUser);
-            VolumeChangeSourceFactory.ResetToDefaults();
+            SimulatedWatchPlatform.Reset();
         }
     }
 

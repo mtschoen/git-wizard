@@ -65,19 +65,21 @@ public class VolumeChangeSourceFactoryTests
     [Category("OsSpecific")]
     public async Task Create_Default_ReturnsPlatformSpecificSource()
     {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+        {
+            Assert.Throws<PlatformNotSupportedException>(() => VolumeChangeSourceFactory.Create());
+            return;
+        }
+
         await using var source = VolumeChangeSourceFactory.Create();
 
         if (OperatingSystem.IsWindows())
         {
             Assert.That(source.GetType().Name, Is.EqualTo("IndexVolumeChangeSource"));
         }
-        else if (OperatingSystem.IsLinux())
-        {
-            Assert.That(source.GetType().Name, Is.EqualTo("FanotifyVolumeChangeSource"));
-        }
         else
         {
-            Assert.Ignore("Unsupported platform.");
+            Assert.That(source.GetType().Name, Is.EqualTo("FanotifyVolumeChangeSource"));
         }
     }
 

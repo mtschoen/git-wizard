@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
 using GitWizard.Watch;
+using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 using GitWizardUI.Views;
 
@@ -15,6 +16,7 @@ public class MainWindowLiveTests
     {
         var window = new MainWindow();
         var viewModel = (MainViewModel)window.DataContext!;
+        viewModel.LiveWatch.CapabilityProbe = TestViewModels.LiveAvailable;
         var button = window.FindControl<Button>("LiveButton");
 
         Assert.That(button, Is.Not.Null);

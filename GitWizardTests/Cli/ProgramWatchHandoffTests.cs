@@ -1,6 +1,5 @@
 using GitWizard;
 using GitWizard.CLI;
-using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLibTestExtensions;
 
@@ -15,7 +14,7 @@ public class ProgramWatchHandoffTests
     [SetUp]
     public void SetUp()
     {
-        VolumeChangeSourceFactory._isElevatedOverride = () => true;
+        SimulatedWatchPlatform.UseElevatedWindows();
         _sandbox = new LocalFilesSandbox();
     }
 
@@ -25,7 +24,7 @@ public class ProgramWatchHandoffTests
         GitWizardLog.VerboseMode = false;
         GitWizardLog.SilentMode = true;
         _sandbox?.Dispose();
-        VolumeChangeSourceFactory.ResetToDefaults();
+        SimulatedWatchPlatform.Reset();
     }
 
     [Test]

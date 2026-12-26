@@ -1,5 +1,4 @@
 using System.Runtime.ExceptionServices;
-using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 
@@ -64,11 +63,11 @@ public class CliDiscoveryRoutingTests
     [SetUp]
     public void SetUp()
     {
-        VolumeChangeSourceFactory._isElevatedOverride = () => true;
+        SimulatedWatchPlatform.UseElevatedWindows();
     }
 
     [TearDown]
-    public void TearDown() => VolumeChangeSourceFactory.ResetToDefaults();
+    public void TearDown() => SimulatedWatchPlatform.Reset();
 
     [Test]
     public void MappingFailure_RestoresSandbox()

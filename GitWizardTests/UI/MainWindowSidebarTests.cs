@@ -3,6 +3,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using GitWizardTests.TestSupport;
 using GitWizardUI.ViewModels;
 using GitWizardUI.Views;
 
@@ -157,6 +158,7 @@ public class MainWindowSidebarTests
     {
         var window = new MainWindow();
         var viewModel = (MainViewModel)window.DataContext!;
+        viewModel.LiveWatch.CapabilityProbe = TestViewModels.LiveAvailable;
         viewModel.Refresh.IsRefreshing = true;
         var button = window.FindControl<Button>("LiveButton")!;
 

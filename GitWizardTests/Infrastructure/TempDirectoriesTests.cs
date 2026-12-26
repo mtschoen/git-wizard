@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GitWizard;
 using GitWizardTests.TestSupport;
 
@@ -106,5 +107,128 @@ public class TempDirectoriesTests
         // the same roots the check captures.
         var underTemp = Path.Combine(TempDirectory.SystemTempPath, "gw-temp-check", "repo");
         Assert.That(TempDirectories.IsTempPath(underTemp), Is.True);
+    }
+
+    [Test]
+    public void BuildTempRoots_ResolvesLinkedPosixTempRootsAndMatchesResolvedCandidates()
+    {
+        var links = new Dictionary<string, string>(StringComparer.Ordinal) { ["/var"] = "private/var", ["/tmp"] = "private/tmp" };
+        var roots = TempDirectories.BuildTempRoots(["/var/folders/x/T/"], path => links.GetValueOrDefault(path));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(TempDirectories.IsTempPath("/private/var/folders/x/T/repo", roots), Is.True);
+            Assert.That(TempDirectories.IsTempPath("/var/folders/x/T/repo", roots), Is.True);
+            Assert.That(TempDirectories.IsTempPath("/private/tmp/repo", roots), Is.True);
+            Assert.That(TempDirectories.IsTempPath("/tmp/repo", roots), Is.True);
+            Assert.That(TempDirectories.IsTempPath("/private/var/other/repo", roots), Is.False);
+        }
+    }
+
+    [Test]
+    public void BuildTempRoots_SkipsNonFullyQualifiedValuesBeforeResolvingLinks()
+    {
+        var queriedPaths = new List<string>();
+        var roots = TempDirectories.BuildTempRoots(["var/folders/x/T/", "./tmp", "   ", @"C:\Temp"], path => { queriedPaths.Add(path); return null; });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(queriedPaths, Is.EqualTo(["/tmp"]));
+            Assert.That(TempDirectories.IsTempPath("/var/folders/x/T/repo", roots), Is.False);
+            Assert.That(TempDirectories.IsTempPath("/tmp/repo", roots), Is.True);
+        }
+    }
+
+    [Test]
+    public void ExpandTempRootPaths_NullResolverYieldsRawOnlyAndResolverYieldsRawAndResolved()
+    {
+        var rawOnly = TempDirectories.ExpandTempRootPaths(["/var/folders/x/T/", @"C:\Temp"], null).ToArray();
+        var resolved = TempDirectories.ExpandTempRootPaths(["/var/folders/x/T/", "relative/tmp", @"C:\Temp"], path => $"/private{path.TrimEnd('/')}").ToArray();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(rawOnly, Is.EqualTo(["/var/folders/x/T/", @"C:\Temp", "/tmp"]));
+            Assert.That(resolved, Is.EqualTo(["/var/folders/x/T/", "/private/var/folders/x/T", "relative/tmp", @"C:\Temp", "/tmp", "/private/tmp"]));
+        }
+    }
+
+    [Test, Category("OsSpecific")]
+    public void ExpandConcretePaths_ResolvesLinkedTempDirectoryOutsideWindows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Symbolic link resolution applies to POSIX paths.");
+        }
+
+        using var temp = new TempDirectory("gw-temp-link-");
+        var root = Directory.CreateDirectory(Path.Combine(temp.Path, "root")).FullName;
+        var tmpdir = Directory.CreateDirectory(Path.Combine(root, "tmpdir")).FullName;
+        var link = Path.Combine(temp.Path, "link");
+        Directory.CreateSymbolicLink(link, root);
+        var previousTmpDir = Environment.GetEnvironmentVariable("TMPDIR");
+        var previousOverride = TempDirectories.IsTempPathOverride;
+        try
+        {
+            Environment.SetEnvironmentVariable("TMPDIR", Path.Combine(link, "tmpdir") + "/");
+            TempDirectories.IsTempPathOverride = _ => true;
+            Assert.That(TempDirectories.ExpandConcretePaths(root), Does.Contain(SearchPaths.ResolveOnDiskPath(tmpdir)));
+        }
+        finally
+        {
+            TempDirectories.IsTempPathOverride = previousOverride;
+            Environment.SetEnvironmentVariable("TMPDIR", previousTmpDir);
+        }
+    }
+
+    [Test, Category("OsSpecific")]
+    public async Task CliScanOnly_ExcludesRepositoryUnderLinkedTmpDirOutsideWindows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Symbolic link resolution applies to POSIX paths.");
+        }
+
+        var baseDirectory = TestUtilities.DefaultHome;
+        Assume.That(baseDirectory, Is.Not.Null.And.Not.Empty);
+        var scratch = Path.Combine(baseDirectory!, $"gw-linked-tmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            var resolvedScratch = WatchPath.Parse(SearchPaths.ResolveOnDiskPath(scratch));
+            var resolvedTmp = WatchPath.Parse(SearchPaths.ResolveOnDiskPath("/tmp"));
+            Assume.That(
+                resolvedScratch.IsUnderOrEqual(WatchPath.Parse("/tmp")) || resolvedScratch.IsUnderOrEqual(resolvedTmp),
+                Is.False,
+                "Scratch root must live outside /tmp so /tmp does not opt the entire search root in.");
+
+            var root = Directory.CreateDirectory(Path.Combine(scratch, "root")).FullName;
+            Directory.CreateDirectory(Path.Combine(root, "tmpdir", "repo", ".git"));
+            var controlRepo = Directory.CreateDirectory(Path.Combine(root, "control", "repo")).FullName;
+            Directory.CreateDirectory(Path.Combine(controlRepo, ".git"));
+            var link = Path.Combine(scratch, "link");
+            Directory.CreateSymbolicLink(link, root);
+            var configPath = Path.Combine(scratch, "config.json");
+            var resolvedRoot = SearchPaths.ResolveOnDiskPath(root);
+            await File.WriteAllTextAsync(
+                configPath,
+                JsonSerializer.Serialize(new Dictionary<string, string[]> { ["SearchPaths"] = [resolvedRoot] }),
+                TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
+            var home = Directory.CreateDirectory(Path.Combine(scratch, "home")).FullName;
+
+            var (exitCode, standardOutput, standardError) = await CliProcess.RunCliWithEnvironmentAsync(
+                new Dictionary<string, string?> { ["GITWIZARD_HOME"] = home, ["TMPDIR"] = Path.Combine(link, "tmpdir") + "/", ["TEMP"] = null, ["TMP"] = null },
+                "--scan-only", "--no-mft", "--config-path", configPath).ConfigureAwait(false);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(0), standardError);
+                Assert.That(standardOutput, Does.Contain(SearchPaths.ResolveOnDiskPath(controlRepo)));
+                Assert.That(standardOutput, Does.Not.Contain("tmpdir/repo"));
+            }
+        }
+        finally
+        {
+            TempDirectory.DeleteTree(scratch);
+        }
     }
 }

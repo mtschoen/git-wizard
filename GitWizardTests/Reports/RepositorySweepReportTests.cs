@@ -21,8 +21,58 @@ public class RepositorySweepReportTests
             Assert.That(item.Path, Is.EqualTo(fixture.Path));
             Assert.That(item.DirtyTrackedFiles, Is.Empty);
             Assert.That(item.UnpushedBranches, Is.Empty);
+            Assert.That(item.DetachedHeadCommitCount, Is.Zero);
             Assert.That(item.StashCount, Is.Zero);
             Assert.That(item.Error, Is.Null);
+        }
+    }
+
+    [TestCase(0, TestName = "Scan_DetachedHeadOnPushedCommit_ReportsNoDetachedCommits_Issue1282")]
+    [TestCase(2, TestName = "Scan_DetachedHeadCommits_AreReported_Issue1282")]
+    public void Scan_DetachedHead_CountsCommitsAbsentFromEveryRemote(int detachedCommits)
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        fixture.DetachHead();
+        for (var index = 0; index < detachedCommits; index++)
+        {
+            fixture.AppendCommit($"detached-{index}.txt");
+        }
+
+        var item = RepositorySweepReport.Scan([fixture.Path]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.DetachedHeadCommitCount, Is.EqualTo(detachedCommits));
+            Assert.That(item.UnpushedBranches, Is.Empty);
+            Assert.That(item.Error, Is.Null);
+        }
+    }
+
+    [Test]
+    public void Scan_BareRepository_ReportsBranchesAndStashes_Issue1290()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddOriginRemoteAndPush();
+        fixture.CommitOnNewBranch("feature/local", "feature.txt");
+        fixture.ModifyTrackedFile("README.md");
+        fixture.StashTrackedChanges();
+        using (var repository = new Repository(fixture.Path))
+        {
+            repository.Config.Set("core.bare", true);
+        }
+
+        var barePath = Path.Combine(fixture.Path, ".git");
+        var item = RepositorySweepReport.Scan([barePath]).Repositories.Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Error, Is.Null);
+            Assert.That(item.DirtyTrackedFiles, Is.Empty);
+            Assert.That(item.UnpushedBranches.Select(branch => (branch.Name, branch.CommitCount)),
+                Is.EqualTo([("feature/local", 1)]));
+            Assert.That(item.DetachedHeadCommitCount, Is.Zero);
+            Assert.That(item.StashCount, Is.EqualTo(1));
         }
     }
 
@@ -355,6 +405,7 @@ public class RepositorySweepReportTests
             Assert.That(invalidItem.Error, Is.Not.Empty);
             Assert.That(invalidItem.DirtyTrackedFiles, Is.Empty);
             Assert.That(invalidItem.UnpushedBranches, Is.Empty);
+            Assert.That(invalidItem.DetachedHeadCommitCount, Is.Zero);
             Assert.That(invalidItem.StashCount, Is.Zero);
         }
     }

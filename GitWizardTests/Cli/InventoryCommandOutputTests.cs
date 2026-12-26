@@ -101,8 +101,8 @@ public class InventoryCommandOutputTests
         return command switch
         {
             "sweep" => minified
-                ? $"{{\"Path\":{jsonPath},\"DirtyTrackedFiles\":[],\"UnpushedBranches\":[{{\"Name\":\"feature\",\"CommitCount\":1}},{{\"Name\":\"main\",\"CommitCount\":1}}],\"StashCount\":0}}"
-                : $"    {{\n      \"Path\": {jsonPath},\n      \"DirtyTrackedFiles\": [],\n      \"UnpushedBranches\": [\n        {{\n          \"Name\": \"feature\",\n          \"CommitCount\": 1\n        }},\n        {{\n          \"Name\": \"main\",\n          \"CommitCount\": 1\n        }}\n      ],\n      \"StashCount\": 0\n    }}".ReplaceLineEndings(),
+                ? $"{{\"Path\":{jsonPath},\"DirtyTrackedFiles\":[],\"UnpushedBranches\":[{{\"Name\":\"feature\",\"CommitCount\":1}},{{\"Name\":\"main\",\"CommitCount\":1}}],\"DetachedHeadCommitCount\":0,\"StashCount\":0}}"
+                : $"    {{\n      \"Path\": {jsonPath},\n      \"DirtyTrackedFiles\": [],\n      \"UnpushedBranches\": [\n        {{\n          \"Name\": \"feature\",\n          \"CommitCount\": 1\n        }},\n        {{\n          \"Name\": \"main\",\n          \"CommitCount\": 1\n        }}\n      ],\n      \"DetachedHeadCommitCount\": 0,\n      \"StashCount\": 0\n    }}".ReplaceLineEndings(),
             "tags" => minified
                 ? $"{{\"Path\":{jsonPath},\"Tags\":[{{\"Name\":\"v1\",\"CommitSha\":\"ee7e7ed97cd4a41ba4011da4b6d5038d2681f7de\",\"ExistsOnRemote\":false,\"Remotes\":[]}}]}}"
                 : $"    {{\n      \"Path\": {jsonPath},\n      \"Tags\": [\n        {{\n          \"Name\": \"v1\",\n          \"CommitSha\": \"ee7e7ed97cd4a41ba4011da4b6d5038d2681f7de\",\n          \"ExistsOnRemote\": false,\n          \"Remotes\": []\n        }}\n      ]\n    }}".ReplaceLineEndings(),

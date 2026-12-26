@@ -39,8 +39,22 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         try
         {
             using var repository = openRepository(path);
-            item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository, readGitStatus);
-            item.UnpushedBranches = CollectUnpushedBranches(repository);
+            // A bare repository has no working tree, but its branches and stashes still need the audit.
+            if (!repository.Info.IsBare)
+            {
+                item.DirtyTrackedFiles = CollectDirtyTrackedFiles(repository, readGitStatus);
+            }
+
+            var remoteTips = repository.Branches
+                .Where(branch => branch.IsRemote && branch.Tip != null)
+                .Select(branch => branch.Tip)
+                .ToList();
+            item.UnpushedBranches = CollectUnpushedBranches(repository, remoteTips);
+            if (repository.Info.IsHeadDetached && repository.Head.Tip is { } headTip)
+            {
+                item.DetachedHeadCommitCount = CountCommitsOnNoRemote(repository, headTip, remoteTips);
+            }
+
             item.StashCount = repository.Stashes.Count();
         }
         catch (Exception exception)
@@ -124,23 +138,23 @@ public sealed partial class RepositorySweepReport : IPartialDiscoveryReport
         GitCli.RunStatus(repository, "--no-optional-locks", "status", "--porcelain=v1", "-z",
             "--renames", "--untracked-files=no");
 
-    static List<UnpushedBranchInfo> CollectUnpushedBranches(Repository repository)
+    static int CountCommitsOnNoRemote(Repository repository, Commit tip, List<Commit> remoteTips)
     {
-        var remoteTips = repository.Branches
-            .Where(branch => branch.IsRemote && branch.Tip != null)
-            .Select(branch => branch.Tip)
-            .ToList();
+        var filter = new CommitFilter { IncludeReachableFrom = tip };
+        if (remoteTips.Count > 0)
+        {
+            filter.ExcludeReachableFrom = remoteTips;
+        }
 
+        return repository.Commits.QueryBy(filter).Count();
+    }
+
+    static List<UnpushedBranchInfo> CollectUnpushedBranches(Repository repository, List<Commit> remoteTips)
+    {
         var branches = new List<UnpushedBranchInfo>();
         foreach (var branch in repository.Branches.Where(branch => !branch.IsRemote && branch.Tip != null))
         {
-            var filter = new CommitFilter { IncludeReachableFrom = branch.Tip };
-            if (remoteTips.Count > 0)
-            {
-                filter.ExcludeReachableFrom = remoteTips;
-            }
-
-            var commitCount = repository.Commits.QueryBy(filter).Count();
+            var commitCount = CountCommitsOnNoRemote(repository, branch.Tip, remoteTips);
             if (commitCount > 0)
             {
                 branches.Add(new UnpushedBranchInfo
@@ -161,6 +175,7 @@ public sealed class RepositorySweepItem
     public string Path { get; set; } = string.Empty;
     public List<string> DirtyTrackedFiles { get; set; } = [];
     public List<UnpushedBranchInfo> UnpushedBranches { get; set; } = [];
+    public int DetachedHeadCommitCount { get; set; }
     public int StashCount { get; set; }
     public string? Error { get; set; }
 }

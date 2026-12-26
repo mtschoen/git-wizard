@@ -330,7 +330,7 @@ only narrows which repositories it lists.
 
 ## Repository sweep output (`--sweep`)
 
-The automation-focused sweep is a separate contract from the cached report above. Its schema version starts at `1.0`, and its arrays plus `StashCount` are always serialized even when empty or zero.
+The automation-focused sweep is a separate contract from the cached report above. Its schema version starts at `1.0`, and its arrays, `DetachedHeadCommitCount` and `StashCount` are always serialized even when empty or zero.
 
 ```json
 {
@@ -342,6 +342,7 @@ The automation-focused sweep is a separate contract from the cached report above
       "UnpushedBranches": [
         { "Name": "feature/local", "CommitCount": 2 }
       ],
+      "DetachedHeadCommitCount": 0,
       "StashCount": 1
     }
   ]
@@ -353,10 +354,11 @@ The automation-focused sweep is a separate contract from the cached report above
 | `SchemaVersion` | `string` | Sweep contract version, currently `"1.0"` |
 | `Repositories` | `RepositorySweepItem[]` | Path-sorted repository results |
 | `Path` | `string` | Repository path supplied by explicit paths or fresh discovery |
-| `DirtyTrackedFiles` | `string[]` | Path-sorted staged or unstaged tracked changes; untracked files are excluded |
+| `DirtyTrackedFiles` | `string[]` | Path-sorted staged or unstaged tracked changes; untracked files are excluded. Always empty for a bare repository, which has no working tree |
 | `UnpushedBranches` | `UnpushedBranchInfo[]` | Local branches reaching commits absent from every local remote-tracking ref |
 | `Name` | `string` | Local branch name |
 | `CommitCount` | `int` | Commits reachable from this branch and no remote-tracking ref |
+| `DetachedHeadCommitCount` | `int` | Commits reachable from a detached HEAD and no remote-tracking ref, including any that a local branch also reaches. 0 when HEAD is on a branch |
 | `StashCount` | `int` | Entries under `refs/stash` |
 | `Error` | `string` | Optional repository-local scan error; other repositories are still reported |
 

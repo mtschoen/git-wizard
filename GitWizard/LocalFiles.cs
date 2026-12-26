@@ -74,6 +74,8 @@ public static partial class LocalFiles
             {
                 File.Delete(cachedReportPath);
             }
+
+            GitWizardReport.ResetCachedReport();
         }
         catch (Exception exception)
         {

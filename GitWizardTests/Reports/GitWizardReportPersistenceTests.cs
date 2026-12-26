@@ -137,6 +137,38 @@ public class GitWizardReportPersistenceTests
     }
 
     [Test]
+    public async Task SaveAsync_ToCachedReportPath_InvalidatesInMemoryCache_WhileOtherPathDoesNot()
+    {
+        var cachedPath = GitWizardReport.GetCachedReportPath();
+        var initial = new GitWizardReport();
+        initial.Repositories["/repo/initial"] = new GitWizardRepository("/repo/initial");
+        await initial.SaveAsync(cachedPath);
+
+        var loaded = await GitWizardReport.GetCachedReportAsync();
+        Assert.That(loaded, Is.Not.Null);
+
+        var otherReport = new GitWizardReport();
+        otherReport.Repositories["/repo/other"] = new GitWizardRepository("/repo/other");
+        await otherReport.SaveAsync(Path.Combine(_tempRoot!, "other-report.json"));
+
+        var afterOtherSave = await GitWizardReport.GetCachedReportAsync();
+        Assert.That(afterOtherSave, Is.SameAs(loaded),
+            "Saving to a non-cache path must not invalidate the cached report.");
+
+        var updated = new GitWizardReport();
+        updated.Repositories["/repo/updated"] = new GitWizardRepository("/repo/updated");
+        await updated.SaveAsync(cachedPath);
+
+        var afterCacheSave = await GitWizardReport.GetCachedReportAsync();
+        Assert.That(afterCacheSave, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(afterCacheSave, Is.Not.SameAs(loaded));
+            Assert.That(afterCacheSave!.Repositories.Keys, Is.EqualTo(["/repo/updated"]));
+        }
+    }
+
+    [Test]
     public async Task SaveAsync_CreatesDirectoryIfNeeded()
     {
         var report = new GitWizardReport();

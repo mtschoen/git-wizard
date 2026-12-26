@@ -110,6 +110,22 @@ public class LocalFilesCacheGuardTests
     }
 
     [Test]
+    public async Task ClearCache_InvalidatesInMemoryCachedReport()
+    {
+        var report = new GitWizardReport();
+        report.Repositories["/repo/cached"] = new GitWizardRepository("/repo/cached");
+        await report.SaveAsync(GitWizardReport.GetCachedReportPath());
+
+        var loaded = await GitWizardReport.GetCachedReportAsync();
+        Assert.That(loaded, Is.Not.Null);
+
+        LocalFiles.ClearCache();
+
+        var afterClear = await GitWizardReport.GetCachedReportAsync();
+        Assert.That(afterClear, Is.Null);
+    }
+
+    [Test]
     public void DeleteAbsentRootSucceeds()
     {
         var root = LocalFiles.GetLocalFilesPath();

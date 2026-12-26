@@ -361,16 +361,31 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             }
             _statusHeader.LastRefreshMessage = refreshMsg;
 
-            // Only a publishable discovery may replace the cached list; an unusable or partial
-            // outcome leaves the coordinator's reconciled list (and the prior entries) intact.
-            if (repositoryPaths == null && publishable)
+            if (publishable)
             {
-                // Finish publication even if refresh is cancelled. An interrupted save leaves the previous list intact.
-                await LocalFiles.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None).ConfigureAwait(false);
+                await SavePublishedCacheAsync(report, repositoryPaths == null, renamedOldPaths).ConfigureAwait(false);
             }
 
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);
         });
+
+    static async Task SavePublishedCacheAsync(GitWizardReport report, bool saveRepositoryList,
+        HashSet<string> renamedOldPaths)
+    {
+        foreach (var oldPath in renamedOldPaths)
+        {
+            report.Repositories.Remove(oldPath);
+        }
+
+        // Finish publication even if refresh is cancelled. An interrupted save leaves the previous cache intact.
+        if (saveRepositoryList)
+        {
+            await LocalFiles.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
+        await report.SaveAsync(GitWizardReport.GetCachedReportPath(), CancellationToken.None).ConfigureAwait(false);
+    }
 
     internal GitWizardReportOptions CreateReportOptions(bool fetchRemotes, bool rebuild) =>
         new()

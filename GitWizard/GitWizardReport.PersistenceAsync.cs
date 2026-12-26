@@ -132,9 +132,19 @@ public partial class GitWizardReport
         cancellationToken.ThrowIfCancellationRequested();
         SchemaVersion = CurrentSchemaVersion;
         var snapshot = CreateSerializationNode();
-        return WriteAtomicAsync(path,
+        return SaveCoreAsync(path, snapshot, cancellationToken);
+    }
+
+    static async Task SaveCoreAsync(string path, JsonObject snapshot, CancellationToken cancellationToken)
+    {
+        await WriteAtomicAsync(path,
             (stream, token) => WriteSerializationNodeAsync(stream, snapshot, token),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (global::GitWizard.SearchPaths.PathComparer.Equals(
+                Path.GetFullPath(path), Path.GetFullPath(GetCachedReportPath())))
+        {
+            ResetCachedReport();
+        }
     }
 
     internal static Task WriteAtomicAsync(string path, string jsonText, CancellationToken cancellationToken)

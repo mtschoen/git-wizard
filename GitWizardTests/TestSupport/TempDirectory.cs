@@ -1,3 +1,5 @@
+using GitWizard;
+
 namespace GitWizardTests.TestSupport;
 
 /// <summary>
@@ -18,6 +20,30 @@ sealed class TempDirectory : IDisposable
 
     /// <summary>The directory that holds every <see cref="TempDirectory"/> of this test process.</summary>
     public static string RunRoot => RunRootPath.Value;
+
+    /// <summary>
+    /// Points this process's TMPDIR at the physical temp folder. The product reports resolved paths, so a
+    /// path built from a linked temp folder (macOS reaches its own through the /var link) would never match.
+    /// Changing the variable covers every reader: the runtime, the product and child processes.
+    /// </summary>
+    internal static void UsePhysicalSystemTempPath()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var configured = System.IO.Path.TrimEndingDirectorySeparator(SystemTempPath);
+        var physical = ResolvePhysicalPath(configured);
+        if (!string.Equals(configured, physical, StringComparison.Ordinal))
+        {
+            Environment.SetEnvironmentVariable("TMPDIR", physical);
+        }
+    }
+
+    internal static string ResolvePhysicalPath(string path) =>
+        SearchPaths.ResolveSymbolicLinks(
+            path, candidate => new DirectoryInfo(candidate).LinkTarget, Environment.CurrentDirectory);
 
     internal static void EnsureWindowsTempPathBudget() =>
         EnsureWindowsTempPathBudget(SystemTempPath, OperatingSystem.IsWindows());

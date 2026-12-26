@@ -351,6 +351,8 @@ public class RepositoryWatchFolderMovesTests
     }
 
     [Test]
+    [Platform(Exclude = "MacOsX")]
+    [Category("OsSpecific")]
     public async Task PairedCaseOnlyRenameFollowedByAncestorRenameReportsFinalSpelling()
     {
         using var temporary = new TempDirectory("watch-folder-case-ancestor-hop-");

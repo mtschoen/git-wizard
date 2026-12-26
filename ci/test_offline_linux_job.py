@@ -319,7 +319,7 @@ internal static class WallClockProbe
 
     def test_inspection_release_restore_preserves_tracked_lock_files(self):
         with tempfile.TemporaryDirectory() as directory:
-            scratch = Path(directory)
+            scratch = Path(directory).resolve()
             expected_locks = copy_restore_fixture(scratch)
             release_properties = inspection_restore_properties()
             for project in INSPECTION_CONSUMERS:

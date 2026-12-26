@@ -49,6 +49,9 @@ public class ProgramWatchTests
     [Test]
     public async Task RunWatchAsync_UnelevatedLinuxWithInvalidRoot_RefusesWithoutDiscovery()
     {
+        // A repository list left in the shared data folder would supply a retained root and reach sudo.
+        using var localFiles = new LocalFilesSandbox();
+        using var emptySearchPath = new ExecutableSearchPathOverride(localFiles.Path);
         Program._isWindows = () => false;
         Program._isLinux = () => true;
         VolumeChangeSourceFactory._isElevatedOverride = () => false;

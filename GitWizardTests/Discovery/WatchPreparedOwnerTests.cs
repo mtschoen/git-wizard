@@ -154,7 +154,7 @@ public class WatchPreparedOwnerTests
     {
         await using var fixture = new IndexOwnerFixture();
         await fixture.StartAsync();
-        var retainedRoot = Path.Combine(Path.GetTempPath(), "git-wizard-watch-prepared-owner-opening");
+        var retainedRoot = Path.Combine(TempDirectory.SystemTempPath, "git-wizard-watch-prepared-owner-opening");
         var request = new DiscoveryRequest(
             new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, [retainedRoot]);
         var progress = new ThrowingProgress(WatchStartupPhase.Opening);
@@ -183,7 +183,7 @@ public class WatchPreparedOwnerTests
             CandidateExists = (_, _) => false,
             CreateLinuxSource = () => throw new AssertionException("Windows watch must not create a Linux source.")
         });
-        var retainedRoot = Path.Combine(Path.GetTempPath(), "git-wizard-watch-prepared-owner-open-failure");
+        var retainedRoot = Path.Combine(TempDirectory.SystemTempPath, "git-wizard-watch-prepared-owner-open-failure");
         var request = new DiscoveryRequest(
             new GitWizardConfiguration(), DiscoveryPurpose.Watch, false, false, [retainedRoot]);
 

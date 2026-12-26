@@ -37,6 +37,36 @@ sealed class TempDirectoryTests
     }
 
     [Test]
+    [Platform(Exclude = "Win")]
+    [Category("OsSpecific")]
+    public void RunRoot_HasNoSymbolicLinkInAnyComponent()
+    {
+        var linkedComponents = new List<string>();
+        for (var directory = new DirectoryInfo(TempDirectory.RunRoot); directory is not null; directory = directory.Parent)
+        {
+            if (directory.LinkTarget is not null)
+            {
+                linkedComponents.Add(directory.FullName);
+            }
+        }
+
+        Assert.That(linkedComponents, Is.Empty);
+    }
+
+    [Test]
+    [Platform(Exclude = "Win")]
+    [Category("OsSpecific")]
+    public void ResolvePhysicalPath_ResolvesALinkedAncestor()
+    {
+        using var temporary = new TempDirectory();
+        var physical = Directory.CreateDirectory(Path.Combine(temporary.Path, "physical", "child")).FullName;
+        var alias = Path.Combine(temporary.Path, "alias");
+        Directory.CreateSymbolicLink(alias, Path.Combine(temporary.Path, "physical"));
+
+        Assert.That(TempDirectory.ResolvePhysicalPath(Path.Combine(alias, "child")), Is.EqualTo(physical));
+    }
+
+    [Test]
     public void EnsureWindowsTempPathBudget_RejectsOverBudgetWindowsRootOnly()
     {
         var atLimit = @"C:\" + new string('a', TempDirectory.WindowsMaxTempRootLength - 3);

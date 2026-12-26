@@ -245,8 +245,9 @@ public static partial class Pruner
         "'" + (value ?? string.Empty).Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     /// <summary>
-    /// Canonical refs of branches checked out in any worktree of the repository, or null when git
-    /// could not list worktrees (callers then refuse to delete any branch).
+    /// Canonical refs of branches checked out in any worktree of the repository, including those a
+    /// stopped rebase or a running bisect will return to. Null when git could not list worktrees or
+    /// such state could not be read (callers then refuse to delete any branch).
     /// </summary>
     static HashSet<string>? WorktreeBranches(Repository repository)
     {
@@ -257,10 +258,112 @@ public static partial class Pruner
         }
 
         const string prefix = "branch ";
-        return result.Output
+        var branches = result.Output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
             .Select(line => line[prefix.Length..])
             .ToHashSet(StringComparer.Ordinal);
+        return TryAddOperationBranches(repository, branches) ? branches : null;
+    }
+
+    // git lists a worktree that is mid-rebase or mid-bisect as detached, and update-ref -d does not
+    // refuse its branch the way git branch -D does, so the state files are read directly.
+    static bool TryAddOperationBranches(Repository repository, HashSet<string> branches)
+    {
+        try
+        {
+            var commonDirectory = SharedGitDirectories.ResolveCommonDirectory(repository).Path;
+            foreach (var gitDirectory in LinkedGitDirectories(commonDirectory).Prepend(commonDirectory))
+            {
+                AddRebaseBranch(Path.Combine(gitDirectory, "rebase-merge", "head-name"), branches);
+                AddRebaseBranch(Path.Combine(gitDirectory, "rebase-apply", "head-name"), branches);
+                AddUpdateRefsBranches(Path.Combine(gitDirectory, "rebase-merge", "update-refs"), branches);
+                AddBisectBranch(Path.Combine(gitDirectory, "BISECT_START"), branches);
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            GitWizardLog.Log($"Cannot tell which branches a rebase or bisect holds, deleting none: {exception.Message}", GitWizardLog.LogType.Warning);
+            return false;
+        }
+    }
+
+    static string[] LinkedGitDirectories(string commonDirectory)
+    {
+        try
+        {
+            return Directory.GetDirectories(Path.Combine(commonDirectory, "worktrees"));
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+    }
+
+    // Null only when the file is absent; any other failure to read it propagates.
+    static string? ReadStateFile(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path).Trim();
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    static void AddRebaseBranch(string path, HashSet<string> branches)
+    {
+        var headName = ReadStateFile(path);
+        if (headName is null or "detached HEAD")
+        {
+            return;
+        }
+
+        if (!headName.StartsWith("refs/", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"Unrecognized content in {path}");
+        }
+
+        branches.Add(headName);
+    }
+
+    // Three lines per ref: its name, the old object id and the new one.
+    static void AddUpdateRefsBranches(string path, HashSet<string> branches)
+    {
+        var content = ReadStateFile(path);
+        if (string.IsNullOrEmpty(content))
+        {
+            return;
+        }
+
+        var lines = content.Split('\n', StringSplitOptions.TrimEntries);
+        var names = lines.Where((_, index) => index % 3 == 0).ToList();
+        if (lines.Length % 3 != 0 || !names.TrueForAll(name => name.StartsWith("refs/", StringComparison.Ordinal)))
+        {
+            throw new InvalidDataException($"Unrecognized content in {path}");
+        }
+
+        branches.UnionWith(names);
+    }
+
+    // BISECT_START holds the short branch name, or a commit id when the bisect began detached.
+    static void AddBisectBranch(string path, HashSet<string> branches)
+    {
+        var start = ReadStateFile(path);
+        if (start == null)
+        {
+            return;
+        }
+
+        if (start.Length == 0 || start.Any(char.IsWhiteSpace))
+        {
+            throw new InvalidDataException($"Unrecognized content in {path}");
+        }
+
+        branches.Add($"refs/heads/{start}");
     }
 }

@@ -478,7 +478,7 @@ The automation-focused sweep is a separate contract from the cached report above
 
 ## Prune output (`prune`)
 
-`git-wizard prune` uses the same base-branch resolution and merge tiers as `branches`. It is a dry run unless `--apply` is passed. `--branches` / `--stashes` limit it to one kind; neither means both. With `--apply` it deletes merged branches and drops merged stashes. Linked worktrees are handled once with their main checkout.
+`git-wizard prune` uses the same base-branch resolution and merge tiers as `branches`. It is a dry run unless `--apply` is passed. `--branches` / `--stashes` limit it to one kind; neither means both. With `--apply` it deletes merged branches and drops merged stashes. Linked worktrees are handled once with their main checkout. A branch that a stopped rebase (including the refs `--update-refs` will move) or a running bisect will return to counts as checked out.
 
 ```json
 {
@@ -509,7 +509,7 @@ The automation-focused sweep is a separate contract from the cached report above
 | `Sha` | `string` | Inspected branch tip or stash commit SHA, empty when unavailable |
 | `MergedBy` | `string` | Tier from the branch inventory; null when unmerged |
 | `Action` | `string` | `would-delete`, `deleted` or `skipped` |
-| `SkipReason` | `string` | `not-merged`, `base-branch`, `checked-out`, `checked-out-in-worktree`, `worktree-list-failed`, `symbolic-ref`, `delete-failed`, `not-confirmed` (library callers that restrict a run to confirmed SHAs, such as the UI's Clean button; the CLI never emits it), `stash-mismatch` (`git stash drop` removed another entry or did not name the dropped SHA; what it removed was stored back, or a repository error says where it is), `stash-missing` (the stash left the list before its drop), `stash-drops-stopped` (the repository has an unreadable stash, or a stash could not be archived, listed or restored), or `unreadable` (this stash commit or its index or recorded untracked parent commit is missing from the object database) |
+| `SkipReason` | `string` | `not-merged`, `base-branch`, `checked-out`, `checked-out-in-worktree`, `worktree-list-failed` (git could not list worktrees, or a worktree's rebase or bisect state could not be read; no branch in the repository is deleted), `symbolic-ref`, `delete-failed`, `not-confirmed` (library callers that restrict a run to confirmed SHAs, such as the UI's Clean button; the CLI never emits it), `stash-mismatch` (`git stash drop` removed another entry or did not name the dropped SHA; what it removed was stored back, or a repository error says where it is), `stash-missing` (the stash left the list before its drop), `stash-drops-stopped` (the repository has an unreadable stash, or a stash could not be archived, listed or restored), or `unreadable` (this stash commit or its index or recorded untracked parent commit is missing from the object database) |
 | `Message` | `string` | Stash message (stashes only) |
 | `Errors` | `object[]` | Repositories that could not be inspected, and repositories with an unreadable stash or where a stash could not be archived, listed or stored back (`Repository`, `Error`; a failed restore names the archive ref that keeps the stash) |
 

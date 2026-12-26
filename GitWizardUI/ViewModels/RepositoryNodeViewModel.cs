@@ -269,6 +269,8 @@ public sealed partial class RepositoryNodeViewModel : INotifyPropertyChanged
             label += $" ({MatchingBranchName})";
         }
 
+        OnPropertyChanged(nameof(HasMatchingBranch));
+        OnPropertyChanged(nameof(MatchingBranchName));
         NotifyPruneBadgeChanged();
         NotifyIndexRefreshChanged();
 

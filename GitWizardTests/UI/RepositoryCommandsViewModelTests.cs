@@ -158,14 +158,42 @@ public class RepositoryCommandsViewModelTests
         var repository = new GitWizardRepository(fixture.Path);
         repository.Refresh();
         var node = new RepositoryNodeViewModel(repository);
-        var updated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        node.PropertyChanged += (_, _) => updated.TrySetResult();
+        var branchName = node.MatchingBranchName;
+        var changedProperties = new ConcurrentQueue<string?>();
+        // Captured when DisplayText updates at the end of UpdateDisplayText, so every row binding
+        // notification has already fired and the snapshot shows what the user sees at redraw.
+        var updated = new TaskCompletionSource<(bool IsDetachedHead, string? CurrentBranch, bool HasMatchingBranch, string? MatchingBranchName, string DisplayText)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        node.PropertyChanged += (_, args) =>
+        {
+            changedProperties.Enqueue(args.PropertyName);
+            if (args.PropertyName == nameof(RepositoryNodeViewModel.DisplayText))
+            {
+                updated.TrySetResult((
+                    repository.IsDetachedHead,
+                    repository.CurrentBranch,
+                    node.HasMatchingBranch,
+                    node.MatchingBranchName,
+                    node.DisplayText));
+            }
+        };
         await using var viewModel = TestViewModels.Create();
 
         viewModel.Commands.CheckoutMatchingBranch(node);
 
-        await updated.Task;
-        Assert.That(viewModel.ErrorLog.Count, Is.EqualTo(0));
+        var stateAtRedraw = await updated.Task;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(stateAtRedraw.IsDetachedHead, Is.False);
+            Assert.That(stateAtRedraw.CurrentBranch, Is.EqualTo(branchName));
+            Assert.That(stateAtRedraw.HasMatchingBranch, Is.False);
+            Assert.That(stateAtRedraw.MatchingBranchName, Is.Null);
+            Assert.That(stateAtRedraw.DisplayText, Does.Not.Contain($" ({branchName})"));
+            Assert.That(changedProperties, Does.Contain(nameof(RepositoryNodeViewModel.HasMatchingBranch)));
+            Assert.That(changedProperties, Does.Contain(nameof(RepositoryNodeViewModel.MatchingBranchName)));
+            Assert.That(changedProperties, Does.Contain(nameof(RepositoryNodeViewModel.DisplayText)));
+            Assert.That(viewModel.ErrorLog.Count, Is.EqualTo(0));
+        }
     }
 
     [Test]
@@ -266,6 +294,8 @@ public class RepositoryCommandsViewModelTests
         {
             Assert.That(dialogs.AlertCalls.Single().Title, Is.EqualTo("Checkout Failed"));
             Assert.That(viewModel.ErrorLog.Entries.Single().Message, Does.StartWith($"Could not check out branch '{branchName}': "));
+            Assert.That(repository.IsDetachedHead, Is.True);
+            Assert.That(repository.MatchingBranchName, Is.EqualTo(branchName));
         }
     }
 

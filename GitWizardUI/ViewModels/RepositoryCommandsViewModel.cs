@@ -201,6 +201,7 @@ public sealed class RepositoryCommandsViewModel
             try
             {
                 node.Repository.CheckoutBranch(branchName);
+                node.Repository.Refresh(_updateHandler);
                 _ui.Post(node.Update);
             }
             catch (Exception exception)

@@ -15,8 +15,10 @@ public static partial class Program
             runConfiguration,
             configuration,
             new InventoryCommand<RepositorySweepReport>(
+                // Sweep discovery must rebuild, which the all-clone inventory route does not, so it expands afterwards.
                 IncludeLinkedClones: false,
-                (paths, _) => Task.FromResult(RepositorySweepReport.Scan(paths))),
+                (paths, _) => Task.FromResult(RepositorySweepReport.Scan(paths)),
+                ExpandDiscoveredPaths: true),
             new CommandEnvironment(coordinator, stdout, stderr),
             cancellationToken);
 

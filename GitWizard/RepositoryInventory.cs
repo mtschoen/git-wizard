@@ -63,6 +63,16 @@ public static class RepositoryInventory
     }
 
     /// <summary>
+    /// Every discovered path, followed by the linked worktrees and submodule checkouts that discovery did not list.
+    /// Unlike <see cref="ExpandAllClonePaths"/>, keeps a discovered path that cannot be opened, so a scan reports it.
+    /// </summary>
+    internal static IReadOnlyList<string> IncludeLinkedClones(IReadOnlyList<string> discoveredPaths)
+    {
+        var listed = discoveredPaths.Select(SearchPaths.ResolveOnDiskPath).ToHashSet(SearchPaths.PathComparer);
+        return [.. discoveredPaths, .. ExpandAllClonePaths(discoveredPaths).Where(listed.Add)];
+    }
+
+    /// <summary>
     /// Takes a collection of repository roots and expands it to include all linked
     /// worktrees and initialized submodule checkouts (recursing nested submodules/worktrees).
     /// </summary>

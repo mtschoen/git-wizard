@@ -35,12 +35,14 @@ public static partial class Program
     /// What distinguishes one inventory command: whether its inventory includes linked worktrees and
     /// submodule checkouts, how it builds its report from the filtered repository paths, and whether
     /// a machine-wide run may proceed over a partial discovery (read-only commands do; mutating
-    /// <c>prune --apply</c> still refuses).
+    /// <c>prune --apply</c> still refuses). <c>ExpandDiscoveredPaths</c> adds those checkouts to a
+    /// discovered (not explicit) list without changing how discovery runs.
     /// </summary>
     internal sealed record InventoryCommand<TReport>(
         bool IncludeLinkedClones,
         Func<IReadOnlyList<string>, CancellationToken, Task<TReport>> ScanAsync,
-        bool AllowPartialDiscovery = true);
+        bool AllowPartialDiscovery = true,
+        bool ExpandDiscoveredPaths = false);
 
     /// <summary>
     /// The discovery coordinator and output writers a command runs against; null members default
@@ -88,7 +90,10 @@ public static partial class Program
             return failureExitCode;
         }
 
-        var repositoryPaths = result.Inventory.Paths
+        var inventoryPaths = command.ExpandDiscoveredPaths && isFullInventory
+            ? RepositoryInventory.IncludeLinkedClones(result.Inventory.Paths)
+            : result.Inventory.Paths;
+        var repositoryPaths = inventoryPaths
             .Where(path => MatchesFilter(path, runConfiguration.FilterPattern))
             .ToArray();
 

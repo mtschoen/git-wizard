@@ -362,6 +362,8 @@ The automation-focused sweep is a separate contract from the cached report above
 | `StashCount` | `int` | Entries under `refs/stash` |
 | `Error` | `string` | Optional repository-local scan error; other repositories are still reported |
 
+Without `--paths`, the sweep inspects every discovered repository and, recursively, its linked worktrees and initialized submodule checkouts, each as its own `Repositories` entry; they can be outside the search paths. A linked worktree shares branches and stashes with its main repository, so both entries list them. Under a drive root search path, discovery finds no `.git` files, so a linked worktree there is listed only when its main repository is also discovered; one whose main repository is outside the search paths is not reported. A worktree or submodule checkout that cannot be opened and was not itself discovered has no entry. With `--paths`, only the supplied paths are inspected.
+
 `--sweep` does not contact remotes. Run an explicitly approved fetch first when the audit requires current server state. A completed sweep exits `0` even when it finds work; findings are data. Parser or process failures retain the CLI's non-zero error behavior.
 
 ## Tag inventory output (`tags`)

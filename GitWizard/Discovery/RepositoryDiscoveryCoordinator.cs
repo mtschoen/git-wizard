@@ -34,15 +34,16 @@ public partial class RepositoryDiscoveryCoordinator
 
         var accumulator = new DiscoveryAccumulator(scope, new List<string>());
         MftIndexSession? session = null;
+        using var scanProgress = updateHandler is null ? null : new DiscoveryScanProgress(updateHandler);
         try
         {
             if (Dependencies.IsWindows && scope.IndexRoots.Count > 0)
             {
-                StartCrawlProgress(updateHandler, scope.IndexRoots.Count);
+                StartCrawlProgress(updateHandler, scope.IndexRoots.Count, walksDirectories: request.NoMft);
                 session = await ReusePreparedSessionAsync(scope, prepared).ConfigureAwait(false) ??
                     await dependencies.OpenAsync(
                         scope, request.NoMft ? CacheMode.Disabled : CacheMode.ExistingOnly,
-                        null, cancellationToken).ConfigureAwait(false);
+                        request.NoMft ? scanProgress : null, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 await RescanDrivesNeedingScanAsync(session, request.Purpose, accumulator, null, cancellationToken).ConfigureAwait(false);
                 UpdateCrawlProgress(updateHandler, scope.IndexRoots.Count);
@@ -72,7 +73,7 @@ public partial class RepositoryDiscoveryCoordinator
 
             if (!Dependencies.IsWindows)
             {
-                await CrawlRecursiveRootsAsync(request, accumulator, updateHandler, cancellationToken).ConfigureAwait(false);
+                await CrawlRecursiveRootsAsync(request with { ScanProgress = scanProgress }, accumulator, updateHandler, cancellationToken).ConfigureAwait(false);
             }
 
             accumulator.AddExpansionErrorObservations();
@@ -125,7 +126,7 @@ public partial class RepositoryDiscoveryCoordinator
         var roots = accumulator.Scope.SearchRoots;
         if (roots.Count > 0)
         {
-            StartCrawlProgress(progressHandler, roots.Count);
+            StartCrawlProgress(progressHandler, roots.Count, walksDirectories: true);
         }
 
         var completed = 0;
@@ -138,11 +139,19 @@ public partial class RepositoryDiscoveryCoordinator
         }
     }
 
-    static void StartCrawlProgress(IUpdateHandler? progressHandler, int total)
+    static void StartCrawlProgress(IUpdateHandler? progressHandler, int total, bool walksDirectories)
     {
+        const string description = "Getting GitWizardRepository Paths";
         try
         {
-            progressHandler?.StartProgress("Getting GitWizardRepository Paths", total);
+            if (walksDirectories)
+            {
+                progressHandler?.StartDiscoveryWalk(description, total);
+            }
+            else
+            {
+                progressHandler?.StartProgress(description, total);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

@@ -4,7 +4,7 @@ using GitWizardUI.ViewModels;
 namespace GitWizardTests;
 
 // Progress notification tests exercise header text updates and progress bar visibility.
-// Covers RefreshCoordinator.UiDrain.cs and StatusHeaderViewModel.cs.
+// Covers RefreshCoordinator.UiDrain.cs, RefreshCoordinator.Progress.cs and StatusHeaderViewModel.cs.
 public class MainViewModelProgressNotificationTests
 {
     static MainViewModel CreateViewModel() => TestViewModels.Create();

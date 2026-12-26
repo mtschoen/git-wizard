@@ -61,12 +61,15 @@ public static partial class Program
     static Task<RepositoryDiscoveryResult> DiscoverForCommandAsync(
         RunConfiguration runConfiguration,
         GitWizardConfiguration configuration,
-        RepositoryDiscoveryCoordinator? coordinator = null,
+        CommandEnvironment environment,
         ICollection<string>? explicitPaths = null,
         bool includeLinkedClones = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+
+        var coordinator = environment.Coordinator ?? new RepositoryDiscoveryCoordinator();
+        var updateHandler = GitWizardLog.VerboseMode && !GitWizardLog.SilentMode ? new UpdateHandler(environment.Stderr) : null;
 
         if (includeLinkedClones)
         {
@@ -74,8 +77,8 @@ public static partial class Program
                 configuration,
                 explicitPaths,
                 runConfiguration.NoMft,
-                coordinator ?? new RepositoryDiscoveryCoordinator(),
-                updateHandler: null,
+                coordinator,
+                updateHandler,
                 cancellationToken);
         }
 
@@ -83,8 +86,6 @@ public static partial class Program
         {
             return Task.FromResult(new RepositoryDiscoveryResult(CreateExplicitPathInventory(explicitPaths)));
         }
-
-        coordinator ??= new RepositoryDiscoveryCoordinator();
 
         var rebuild = runConfiguration.RebuildRepositoryList || runConfiguration.Command is CommandKind.ScanOnly or CommandKind.Sweep;
         var purpose = rebuild
@@ -100,7 +101,7 @@ public static partial class Program
             runConfiguration.NoMft,
             []);
 
-        return coordinator.DiscoverAsync(request, null, cancellationToken);
+        return coordinator.DiscoverAsync(request, updateHandler, cancellationToken);
     }
 
     static DiscoveryInventory CreateExplicitPathInventory(ICollection<string> explicitPaths) => new()

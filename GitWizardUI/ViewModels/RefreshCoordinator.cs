@@ -59,6 +59,22 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         }
     }
 
+    /// <summary>True while a discovery walk runs: the walk cannot know how much is left.</summary>
+    public bool IsProgressIndeterminate
+    {
+        get;
+        private set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            OnPropertyChanged();
+        }
+    }
+
     public string ProgressText
     {
         get;
@@ -93,10 +109,10 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
     public bool CanRefresh => !IsRefreshing;
 
     /// <summary>
-    /// True from the moment a refresh starts until the first repository surfaces (or the
-    /// determinate progress bar takes over). Drives an indeterminate "Scanning..." indicator that
-    /// fills the otherwise-empty list during the initial discovery/cache-read gap, which can run
-    /// 15-20s on a cold start.
+    /// True from the moment a refresh starts, through any discovery walk, until the first repository
+    /// surfaces (or the determinate progress bar takes over). Drives an indeterminate "Scanning..."
+    /// indicator that fills the otherwise-empty list during the initial discovery/cache-read gap,
+    /// which can run 15-20s on a cold start.
     /// </summary>
     public bool IsScanning
     {
@@ -154,15 +170,11 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !_uiDrainShutdown.IsCancellationRequested)
         {
-            _progressActive = false;
             var message = $"Refresh failed: {exception.Message}";
             _statusHeader.LastRefreshMessage = message;
+            EndProgress();
             CompleteRefresh();
-            _ui.Post(() =>
-            {
-                IsProgressVisible = false;
-                _statusHeader.ShowRefreshMessage(message);
-            });
+            _ui.Post(() => _statusHeader.ShowRefreshMessage(message));
             _errorLog.PostError(_ui, message);
             throw;
         }
@@ -248,6 +260,12 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
     {
         _repositoryList.ApplyFilterAndGrouping(suppressAnchorCapture: true);
         IsScanning = false;
+        if (_discoveryWalkActive)
+        {
+            // An unusable discovery refreshes no repositories, so nothing else takes over the walk's progress.
+            EndProgress();
+        }
+
         IsRefreshing = false;
     }
 

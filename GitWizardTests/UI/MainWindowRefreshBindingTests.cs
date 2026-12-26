@@ -20,7 +20,11 @@ public class MainWindowRefreshBindingTests
 
         viewModel.Refresh.IsScanning = true;
         Dispatcher.UIThread.RunJobs();
-        Assert.That(indicator.IsVisible, Is.True);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(indicator.IsVisible, Is.True);
+            Assert.That(indicator.Background, Is.Not.Null, "The indicator overlays cached rows during a rebuild.");
+        }
 
         viewModel.Refresh.IsScanning = false;
         Dispatcher.UIThread.RunJobs();

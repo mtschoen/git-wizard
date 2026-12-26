@@ -1,5 +1,7 @@
 using GitWizard;
 using GitWizard.CLI;
+using GitWizardTests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests;
 
@@ -170,6 +172,31 @@ public class UpdateHandlerTests
                 .And.Not.Contain("3/4")
                 .And.EndsWith($"4/4  {Environment.NewLine}"));
             Assert.That(secondSession, Does.Contain("0/4").And.Contain("1/4"));
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DiscoveryProgress_WritesAtMostOneStderrLinePerSecondWhenVerbose(bool verbose)
+    {
+        GitWizardLog.VerboseMode = verbose;
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var handler = new UpdateHandler(timeProvider: clock);
+        handler.StartProgress("Paths", 1);
+        _capturedError.GetStringBuilder().Clear();
+
+        handler.ReportDiscoveryProgress(new DiscoveryProgress(1, 1, "first"));
+        handler.ReportDiscoveryProgress(new DiscoveryProgress(2, 2, "second"));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        handler.ReportDiscoveryProgress(new DiscoveryProgress(3, 3, "third"));
+
+        var newLine = Environment.NewLine;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_capturedOut.ToString(), Is.Empty);
+            Assert.That(_capturedError.ToString(), Is.EqualTo(verbose
+                ? $"{newLine}  Scanned 1 entries in 1 directories, latest: first{newLine}  Scanned 3 entries in 3 directories, latest: third{newLine}"
+                : string.Empty));
         }
     }
 

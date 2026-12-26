@@ -7,6 +7,7 @@ sealed class RecordingUpdateHandler : IUpdateHandler
 {
     readonly ConcurrentQueue<(string Description, int Total)> _progressStarts = new();
     readonly ConcurrentQueue<int> _progressCounts = new();
+    readonly ConcurrentQueue<DiscoveryProgress> _discoveryReports = new();
     readonly ConcurrentQueue<string?> _messages = new();
     readonly ConcurrentQueue<GitWizardRepository> _repositoriesCreated = new();
     readonly ConcurrentQueue<(GitWizardRepository Parent, GitWizardRepository Submodule)> _submodulesCreated = new();
@@ -15,6 +16,7 @@ sealed class RecordingUpdateHandler : IUpdateHandler
 
     public (string Description, int Total)[] ProgressStarts => [.. _progressStarts];
     public int[] ProgressCounts => [.. _progressCounts];
+    public DiscoveryProgress[] DiscoveryReports => [.. _discoveryReports];
     public string?[] Messages => [.. _messages];
     public GitWizardRepository[] RepositoriesCreated => [.. _repositoriesCreated];
     public (GitWizardRepository Parent, GitWizardRepository Submodule)[] SubmodulesCreated => [.. _submodulesCreated];
@@ -23,6 +25,7 @@ sealed class RecordingUpdateHandler : IUpdateHandler
 
     public Action<string, int>? StartingProgress { get; init; }
     public Action<int>? UpdatingProgress { get; init; }
+    public Action<DiscoveryProgress>? ReportingDiscovery { get; init; }
     public Action<GitWizardRepository>? CreatingRepository { get; init; }
     public Action<GitWizardRepository, GitWizardRepository>? CreatingSubmodule { get; init; }
     public Action<GitWizardRepository>? CreatingWorktree { get; init; }
@@ -50,6 +53,12 @@ sealed class RecordingUpdateHandler : IUpdateHandler
     {
         _progressCounts.Enqueue(count);
         UpdatingProgress?.Invoke(count);
+    }
+
+    public void ReportDiscoveryProgress(DiscoveryProgress progress)
+    {
+        _discoveryReports.Enqueue(progress);
+        ReportingDiscovery?.Invoke(progress);
     }
 
     public void OnSubmoduleCreated(GitWizardRepository parent, GitWizardRepository submodule)

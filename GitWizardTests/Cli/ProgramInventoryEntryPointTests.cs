@@ -128,6 +128,25 @@ public class ProgramInventoryEntryPointTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Main_ScanOnly_ReportsWalkProgressOnStderrOnlyWhenVerbose(bool verbose)
+    {
+        using var directory = new TempDirectory("gw-inventory-progress-");
+        var searchRoot = Directory.CreateDirectory(Path.Combine(directory.Path, "search")).FullName;
+        var configurationFile = Path.Combine(directory.Path, "config.json");
+        await new GitWizardConfiguration { SearchPaths = { searchRoot }, IncludeTempDirectories = true }.SaveAsync(configurationFile);
+
+        var result = await RunCliInProcessAsync(
+            [.. verbose ? ["--verbose"] : Array.Empty<string>(), "--config-path", configurationFile, "--scan-only", "--no-mft"]);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.StandardOutput.Trim(), Is.Empty);
+            Assert.That(result.StandardError.Contains("entries in 1 directories", StringComparison.Ordinal), Is.EqualTo(verbose));
+        }
+    }
+
     [Test]
     public async Task Main_DefaultReportMode_AllInvalidSearchPaths_ExitsNonZero()
     {

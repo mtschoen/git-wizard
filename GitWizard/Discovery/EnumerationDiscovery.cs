@@ -41,7 +41,10 @@ static class EnumerationDiscovery
         FileIndex index;
         try
         {
-            var options = CreateIndexOptions(request.Configuration, expandedRoot, ignoredPaths);
+            var options = CreateIndexOptions(request.Configuration, expandedRoot, ignoredPaths) with
+            {
+                ScanProgress = request.ScanProgress
+            };
             index = await FileIndex.OpenAsync(configureOptions?.Invoke(options) ?? options,
                 cancellationToken).ConfigureAwait(false);
         }

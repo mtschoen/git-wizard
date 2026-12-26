@@ -22,17 +22,6 @@ public sealed partial class RefreshCoordinator
     volatile bool _uiDrainDisposed;
     readonly CancellationTokenSource _uiDrainShutdown = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken.None);
 
-    string? _progressDescription;
-
-    // Plain int fields instead of int? so the UI drain (RefreshCoordinator.UiDrain.cs) can never
-    // observe a torn read across the HasValue/Value pair of a two-field Nullable<int> struct
-    // written from a worker thread while read from the UI thread. _progressActive replaces the
-    // former HasValue sentinel; Volatile/Interlocked operations give StartProgress, UpdateProgress
-    // and ApplyProgress explicit cross-thread visibility and monotonic ordering per session.
-    volatile bool _progressActive;
-    int _progressTotal;
-    int _progressCount;
-
     // Coalesce a burst of status messages into one UI update. A heavy scan (the
     // recursive walk posts per directory) or refresh can fire thousands of these;
     // posting each one floods the dispatcher and starves UI input ("Not Responding").
@@ -69,38 +58,6 @@ public sealed partial class RefreshCoordinator
             Type = RepositoryUICommandType.RepositoryCreated,
             Repository = gitWizardRepository
         });
-    }
-
-    public void StartProgress(string description, int total)
-    {
-        _progressActive = false;
-        Interlocked.Exchange(ref _progressCount, 0);
-        _progressDescription = description;
-        Volatile.Write(ref _progressTotal, total);
-        _progressActive = true;
-        _ui.Post(() =>
-        {
-            IsScanning = false;
-            ApplyProgress();
-        });
-    }
-
-    public void UpdateProgress(int count)
-    {
-        while (true)
-        {
-            var current = Volatile.Read(ref _progressCount);
-            if (count <= current)
-            {
-                return;
-            }
-
-            if (Interlocked.CompareExchange(ref _progressCount, count, current) == current)
-            {
-                ScheduleUIDrain();
-                return;
-            }
-        }
     }
 
     public void OnSubmoduleCreated(GitWizardRepository parent, GitWizardRepository submodule)
@@ -356,26 +313,6 @@ public sealed partial class RefreshCoordinator
         // Ends any refresh waiting on the queue, then discards what no drain will ever apply.
         _uiDrainShutdown.Cancel();
         _uiCommands.Clear();
-    }
-
-    void ApplyProgress()
-    {
-        if (!_progressActive)
-        {
-            return;
-        }
-
-        var total = Volatile.Read(ref _progressTotal);
-        if (total <= 0)
-        {
-            IsProgressVisible = false;
-            return;
-        }
-
-        var count = Volatile.Read(ref _progressCount);
-        ProgressValue = (double)count / total;
-        ProgressText = $"{_progressDescription} {count} / {total}";
-        IsProgressVisible = count < total;
     }
 
     internal enum RepositoryUICommandType

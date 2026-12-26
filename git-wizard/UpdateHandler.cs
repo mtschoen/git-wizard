@@ -1,22 +1,29 @@
+using GitWizard.Discovery;
+
 namespace GitWizard.CLI;
 
 sealed class UpdateHandler : IUpdateHandler
 {
+    static readonly TimeSpan DiscoveryProgressInterval = TimeSpan.FromSeconds(1);
+
     readonly TextWriter _stderr;
+    readonly TimeProvider _timeProvider;
     readonly object _progressLock = new();
     readonly Lock _stateLock = new();
     readonly HashSet<string> _createdPaths = new(StringComparer.Ordinal);
     readonly List<string> _warnings = [];
     int _progressTotal;
     int? _lastProgressCount;
+    long? _lastDiscoveryProgressTimestamp;
     string? _progressDescription;
     int _created;
     int _refreshed;
     int _skipped;
 
-    public UpdateHandler(TextWriter? stderr = null)
+    public UpdateHandler(TextWriter? stderr = null, TimeProvider? timeProvider = null)
     {
         _stderr = stderr ?? Console.Error;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     internal ReportRunSummary CaptureRun()
@@ -94,6 +101,7 @@ sealed class UpdateHandler : IUpdateHandler
             _progressDescription = description;
             _progressTotal = total;
             _lastProgressCount = null;
+            _lastDiscoveryProgressTimestamp = null;
             PrintProgress(0, total);
         }
     }
@@ -109,6 +117,31 @@ sealed class UpdateHandler : IUpdateHandler
 
             _lastProgressCount = count;
             PrintProgress(count, _progressTotal);
+        }
+    }
+
+    public void ReportDiscoveryProgress(DiscoveryProgress progress)
+    {
+        if (!GitWizardLog.VerboseMode)
+        {
+            return;
+        }
+
+        lock (_progressLock)
+        {
+            if (_lastDiscoveryProgressTimestamp is { } last && _timeProvider.GetElapsedTime(last) < DiscoveryProgressInterval)
+            {
+                return;
+            }
+
+            if (_lastDiscoveryProgressTimestamp is null)
+            {
+                // StartProgress left the cursor at the end of its bar.
+                _stderr.WriteLine();
+            }
+
+            _lastDiscoveryProgressTimestamp = _timeProvider.GetTimestamp();
+            _stderr.WriteLine($"  {progress.Describe()}");
         }
     }
 

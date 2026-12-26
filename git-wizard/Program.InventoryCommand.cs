@@ -77,7 +77,7 @@ public static partial class Program
         var isFullInventory = explicitPaths == null;
 
         await using var result = await DiscoverForCommandAsync(
-            runConfiguration, configuration, environment.Coordinator, explicitPaths, command.IncludeLinkedClones, cancellationToken).ConfigureAwait(false);
+            runConfiguration, configuration, environment, explicitPaths, command.IncludeLinkedClones, cancellationToken).ConfigureAwait(false);
 
         var exitCode = command.AllowPartialDiscovery
             ? GetInventoryRefusalExitCode(result.Inventory, isFullInventory)

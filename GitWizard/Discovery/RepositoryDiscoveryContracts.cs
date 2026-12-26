@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
+using MFTLib.Index;
 
 namespace GitWizard.Discovery;
 
@@ -51,6 +52,9 @@ public sealed record DiscoveryRequest(
     IReadOnlyList<string> RetainedRoots)
 {
     public IReadOnlyList<string> RetainedRoots { get; } = Array.AsReadOnly<string>([.. RetainedRoots]);
+
+    /// <summary>Receives the library's samples while a search root is walked, or null when nothing displays them.</summary>
+    internal IProgress<IndexScanProgress>? ScanProgress { get; init; }
 }
 
 public sealed record RootObservation(

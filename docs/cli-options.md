@@ -9,7 +9,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | --- | --- |
 | `--help` | Print usage (`-h`, `-?`). |
 | `--version` | Print the version inherited from `Directory.Build.props`. |
-| `--verbose` | Enable verbose logging (`-v`). |
+| `--verbose` | Enable verbose logging (`-v`). Commands that discover repositories also write discovery progress to stderr; while a discovery walks directories, that is at most one line of running totals per second. |
 | `--silent` | Suppress console logging (`-s`). |
 | `--rebuild-report` | Build the report instead of loading the cached report. |
 | `--no-refresh` | Use the cached report when available for an ordinary run without `--paths`. On a cache miss, refresh repositories from the cached list or discovery. Explicit `--paths` runs refresh the supplied repositories. |

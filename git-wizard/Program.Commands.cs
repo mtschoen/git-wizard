@@ -132,7 +132,7 @@ public static partial class Program
         }
 
         await using var result = await DiscoverForCommandAsync(
-            runConfiguration, configuration, coordinator, cancellationToken: cancellationToken).ConfigureAwait(false);
+            runConfiguration, configuration, new CommandEnvironment(coordinator, stdout, stderr), cancellationToken: cancellationToken).ConfigureAwait(false);
 
         WriteDiscoveryDiagnostics(result.Inventory, stderr);
         WritePartialDiscoverySummary(result.Inventory, stderr);

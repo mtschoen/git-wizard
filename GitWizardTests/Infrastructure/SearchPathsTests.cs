@@ -55,10 +55,11 @@ public class SearchPathsTests
     public void ExpandIgnoredPath_ExpandsTheHomeDirectoryAlias(string input, string expectedSuffix)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var expected = SearchPaths.ResolveOnDiskPath(Path.Combine(profile, expectedSuffix));
 
         var result = SearchPaths.ExpandIgnoredPath(input);
 
-        Assert.That(result, Is.EqualTo(Path.Combine(profile, expectedSuffix)).IgnoreCase);
+        Assert.That(result, Is.EqualTo(expected));
     }
 
     [Test]

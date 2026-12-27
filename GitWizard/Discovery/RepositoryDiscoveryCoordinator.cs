@@ -331,7 +331,8 @@ public partial class RepositoryDiscoveryCoordinator
             return true;
         }
 
-        if (status.Failure?.Kind is RootFailureKind.CacheDeclined or RootFailureKind.CacheIdentityMismatch)
+        if (status.Failure?.Kind is RootFailureKind.CacheDeclined or RootFailureKind.CacheIdentityMismatch
+            or RootFailureKind.CacheDirectoryUnusable)
         {
             return true;
         }

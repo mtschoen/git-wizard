@@ -192,12 +192,21 @@ public class RepositoryDiscoveryCoordinatorTests
         Assert.That(result.Inventory.Paths.Single(), Is.EqualTo(expected));
     }
 
-    [TestCase(false)]
-    [TestCase(true, TestName = "Issue370_ListMiss_SameTagDifferentShape_Rescans")]
-    public async Task ListMiss_CacheDeclined_RescansAndUsesScanSource(bool seedDifferentShape)
+    [TestCase(RootFailureKind.CacheDeclined)]
+    [TestCase(RootFailureKind.CacheIdentityMismatch, TestName = "Issue370_ListMiss_SameTagDifferentShape_Rescans")]
+    [TestCase(RootFailureKind.CacheDirectoryUnusable)]
+    public async Task ListMiss_CacheOnlyOpenFails_RescansAndUsesScanSource(RootFailureKind failure)
     {
+        var seedDifferentShape = failure == RootFailureKind.CacheIdentityMismatch;
         await using var broker = new BlockBrokerFixture();
         var cache = MftIndexCachePolicy.GetCacheDirectory(broker.CacheDirectory);
+        if (failure == RootFailureKind.CacheDirectoryUnusable)
+        {
+            // A file where the directory belongs makes the directory itself unusable.
+            Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+            await File.WriteAllTextAsync(cache, string.Empty);
+        }
+
         if (seedDifferentShape)
         {
             await using var seedBroker = broker.CreateSession();
@@ -216,10 +225,7 @@ public class RepositoryDiscoveryCoordinatorTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(session.CaptureRootStatuses().Single().IndexStatus!.State, Is.EqualTo(RootState.Failed));
-            Assert.That(session.CaptureRootStatuses().Single().IndexStatus!.Failure?.Kind,
-                Is.EqualTo(seedDifferentShape
-                    ? RootFailureKind.CacheIdentityMismatch
-                    : RootFailureKind.CacheDeclined));
+            Assert.That(session.CaptureRootStatuses().Single().IndexStatus!.Failure?.Kind, Is.EqualTo(failure));
         }
 
         var configuration = new GitWizardConfiguration { SearchPaths = { broker.TreePath } };

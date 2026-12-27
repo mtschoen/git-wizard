@@ -96,13 +96,79 @@ public class RepositoryDiscoveryCoordinatorAccumulatorTests
 
     [TestCase(DiscoveryPurpose.Watch, true, true)]
     [TestCase(DiscoveryPurpose.Watch, false, false)]
+    [TestCase(DiscoveryPurpose.Current, true, true)]
+    [TestCase(DiscoveryPurpose.Current, false, false)]
     [TestCase(DiscoveryPurpose.Ordinary, true, false)]
-    public void NeedsScan_RescansACapacityExhaustedBlockOnlyForAWatch(DiscoveryPurpose purpose, bool exhausted, bool expected)
+    public void NeedsScan_RescansACapacityExhaustedBlockForWatchAndCurrentOnly(DiscoveryPurpose purpose, bool exhausted, bool expected)
     {
         using var files = new PackedIndexFixture();
         var status = CapacityStatus(RootKey.FromDirectory(files.TreePath), exhausted);
 
         Assert.That(RepositoryDiscoveryCoordinator.NeedsScan(purpose, status), Is.EqualTo(expected));
+    }
+
+    [TestCase(DiscoveryPurpose.Current, BlockOrigin.WarmStartedFromCache, false, true)]
+    [TestCase(DiscoveryPurpose.Current, BlockOrigin.WarmStartedFromCache, true, false)]
+    [TestCase(DiscoveryPurpose.Current, BlockOrigin.ProducedByScan, false, false)]
+    [TestCase(DiscoveryPurpose.Ordinary, BlockOrigin.WarmStartedFromCache, false, false)]
+    public void NeedsScan_CurrentRescansWarmNonWatchableBlocksWithoutDoubleWalkingFreshScans(
+        DiscoveryPurpose purpose, BlockOrigin origin, bool watchSupported, bool expected)
+    {
+        using var files = new PackedIndexFixture();
+        var root = RootKey.FromDirectory(files.TreePath);
+        var block = MFTLibTestExtensions.SyntheticNotifications.CreateRootBlockStatus(
+            origin, 1, false, PackedIndexFixture.CompletionTimestamp);
+        var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Ready, block, null) with
+        {
+            Producer = watchSupported ? ProducerKind.Mft : ProducerKind.Walk
+        };
+        status = status with { Watch = status.Watch with { IsSupported = watchSupported } };
+
+        Assert.That(RepositoryDiscoveryCoordinator.NeedsScan(purpose, new MftRootStatus(root.ToString(), status)),
+            Is.EqualTo(expected));
+    }
+
+    [TestCase(DiscoveryPurpose.Current, false, false, false)]
+    [TestCase(DiscoveryPurpose.Current, true, false, false)]
+    [TestCase(DiscoveryPurpose.Current, true, true, true)]
+    [TestCase(DiscoveryPurpose.Watch, true, true, true)]
+    [TestCase(DiscoveryPurpose.Ordinary, true, true, false)]
+    public void NeedsScan_OfflineRootRescansOnlyForMftWithUnresolvedCheckpointLoss(
+        DiscoveryPurpose purpose, bool hasMftProducer, bool hasCheckpointLoss, bool expected)
+    {
+        using var files = new PackedIndexFixture();
+        var root = RootKey.FromDirectory(files.TreePath);
+        var block = hasMftProducer
+            ? MFTLibTestExtensions.SyntheticNotifications.CreateRootBlockStatus(
+                BlockOrigin.WarmStartedFromCache, 1, false, PackedIndexFixture.CompletionTimestamp)
+            : null;
+        var loss = hasCheckpointLoss
+            ? MFTLibTestExtensions.SyntheticNotifications.CreateJournalCheckpointLoss(
+                new VolumeKey('X'),
+                JournalCheckpointLossCause.CheckpointTrimmed,
+                JournalCheckpointLossDetection.RootOpening,
+                new MFTLib.UsnJournalSettings { MaximumSize = 8_192, AllocationDelta = 64 })
+            : null;
+        var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Offline, block, null) with
+        {
+            Producer = hasMftProducer ? ProducerKind.Mft : null
+        };
+        status = status with { Watch = status.Watch with { IsSupported = hasMftProducer, CheckpointLoss = loss } };
+
+        Assert.That(RepositoryDiscoveryCoordinator.NeedsScan(purpose, new MftRootStatus(root.ToString(), status)),
+            Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void NeedsScan_CurrentNeverRescansInUseBlock()
+    {
+        using var files = new PackedIndexFixture();
+        var root = RootKey.FromDirectory(files.TreePath);
+        var failure = MFTLibTestExtensions.SyntheticNotifications.CreateRootFailure(RootFailureKind.InUse, "In use.");
+        var status = MFTLibTestExtensions.SyntheticNotifications.CreateRootStatus(root, RootState.Failed, null, failure);
+
+        Assert.That(RepositoryDiscoveryCoordinator.NeedsScan(DiscoveryPurpose.Current, new MftRootStatus(root.ToString(), status)),
+            Is.False);
     }
 
     static MftRootStatus CapacityStatus(RootKey root, bool exhausted)

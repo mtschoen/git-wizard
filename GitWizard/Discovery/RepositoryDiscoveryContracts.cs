@@ -32,7 +32,12 @@ public enum DiscoveryPurpose
 {
     Ordinary = 0,
     Rebuild = 1,
-    Watch = 2
+    Watch = 2,
+
+    /// <summary>
+    /// Brings warm-started indexes current via journal catch-up and rescans roots that cannot catch up.
+    /// </summary>
+    Current = 3
 }
 
 public enum RepositoryCandidateKind

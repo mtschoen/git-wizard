@@ -47,7 +47,7 @@ public static class RepositoryInventory
 
         var request = new DiscoveryRequest(
             searchConfig,
-            DiscoveryPurpose.Ordinary,
+            DiscoveryPurpose.Current,
             false,
             noMft,
             []);

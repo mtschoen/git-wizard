@@ -82,12 +82,16 @@ public class DeclinedElevationDiscoveryTests
 
     [TestCase(DiscoveryPurpose.Ordinary, true, 1)]
     [TestCase(DiscoveryPurpose.Rebuild, true, 1)]
+    [TestCase(DiscoveryPurpose.Current, true, 1)]
     [TestCase(DiscoveryPurpose.Ordinary, false, 1)]
     [TestCase(DiscoveryPurpose.Rebuild, false, 1)]
+    [TestCase(DiscoveryPurpose.Current, false, 1)]
     [TestCase(DiscoveryPurpose.Ordinary, true, ManyVolumes)]
     [TestCase(DiscoveryPurpose.Rebuild, true, ManyVolumes)]
+    [TestCase(DiscoveryPurpose.Current, true, ManyVolumes)]
     [TestCase(DiscoveryPurpose.Ordinary, false, ManyVolumes)]
     [TestCase(DiscoveryPurpose.Rebuild, false, ManyVolumes)]
+    [TestCase(DiscoveryPurpose.Current, false, ManyVolumes)]
     public async Task ColdCache_DeclinedOrUnreachableBroker_IsUnusableWithOneLaunchAndNoWalk(
         DiscoveryPurpose purpose, bool declines, int volumes)
     {
@@ -199,6 +203,60 @@ public class DeclinedElevationDiscoveryTests
         {
             Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
             Assert.That(startup.Inventory.Errors, Has.Count.EqualTo(ManyVolumes));
+            Assert.That(launches, Is.EqualTo(1));
+        }
+    }
+
+    [TestCase(ManyVolumes, true)]
+    [TestCase(ManyVolumes - 1, true)]
+    [TestCase(ManyVolumes, false)]
+    [TestCase(ManyVolumes - 1, false)]
+    public async Task WarmCurrentDiscovery_DeclinedOrUnreachableBroker_LaunchesOnceAcrossRescanAndCatchUp(int warmVolumes, bool declines)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        await using var broker = new BlockBrokerFixture();
+        Directory.CreateDirectory(Path.Combine(broker.TreePath, "repo", ".git"));
+        var roots = Enumerable.Range(0, ManyVolumes).Select(index => $"{(char)('D' + index)}:\\").ToArray();
+        var configuration = new GitWizardConfiguration { IncludeTempDirectories = true };
+        await using (var seedBroker = broker.CreateSession())
+        await using (var seed = await MftIndexSession.OpenSelectedVolumesAsync([.. roots.Take(warmVolumes)], seedBroker,
+            new MftIndexSession.CacheSelection(
+                MftIndexCachePolicy.GetCacheDirectory(LocalFiles.GetLocalFilesPath()), CacheMode.Persistent),
+            null, CancellationToken.None,
+            options => broker.ConfigureOptions(EnumerationDiscovery.ConfigureWalk(options, configuration))))
+        {
+            Assert.That(seed.CaptureRootStatuses(), Has.All.Matches<MftRootStatus>(
+                status => status.IndexStatus!.State == RootState.Ready));
+        }
+
+        var launches = 0;
+        var dependencies = new RepositoryDiscoveryDependencies
+        {
+            IsWindows = true,
+            IsLinux = false,
+            CrawlRootAsync = (_, _, _) => throw new AssertionException("Current discovery must not fall back to a walk on declined elevation."),
+            ConfigureOptions = broker.ConfigureOptions,
+            BrokerLaunch = _ =>
+            {
+                Interlocked.Increment(ref launches);
+                return !declines;
+            },
+            BrokerConnectTimeout = TimeSpan.Zero,
+            ReadListAsync = _ => Task.FromResult<string[]?>(null),
+            WriteListAsync = (_, _) => Task.CompletedTask,
+            CandidateExists = (_, _) => true,
+            CreateLinuxSource = () => throw new PlatformNotSupportedException()
+        };
+        var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Current, false, false, []);
+
+        await using var result = await new RepositoryDiscoveryCoordinator(dependencies)
+            .DiscoverScopeAsync(request, Harness.Scope(request, ManyVolumes), null, null, CancellationToken.None);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Unusable));
+            Assert.That(result.Inventory.Paths, Is.Empty);
+            Assert.That(result.Inventory.Errors, Has.Count.EqualTo(ManyVolumes));
             Assert.That(launches, Is.EqualTo(1));
         }
     }

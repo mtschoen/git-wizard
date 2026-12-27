@@ -179,7 +179,13 @@ An ordinary (non-watch) refresh reuses `repositories.txt` when the command flags
 a list miss, Windows discovery first opens a cache-only snapshot, which needs no elevation,
 and labels its scan age; a snapshot can be stale, so it is never treated as current. A root
 whose cache is missing or rejected (tag or shape mismatch) is then rescanned, and that scan
-launches the elevated broker and prompts for UAC. An explicit rebuild
+launches the elevated broker and prompts for UAC. The fleet-wide inventory commands
+(`branches`, `tags`, `remotes`, `contains`, and `prune`) always bring cached indexes current
+via USN journal catch-up (rescanning any root that cannot catch up) rather than answering from
+a stale snapshot. On Windows, an unelevated run of these commands raises one UAC elevation
+prompt to catch the index up; declining it makes the command fail (exit `3`, or `5` for
+read-only runs when another root succeeded) with no answer from the stale cache. Pass
+`--no-mft` to walk without elevation. An explicit rebuild
 (CLI `--rebuild-repo-list`, desktop Shift+Refresh) requires a fresh scan and never silently
 reuses an old snapshot. Live and `--watch` always reconcile repository membership against the
 exact session they watch, replaying journal changes captured during arming, so repositories

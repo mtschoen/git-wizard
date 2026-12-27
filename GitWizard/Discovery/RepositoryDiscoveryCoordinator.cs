@@ -39,14 +39,8 @@ public partial class RepositoryDiscoveryCoordinator
         {
             if (Dependencies.IsWindows && scope.IndexRoots.Count > 0)
             {
-                StartCrawlProgress(updateHandler, scope.IndexRoots.Count, walksDirectories: request.NoMft);
-                session = await ReusePreparedSessionAsync(scope, prepared).ConfigureAwait(false) ??
-                    await dependencies.OpenAsync(
-                        scope, request.NoMft ? CacheMode.Disabled : CacheMode.ExistingOnly,
-                        request.NoMft ? scanProgress : null, cancellationToken).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RescanDrivesNeedingScanAsync(session, request.Purpose, accumulator, null, cancellationToken).ConfigureAwait(false);
-                UpdateCrawlProgress(updateHandler, scope.IndexRoots.Count);
+                session = await OpenAndRefreshIndexSessionAsync(
+                    request, prepared, accumulator, scanProgress, updateHandler, cancellationToken).ConfigureAwait(false);
             }
             else if (prepared is not null)
             {
@@ -67,8 +61,14 @@ public partial class RepositoryDiscoveryCoordinator
 
             if (session is not null)
             {
-                accumulator.AddIndexedObservations(false, DiscoverySource.Snapshot, updateHandler);
-                accumulator.AddIndexedObservations(true, DiscoverySource.Snapshot, null);
+                var unrescannedSource = (request.Purpose, request.NoMft) switch
+                {
+                    (DiscoveryPurpose.Current, true) => DiscoverySource.Scan,
+                    (DiscoveryPurpose.Current, false) => DiscoverySource.Replay,
+                    _ => DiscoverySource.Snapshot
+                };
+                accumulator.AddIndexedObservations(false, unrescannedSource, updateHandler);
+                accumulator.AddIndexedObservations(true, unrescannedSource, null);
             }
 
             if (!Dependencies.IsWindows)
@@ -234,40 +234,7 @@ public partial class RepositoryDiscoveryCoordinator
 
         var rootsNeedingScan = RootKeyProjection.ParseRootKeys(drivesNeedingScan).ToHashSet();
         var rescanning = session.Indices.Where(index => rootsNeedingScan.Contains(index.Status.Root)).ToArray();
-        foreach (var index in rescanning)
-        {
-            session.RetainOpeningLossBeforeRescan(index.Status);
-        }
-
-        // One pass launches the broker at most once; MFTLib does not cache a failed launch.
-        session.LaunchGate?.BeginPass();
-        RootOperationResult[] results;
-        try
-        {
-            results = await Task.WhenAll(rescanning.Select(index => index.RescanAsync(cancellationToken))).ConfigureAwait(false);
-        }
-        finally
-        {
-            session.LaunchGate?.EndPass();
-        }
-
-        foreach (var result in results)
-        {
-            var drive = result.Root.ToString();
-            switch (result.Outcome)
-            {
-                case RootOperationOutcome.Succeeded:
-                    accumulator.RescannedDrives.Add(drive);
-                    break;
-                case RootOperationOutcome.Failed:
-                    accumulator.Errors[drive] = result.Exception?.Message ?? "The drive rescan failed.";
-                    break;
-                case RootOperationOutcome.NotApplicable:
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(session), result.Outcome, "Unknown rescan outcome.");
-            }
-        }
+        await RescanIndicesAsync(session, rescanning, accumulator, cancellationToken).ConfigureAwait(false);
     }
 
     FileIndexSet? AddIndexedCandidates(FileIndexSet index, DiscoveryAccumulator accumulator, CancellationToken cancellationToken)
@@ -320,10 +287,17 @@ public partial class RepositoryDiscoveryCoordinator
 
     internal static bool NeedsScan(DiscoveryPurpose purpose, MftRootStatus drive)
     {
-        if (drive.IndexStatus is not { } status || status.State == RootState.Offline ||
-            status.Failure?.Kind == RootFailureKind.InUse)
+        if (drive.IndexStatus is not { } status || status.Failure?.Kind == RootFailureKind.InUse)
         {
             return false;
+        }
+
+        if (status.State == RootState.Offline)
+        {
+            return status.Producer == ProducerKind.Mft &&
+                   purpose is DiscoveryPurpose.Watch or DiscoveryPurpose.Current &&
+                   status.Watch.CheckpointLoss is { } offlineLoss &&
+                   !IsResolvedByOpeningScan(offlineLoss, status);
         }
 
         if (purpose == DiscoveryPurpose.Rebuild)
@@ -337,13 +311,24 @@ public partial class RepositoryDiscoveryCoordinator
             return true;
         }
 
-        if (purpose == DiscoveryPurpose.Watch && status.Block is { IsCapacityExhausted: true })
+        if (purpose == DiscoveryPurpose.Current &&
+            status.Block?.Origin == BlockOrigin.WarmStartedFromCache &&
+            !status.Watch.IsSupported)
         {
             return true;
         }
 
-        return purpose == DiscoveryPurpose.Watch && status.Watch.CheckpointLoss is { } loss &&
-               !IsResolvedByOpeningScan(loss, status);
+        if (purpose is DiscoveryPurpose.Watch or DiscoveryPurpose.Current)
+        {
+            if (status.Block is { IsCapacityExhausted: true })
+            {
+                return true;
+            }
+
+            return status.Watch.CheckpointLoss is { } loss && !IsResolvedByOpeningScan(loss, status);
+        }
+
+        return false;
     }
 
     // CheckpointLoss is a standing report. An ordinary open that met an unresumable block already

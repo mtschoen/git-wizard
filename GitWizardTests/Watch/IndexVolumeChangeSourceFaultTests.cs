@@ -266,11 +266,12 @@ public class IndexVolumeChangeSourceFaultTests
     public void OnlyFaultsMftLibRecoversKeepTheDrive(WatchFaultKind kind, bool recoveryStopped, bool recovering)
     {
         Exception exception = kind == WatchFaultKind.CatchUpLost
-            ? SyntheticNotifications.CreateJournalCatchUpLostException(recoveryStopped, "lost")
+            ? SyntheticNotifications.CreateJournalCatchUpLostException("lost")
             : new IOException("failed");
 
-        Assert.That(SyntheticNotifications.CreateWatchFault(kind, 'X', exception).IsRecovering,
-            Is.EqualTo(recovering));
+        var fault = SyntheticNotifications.CreateWatchFault(kind, 'X', exception,
+            isCatchUpRetried: kind == WatchFaultKind.CatchUpLost && !recoveryStopped);
+        Assert.That(fault.IsRecovering, Is.EqualTo(recovering));
     }
 
     [Test]

@@ -3,8 +3,12 @@
 import unittest
 from pathlib import Path
 
+from test_ci_complete_job import load_yaml_module
+
 ROOT = Path(__file__).resolve().parents[1]
 NIGHTLY_GUARD = "github.event_name != 'schedule' || vars.NIGHTLY_CI != 'off'"
+LINUX_IMAGE_PATHS = ("/usr/local/share/fleet-runner/image.env", "/opt/fleet")
+LINUX_CLAUSE = "runner.os == 'Linux'"
 
 
 def read_lines(relative):
@@ -44,6 +48,22 @@ class AislopWorkflowTests(unittest.TestCase):
         gate = job_block(lines, "quality-gate")
         self.assertIn(f"    if: {NIGHTLY_GUARD}", gate)
         self.assertIn("    runs-on: platform-agnostic-light", gate)
+
+    def test_steps_reading_linux_image_paths_run_only_on_linux(self):
+        yaml = load_yaml_module(self)
+        image_steps = 0
+        for workflow in sorted((ROOT / ".gitea/workflows").glob("*.yml")):
+            jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+            for job_id, job in jobs.items():
+                for step in job.get("steps", []):
+                    if not any(path in step.get("run", "") for path in LINUX_IMAGE_PATHS):
+                        continue
+                    image_steps += 1
+                    with self.subTest(workflow=workflow.name, job=job_id, step=step.get("name")):
+                        condition = step.get("if", "")
+                        self.assertNotIn("||", condition)
+                        self.assertIn(LINUX_CLAUSE, [clause.strip() for clause in condition.split("&&")])
+        self.assertGreater(image_steps, 0)
 
     def test_config_opts_into_the_checks_ci_retired(self):
         config = read_lines(".aislop/config.yml")

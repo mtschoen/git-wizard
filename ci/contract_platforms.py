@@ -20,11 +20,11 @@ PLATFORMS = (LINUX, WINDOWS)
 CLASSIFICATION = {
     "test_aislop_workflow": (
         LINUX,
-        "reads the workflow and config text",
+        "reads the workflow and config text and parses the workflow YAML",
     ),
     "test_aislop_gate": (
         LINUX,
-        "ci/aislop-gate.sh under bash with stub git, npx and sleep",
+        "ci/aislop-gate.sh under bash with stub git, npx, pnpm and sleep",
     ),
     "test_aislop_report_summary": (
         LINUX,

@@ -7,6 +7,7 @@ public partial class GitWizardRepository
     void RefreshWorktrees(IUpdateHandler? updateHandler, Repository repository, CancellationToken cancellationToken)
     {
         var worktrees = repository.Worktrees;
+        RemoveUnlistedWorktrees(repository);
         if (!worktrees.Any())
         {
             return;
@@ -70,5 +71,45 @@ public partial class GitWizardRepository
                     $"Exception updating worktrees for {WorkingDirectory}");
             }
         }
+    }
+
+    void RemoveUnlistedWorktrees(Repository repository)
+    {
+        if (Worktrees == null)
+        {
+            return;
+        }
+
+        HashSet<string> listedKeys;
+        try
+        {
+            // The gitdir files are git's own listing. LibGit2Sharp yields null for a prunable worktree,
+            // which git still lists, so its enumeration cannot tell that one from a removed one.
+            var commonDirectory = SharedGitDirectories.ResolveCommonDirectory(repository).Path;
+            listedKeys = Pruner.LinkedGitDirectories(commonDirectory)
+                .Select(RegisteredWorktreePath)
+                .OfType<string>()
+                .Select(SearchPaths.ResolveOnDiskPath)
+                .ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            GitWizardLog.LogException(exception, $"Exception listing worktrees for {WorkingDirectory}");
+            return;
+        }
+
+        lock (Worktrees)
+        {
+            foreach (var key in Worktrees.Keys.Where(key => !listedKeys.Contains(key)).ToArray())
+            {
+                Worktrees.Remove(key);
+            }
+        }
+    }
+
+    static string? RegisteredWorktreePath(string gitDirectory)
+    {
+        var marker = Pruner.ReadStateFile(Path.Combine(gitDirectory, "gitdir"));
+        return string.IsNullOrEmpty(marker) ? null : Path.GetDirectoryName(Path.GetFullPath(marker, gitDirectory));
     }
 }

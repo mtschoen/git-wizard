@@ -90,6 +90,79 @@ public class GitWizardRepositoryWorktreesTests
     }
 
     [Test]
+    public void Refresh_RemovedWorktrees_AreDroppedFromTheSameObject_AndPrunableOnesStay()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var removedPath = fixture.AddWorktree("wt-removed");
+        var prunablePath = fixture.AddWorktree("wt-prunable");
+        var prunableKey = SearchPaths.ResolveOnDiskPath(prunablePath);
+        var repo = new GitWizardRepository(fixture.Path);
+        repo.Refresh();
+
+        // Deleted by hand: git still lists the worktree, as prunable, until it is pruned.
+        Directory.Delete(prunablePath, recursive: true);
+        TempRepoFixture.RunGit(fixture.Path, "worktree", "remove", removedPath);
+        repo.Refresh();
+        Assert.That(repo.Worktrees!.Keys, Is.EqualTo([prunableKey]));
+
+        TempRepoFixture.RunGit(fixture.Path, "worktree", "prune");
+        repo.Refresh();
+        Assert.That(repo.Worktrees, Is.Empty, "The last linked worktree must be dropped too.");
+    }
+
+    [Test]
+    public void Refresh_LiveWorktree_KeepsItsObjectOnASecondRefresh()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        fixture.AddWorktree("wt-live");
+
+        AssertLiveWorktreeSurvivesASecondRefresh(fixture.Path);
+    }
+
+    [Test]
+    public void Refresh_LiveWorktreeReachedThroughDirectoryLinks_KeepsItsObjectOnASecondRefresh()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        var worktreePath = fixture.AddWorktree("wt-linked-path");
+        using var links = new TempDirectory("gw-links-");
+        var repositoryLink = Path.Combine(links.Path, "repository");
+        var worktreeLink = Path.Combine(links.Path, "worktree");
+        try
+        {
+            Directory.CreateSymbolicLink(repositoryLink, fixture.Path);
+            Directory.CreateSymbolicLink(worktreeLink, worktreePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Assert.Ignore($"Directory links are unavailable: {exception.Message}");
+        }
+
+        // The registration git would hold after the worktree moved and a link was left at its old path.
+        // Git writes forward slashes in gitdir files on every platform, including Windows.
+        File.WriteAllText(Path.Combine(fixture.Path, ".git", "worktrees", "wt-linked-path", "gitdir"),
+            Path.Combine(worktreeLink, ".git").Replace('\\', '/') + "\n");
+
+        AssertLiveWorktreeSurvivesASecondRefresh(repositoryLink);
+    }
+
+    static void AssertLiveWorktreeSurvivesASecondRefresh(string repositoryPath)
+    {
+        var repo = new GitWizardRepository(repositoryPath);
+        var handler = new RecordingUpdateHandler();
+        repo.Refresh(handler);
+        Assert.That(repo.Worktrees, Has.Count.EqualTo(1), repo.RefreshError);
+        var first = repo.Worktrees!.Values.Single();
+
+        repo.Refresh(handler);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repo.Worktrees!.Values.Single(), Is.SameAs(first));
+            Assert.That(handler.WorktreesCreated, Has.Length.EqualTo(1));
+        }
+    }
+
+    [Test]
     public void Refresh_WithWorktree_ReRefresh_ReusesExistingWorktree()
     {
         using var fixture = TempRepoFixture.CreateWithInitialCommit();

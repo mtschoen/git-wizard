@@ -86,10 +86,16 @@ public class MftIndexSessionTests
                 Assert.That(session.IsFaulted, Is.False);
             }
             var fault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            session.Indices.Single().WatchFaulted += _ => fault.TrySetResult();
+            session.Indices.Single().WatchChanged += change =>
+            {
+                if (change.Fault is not null)
+                {
+                    fault.TrySetResult();
+                }
+            };
             await broker.DisconnectAsync();
             await fault.Task;
-            // WatchFaulted can fire before the broker session records its end, which IsFaulted reads.
+            // The fault event can fire before the broker session records its end, which IsFaulted reads.
             await brokerSession.Ended;
             Assert.That(session.IsFaulted, Is.True);
         }

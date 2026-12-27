@@ -83,8 +83,8 @@ public sealed partial class IndexVolumeChangeSource : IVolumeReadiness
     }
 
     // The arm reports the exclusions this source already decided (a terminal fault, a failed
-    // start, a failed state handler) and never judges the index's watch state itself: that reads
-    // Faulted between a recoverable fault and the recovery MFTLib queues for it (issue 1244).
+    // start, a failed state handler) and never judges the index's watch state itself: a drive whose
+    // fault MFTLib is still settling or recovering is not excluded (issue 1244).
     void CollectExcludedDrives(IEnumerable<char> drives, Dictionary<string, string> errors)
     {
         var readiness = Readiness;

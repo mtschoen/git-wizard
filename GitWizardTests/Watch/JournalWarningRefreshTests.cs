@@ -138,12 +138,12 @@ public class JournalWarningRefreshTests
         var source = harness.Source!;
         var loss = Harness.ScanCatchUpLoss();
         var drive = harness.Owner!.Indices.Single().Status;
-        var recovering = drive.Watch with { CheckpointLoss = loss, State = WatchState.Recovering, StateVersion = drive.Watch.StateVersion + 1 };
+        var recovering = drive.Watch with { CheckpointLoss = loss, State = WatchState.Recovering, Version = drive.Watch.Version + 1 };
         source.ProcessFaultedDrive(drive with { Watch = recovering }, harness.Owner, new GitWizardConfiguration());
         var dismissed = new GitWizardConfiguration { IgnoredJournalWarnings = [drive.VolumeSerial!.Value] };
 
-        source.RefreshJournalWarning('X', recovering with { State = WatchState.CaughtUp, StateVersion = recovering.StateVersion + 1 }, dismissed);
-        source.RefreshJournalWarning('X', recovering with { State = WatchState.CaughtUp, StateVersion = recovering.StateVersion + 1, CheckpointLoss = Harness.ScanCatchUpLoss() }, new GitWizardConfiguration());
+        source.RefreshJournalWarning('X', recovering with { State = WatchState.CaughtUp, Version = recovering.Version + 1 }, dismissed);
+        source.RefreshJournalWarning('X', recovering with { State = WatchState.CaughtUp, Version = recovering.Version + 1, CheckpointLoss = Harness.ScanCatchUpLoss() }, new GitWizardConfiguration());
 
         Assert.That(harness.Warnings, Has.Length.EqualTo(1), "a dismissed episode is not resurrected and another loss is not this episode");
     }

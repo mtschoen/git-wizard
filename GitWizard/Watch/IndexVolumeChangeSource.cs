@@ -25,7 +25,7 @@ public sealed partial class IndexVolumeChangeSource : IVolumeChangeSource, IVolu
     bool _watchStarted;
     FileIndex[] _watchedIndices = [];
     (RootKey Root, WatchPath Path)[] _watchedRootPaths = [];
-    readonly Dictionary<FileIndex, Action<WatchStateChange>> _watchStateHandlers = [];
+    readonly Dictionary<FileIndex, Action<WatchChange>> _watchHandlers = [];
     int _deathReported;
 
     public event Action<string>? SourceDied;

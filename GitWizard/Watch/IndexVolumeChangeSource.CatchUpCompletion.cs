@@ -30,7 +30,7 @@ public sealed partial class IndexVolumeChangeSource
 
     bool IsCurrentWatchStateLocked(char drive, long version) =>
         !_watchStatesStopped && ContainsUsableDrive(drive) &&
-        _watchStateVersions.TryGetValue(drive, out var current) && current == version;
+        _watchStates.TryGetValue(drive, out var current) && current.Version == version;
 
     void CompleteCaughtUp(char drive, long version)
     {

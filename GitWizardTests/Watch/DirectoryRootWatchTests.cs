@@ -31,7 +31,7 @@ public class DirectoryRootWatchTests
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         var caughtUpNotifications = 0;
-        void HoldSecondCaughtUp(WatchStateChange change)
+        void HoldSecondCaughtUp(WatchChange change)
         {
             if (change.Watch.State == WatchState.CaughtUp && Interlocked.Increment(ref caughtUpNotifications) == 2)
             {
@@ -39,8 +39,8 @@ public class DirectoryRootWatchTests
                 releaseNotification.Task.Wait(token);
             }
         }
-        first.WatchStateChanged += HoldSecondCaughtUp;
-        second.WatchStateChanged += HoldSecondCaughtUp;
+        first.WatchChanged += HoldSecondCaughtUp;
+        second.WatchChanged += HoldSecondCaughtUp;
         var roots = new[] { firstRoot.ToString(), secondRoot.ToString() };
         var owner = new MftIndexSession([first, second], null, roots, new Dictionary<string, string>());
         await using var source = IndexVolumeChangeSource.CreatePrepared(owner);

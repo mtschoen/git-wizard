@@ -22,11 +22,10 @@ public sealed partial class IndexVolumeChangeSource
         foreach (var index in indices)
         {
             index.Changed += OnChanged;
-            index.WatchFaulted += OnWatchFaulted;
             var root = index.Status.Root;
-            void ObserveState(WatchStateChange change) => ObserveRootWatchState(owner, root, change);
-            _watchStateHandlers[index] = ObserveState;
-            index.WatchStateChanged += ObserveState;
+            void ObserveWatch(WatchChange change) => OnWatchChanged(owner, root, change);
+            _watchHandlers[index] = ObserveWatch;
+            index.WatchChanged += ObserveWatch;
         }
 
         _watchedIndices = indices;

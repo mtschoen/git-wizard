@@ -5,6 +5,23 @@ namespace GitWizard.Watch;
 // Fault handling split out of IndexVolumeChangeSource.cs to keep that file under the size limit.
 public sealed partial class IndexVolumeChangeSource
 {
+    // MFTLib raises one event per change of a root's watch: a state change, a fault, or both. The state
+    // is applied first; the fault is handled whether or not its state was still news.
+    void OnWatchChanged(MftIndexSession owner, RootKey root, WatchChange change)
+    {
+        try
+        {
+            ObserveRootWatchState(owner, root, change);
+        }
+        finally
+        {
+            if (change.Fault is { } fault)
+            {
+                OnWatchFaulted(fault);
+            }
+        }
+    }
+
     // A drive MFTLib is recovering (Drive, Apply, or a lost catch-up it is still retrying) stays
     // usable and is reported quietly; a drive whose block could not store a change stays usable and
     // is reported with the rescan that repairs it; every other fault ends that drive's watch until
@@ -31,7 +48,7 @@ public sealed partial class IndexVolumeChangeSource
             }
             catch (Exception exception)
             {
-                // MFTLib discards fault-reporter exceptions, so route them to our reader explicitly.
+                // MFTLib discards handler exceptions, so route them to our reader explicitly.
                 _output.Writer.TryComplete(exception);
             }
             return;
@@ -72,7 +89,7 @@ public sealed partial class IndexVolumeChangeSource
         }
         catch (Exception exception)
         {
-            // MFTLib discards fault-reporter exceptions, so route them to our reader explicitly.
+            // MFTLib discards handler exceptions, so route them to our reader explicitly.
             _output.Writer.TryComplete(exception);
         }
         if (terminal)

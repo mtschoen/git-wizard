@@ -25,8 +25,8 @@ sealed class OwnWriteObservation : IAsyncDisposable
         _path = path;
         _index = session.Indices.Single();
         _readerStopToken = _readerStop.Token;
-        _initialVersion = _index.Status.Watch.StateVersion;
-        _index.WatchStateChanged += OnWatchStateChanged;
+        _initialVersion = _index.Status.Watch.Version;
+        _index.WatchChanged += OnWatchChanged;
     }
 
     /// <summary>Starts draining the watch stream, keeping only entries for this observation's path.</summary>
@@ -75,11 +75,11 @@ sealed class OwnWriteObservation : IAsyncDisposable
         }
     }
 
-    void OnWatchStateChanged(WatchStateChange change)
+    void OnWatchChanged(WatchChange change)
     {
         // Callers have armed one drive and waited for catch-up. A newer CaughtUp also covers
         // a recovery that was already in flight when this observer subscribed.
-        if (change.Watch.State != WatchState.CaughtUp || change.Watch.StateVersion <= _initialVersion)
+        if (change.Watch.State != WatchState.CaughtUp || change.Watch.Version <= _initialVersion)
         {
             return;
         }
@@ -105,7 +105,7 @@ sealed class OwnWriteObservation : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _index.WatchStateChanged -= OnWatchStateChanged;
+        _index.WatchChanged -= OnWatchChanged;
         await _readerStop.CancelAsync();
         await _reader;
         _readerStop.Dispose();

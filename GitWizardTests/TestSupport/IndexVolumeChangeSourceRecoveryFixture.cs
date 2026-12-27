@@ -22,7 +22,7 @@ public abstract class IndexVolumeChangeSourceRecoveryFixture
         using var signals = new WatchSignals(source, [index]);
         await signals.WhenAsync(() => index.Status.Watch.State == WatchState.CaughtUp &&
             source.Readiness.TryGet("X", out var status) &&
-            (status.State == VolumeWatchState.Excluded || status.WatchStateVersion == index.Status.Watch.StateVersion));
+            (status.State == VolumeWatchState.Excluded || status.WatchStateVersion == index.Status.Watch.Version));
         await source.WaitForCatchUpWorkForTestAsync();
     }
 }

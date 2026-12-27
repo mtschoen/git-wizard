@@ -6,6 +6,9 @@ public sealed partial class IndexVolumeChangeSource
 {
     readonly Lock _watchStateLock = new();
     readonly Dictionary<char, long> _watchStateVersions = [];
+    // Each drive's state and the version that brought it there. Every event takes a new version, a fault
+    // that leaves the state as it was included, so only a change of state is published.
+    readonly Dictionary<char, (WatchState State, long Version)> _watchStates = [];
     readonly Dictionary<char, Task> _catchUpWork = [];
     readonly Guid _watchSessionId = Guid.NewGuid();
     TaskCompletionSource _watchStateChanged = NewStateSignal();
@@ -21,7 +24,7 @@ public sealed partial class IndexVolumeChangeSource
         previous.TrySetResult();
     }
 
-    internal void ApplyWatchState(WatchStateChange change)
+    internal void ApplyWatchState(WatchChange change)
     {
         try
         {
@@ -64,36 +67,45 @@ public sealed partial class IndexVolumeChangeSource
         lock (_watchStateLock)
         {
             if (_watchStatesStopped || !ContainsUsableDrive(drive) ||
-                (_watchStateVersions.TryGetValue(drive, out var version) && watch.StateVersion <= version))
+                (_watchStateVersions.TryGetValue(drive, out var version) && watch.Version <= version))
             {
                 return;
             }
 
-            _watchStateVersions[drive] = watch.StateVersion;
-            if (recordTransition)
+            _watchStateVersions[drive] = watch.Version;
+            if (!_watchStates.TryGetValue(drive, out var current) || current.State != watch.State)
             {
-                lock (_faultLock)
-                {
-                    _readiness = _readiness.WithTransition(new VolumeWatchTransition(
-                        _watchSessionId, drive.ToString(), watch.StateVersion, watch.State.ToString(),
-                        fault?.Exception.Message, Clock.GetUtcNow()));
-                }
+                PublishWatchStateChangeLocked(drive, watch, fault, recordTransition);
             }
-            var previous = Readiness.TryGet(drive.ToString(), out var status) ? status : null;
-            var origin = previous?.Origin ?? VolumeBlockOrigin.Unknown;
-            // Faulted can be the first half of Faulted -> Recovering. WatchFaulted and
-            // failed start results own terminal exclusion; a raw state never kills the source.
-            PublishVolumeState(VolumeWatchStatus.CatchingUp(drive.ToString(), origin)
-                with
-            { WatchStateVersion = watch.StateVersion });
-            if (watch.State == WatchState.CaughtUp)
-            {
-                QueueCaughtUpLocked(drive, watch.StateVersion);
-            }
-
-            PulseWatchStateLocked();
         }
         RefreshJournalWarningForState(drive, watch);
         ClearCapacityWarningIfRescanned(drive);
+    }
+
+    void PublishWatchStateChangeLocked(char drive, RootWatchStatus watch, WatchFault? fault, bool recordTransition)
+    {
+        _watchStates[drive] = (watch.State, watch.Version);
+        if (recordTransition)
+        {
+            lock (_faultLock)
+            {
+                _readiness = _readiness.WithTransition(new VolumeWatchTransition(
+                    _watchSessionId, drive.ToString(), watch.Version, watch.State.ToString(),
+                    fault?.Exception.Message, Clock.GetUtcNow()));
+            }
+        }
+        var previous = Readiness.TryGet(drive.ToString(), out var status) ? status : null;
+        var origin = previous?.Origin ?? VolumeBlockOrigin.Unknown;
+        // The fault of a WatchChanged event and failed start results own terminal exclusion;
+        // a raw state never kills the source.
+        PublishVolumeState(VolumeWatchStatus.CatchingUp(drive.ToString(), origin)
+            with
+        { WatchStateVersion = watch.Version });
+        if (watch.State == WatchState.CaughtUp)
+        {
+            QueueCaughtUpLocked(drive, watch.Version);
+        }
+
+        PulseWatchStateLocked();
     }
 }

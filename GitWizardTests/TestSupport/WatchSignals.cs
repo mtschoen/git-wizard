@@ -45,17 +45,14 @@ sealed class WatchSignals : IDisposable
 
         foreach (var index in indices)
         {
-            Action<WatchStateChange> stateChanged = _ => Notify();
+            Action<WatchChange> watchChanged = _ => Notify();
             Action<FileChange> changed = _ => Notify();
-            Action<WatchFault> faulted = _ => Notify();
-            index.WatchStateChanged += stateChanged;
+            index.WatchChanged += watchChanged;
             index.Changed += changed;
-            index.WatchFaulted += faulted;
             _unsubscribers.Add(() =>
             {
-                index.WatchStateChanged -= stateChanged;
+                index.WatchChanged -= watchChanged;
                 index.Changed -= changed;
-                index.WatchFaulted -= faulted;
             });
         }
     }

@@ -107,8 +107,8 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var faultReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFaultReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        // The library reads the journal between marking a watch faulted and queuing its recovery,
-        // so holding that read holds the drive's status at Faulted.
+        // The library reads the journal before it settles a fault into its recovery, so holding that
+        // read ends the arm with the fault pending and the drive's status still at CaughtUp.
         using var scope = JournalIsolation.OverrideJournalWindow(_ =>
         {
             faultReading.TrySetResult();
@@ -140,17 +140,18 @@ public class IndexVolumeChangeSourceCheckpointLossTests
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(index.Status.Watch.State, Is.EqualTo(WatchState.Faulted), "The arm ended inside the window.");
+                Assert.That(index.Status.Watch.State, Is.EqualTo(WatchState.CaughtUp), "The arm ended inside the window.");
                 Assert.That(result.Errors, Is.Empty);
                 Assert.That(source.Readiness.TryGet("X", out var armed), Is.True);
                 Assert.That(armed!.State, Is.Not.EqualTo(VolumeWatchState.Excluded));
             }
 
             releaseFaultReading.SetResult();
-            await signals.WhenAsync(() => index.Status.Watch.State == WatchState.CaughtUp &&
+            await signals.WhenAsync(() => scripted.Starts.Count == 2 &&
+                                          index.Status.Watch.State == WatchState.CaughtUp &&
                                           source.Readiness.TryGet("X", out var recovered) &&
                                           recovered.State == VolumeWatchState.CaughtUp &&
-                                          recovered.WatchStateVersion == index.Status.Watch.StateVersion);
+                                          recovered.WatchStateVersion == index.Status.Watch.Version);
         }
         finally
         {

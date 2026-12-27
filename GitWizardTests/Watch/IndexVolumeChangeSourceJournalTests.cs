@@ -167,7 +167,7 @@ new Dictionary<string, string>());
 
         // The recovery then fails for good: the same report, a newer watch state. The published
         // hint is updated in place and the report is still not raised as a new episode.
-        var terminal = status with { Watch = status.Watch with { State = WatchState.Faulted, IsRecoveryStopped = true, StateVersion = status.Watch.StateVersion + 1 } };
+        var terminal = status with { Watch = status.Watch with { State = WatchState.Faulted, IsRecoveryStopped = true, Version = status.Watch.Version + 1 } };
         source.ProcessFaultedDrive(terminal, owner, new GitWizardConfiguration());
         source.ProcessFaultedDrive(terminal, owner, new GitWizardConfiguration());
         using (Assert.EnterMultipleScope())

@@ -197,7 +197,7 @@ new Dictionary<string, string>());
         var owner = Owner(indices, "X", "Y");
         var first = indices[0];
         await first.StartWatchingAsync(CancellationToken.None);
-        first.WatchStateChanged += change =>
+        first.WatchChanged += change =>
         {
             if (change.Watch.State == WatchState.CaughtUp)
             {

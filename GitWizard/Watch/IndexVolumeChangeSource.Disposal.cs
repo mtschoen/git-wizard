@@ -43,13 +43,12 @@ public sealed partial class IndexVolumeChangeSource
         foreach (var index in indices)
         {
             index.Changed -= OnChanged;
-            index.WatchFaulted -= OnWatchFaulted;
-            index.WatchStateChanged -= _watchStateHandlers[index];
+            index.WatchChanged -= _watchHandlers[index];
         }
 
         try
         {
-            // A drive's outstanding fault comes back here once more; WatchFaulted already reported it.
+            // A drive's outstanding fault comes back here once more; WatchChanged already reported it.
             var results = await Task.WhenAll(indices.Select(index => index.StopWatchingAsync(CancellationToken.None)))
                 .ConfigureAwait(false);
             foreach (var result in results.Where(result => result.Outcome == RootOperationOutcome.Failed))

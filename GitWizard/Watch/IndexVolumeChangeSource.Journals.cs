@@ -63,7 +63,7 @@ public sealed partial class IndexVolumeChangeSource
     }
 
     // A watch fault on a drive asks whether the journal outran the watch: MFTLib records a
-    // live-watch or scan catch-up loss before raising WatchFaulted, so the
+    // live-watch or scan catch-up loss before raising WatchChanged, so the
     // drive's hint can be refreshed in the same moment the failure is reported.
     void RaiseFaultJournalWarning(char driveLetter)
     {
@@ -105,7 +105,7 @@ public sealed partial class IndexVolumeChangeSource
 
         owner.ObserveVolume(drive.Root, warning.Loss.Volume);
         _raisedFaultLosses[letter] = warning.Loss;
-        PublishJournalWarning(letter, warning, drive.Watch.StateVersion);
+        PublishJournalWarning(letter, warning, drive.Watch.Version);
     }
 
     void PublishJournalWarning(char letter, JournalWarning warning, long stateVersion)
@@ -129,7 +129,7 @@ public sealed partial class IndexVolumeChangeSource
         {
             if (!_publishedWarnings.TryGetValue(letter, out var published) ||
                 !ReferenceEquals(published.Warning.Loss, watch.CheckpointLoss) ||
-                watch.StateVersion < published.StateVersion ||
+                watch.Version < published.StateVersion ||
                 configuration.IsJournalWarningIgnored(published.Warning.VolumeSerial))
             {
                 return;
@@ -146,7 +146,7 @@ public sealed partial class IndexVolumeChangeSource
                 WatchState = watch.State,
                 IsRecoveryStopped = watch.IsRecoveryStopped
             };
-            _publishedWarnings[letter] = new PublishedWarning(refreshed, watch.StateVersion);
+            _publishedWarnings[letter] = new PublishedWarning(refreshed, watch.Version);
             JournalWarningDetected?.Invoke(refreshed);
         }
     }
@@ -174,7 +174,7 @@ public sealed partial class IndexVolumeChangeSource
                 }
 
                 warnings.Add(warning);
-                _publishedWarnings[warning.Loss.Volume.Letter] = new PublishedWarning(warning, drive.Watch.StateVersion);
+                _publishedWarnings[warning.Loss.Volume.Letter] = new PublishedWarning(warning, drive.Watch.Version);
             }
         }
         return warnings;

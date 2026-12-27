@@ -136,12 +136,12 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
             await files.OpenMftIndexAsync(scripted, 'X'), "X");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        var version = owner.Indices.Single().Status.Watch.StateVersion + 10;
+        var version = owner.Indices.Single().Status.Watch.Version + 10;
         var fault = SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'X', new IOException("recovering"));
         var watch = owner.Indices.Single().Status.Watch;
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.Recovering, StateVersion = version }, fault));
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.CaughtUp, StateVersion = version - 1 }, null));
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.CaughtUp, StateVersion = version }, null));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.Recovering, Version = version }, fault));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.CaughtUp, Version = version - 1 }, null));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.CaughtUp, Version = version }, null));
         Assert.That(source.Readiness.TryGet("X", out var status), Is.True);
         using (Assert.EnterMultipleScope())
         {
@@ -165,12 +165,12 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner)) { Clock = clock };
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
         var watch = owner.Indices.Single().Status.Watch;
-        var version = watch.StateVersion + 10;
+        var version = watch.Version + 10;
         clock.Advance(TimeSpan.FromMinutes(3));
         var fault = SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'X', new IOException("recovering"));
 
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(
-            'X', watch with { State = WatchState.Recovering, StateVersion = version }, fault));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(
+            'X', watch with { State = WatchState.Recovering, Version = version }, fault));
 
         var transition = source.Readiness.RecentTransitions.Single(item => item.Version == version);
         Assert.That(transition.ObservedAt, Is.EqualTo(instant + TimeSpan.FromMinutes(3)));
@@ -188,11 +188,13 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
         source.ReconciliationCapturedForTest = drive =>
         {
             var watch = owner.Indices.Single().Status.Watch;
-            var version = watch.StateVersion + 10;
-            source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(drive,
-                watch with { State = WatchState.CaughtUp, StateVersion = version }, null));
-            source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(drive,
-                watch with { State = WatchState.Recovering, StateVersion = version + 1 }, null));
+            var version = watch.Version + 10;
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(drive,
+                watch with { State = WatchState.CatchingUp, Version = version - 1 }, null));
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(drive,
+                watch with { State = WatchState.CaughtUp, Version = version }, null));
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(drive,
+                watch with { State = WatchState.Recovering, Version = version + 1 }, null));
             captured.TrySetResult(version);
         };
         await using var sourceLifetime = source;
@@ -215,6 +217,34 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
     }
 
     [Test]
+    public async Task EventThatLeavesTheState_DuringCaughtUpCompletion_DoesNotDropTheCaughtUp()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var owner = PackedIndexFixture.Owner(await files.OpenMftIndexAsync(scripted, 'X'), "X");
+        var captured = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
+        source.ReconciliationCapturedForTest = drive =>
+        {
+            var watch = owner.Indices.Single().Status.Watch;
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(drive,
+                watch with { State = WatchState.CaughtUp, Version = watch.Version + 10 },
+                SyntheticNotifications.CreateWatchFault(WatchFaultKind.CapacityExhausted, drive, new IOException("full"))));
+            captured.TrySetResult(watch.Version);
+        };
+        await using var sourceLifetime = source;
+        await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
+        using var signals = new WatchSignals(source, owner.Indices);
+
+        scripted.WatchFor('X').FailVolume(new IOException("X failed"));
+        var caughtUpVersion = await captured.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+
+        await signals.WhenAsync(() => source.Readiness.TryGet("X", out var status) &&
+            status.State == VolumeWatchState.CaughtUp && status.WatchStateVersion == caughtUpVersion);
+    }
+
+    [Test]
     public async Task TwoDriveVersionsAreIndependent()
     {
         using var files = new PackedIndexFixture();
@@ -224,13 +254,13 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
             await files.OpenMftIndicesAsync(scripted, 'X', 'Y'), "X", "Y");
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         await source.ArmAndCatchUpAsync(["X", "Y"], CancellationToken.None);
-        var versionX = owner.Indices.Select(owned => owned.Status).Single(d => d.Root == new VolumeKey('X')).Watch.StateVersion;
-        var versionY = owner.Indices.Select(owned => owned.Status).Single(d => d.Root == new VolumeKey('Y')).Watch.StateVersion;
+        var versionX = owner.Indices.Select(owned => owned.Status).Single(d => d.Root == new VolumeKey('X')).Watch.Version;
+        var versionY = owner.Indices.Select(owned => owned.Status).Single(d => d.Root == new VolumeKey('Y')).Watch.Version;
         var watchX = owner.Indices.Select(owned => owned.Status).Single(drive => drive.Root == new VolumeKey('X')).Watch;
         var watchY = owner.Indices.Select(owned => owned.Status).Single(drive => drive.Root == new VolumeKey('Y')).Watch;
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watchX with { State = WatchState.Recovering, StateVersion = versionX + 100 },
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watchX with { State = WatchState.Recovering, Version = versionX + 100 },
             SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'X', new IOException("X recovering"))));
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('Y', watchY with { State = WatchState.Recovering, StateVersion = versionY + 1 },
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('Y', watchY with { State = WatchState.Recovering, Version = versionY + 1 },
             SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'Y', new IOException("Y recovering"))));
         var foundX = source.Readiness.TryGet("X", out var statusX);
         Assert.That(foundX, Is.True);
@@ -253,15 +283,15 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
         await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         using var signals = new WatchSignals(source, owner.Indices);
         await source.ArmAndCatchUpAsync(["X"], CancellationToken.None);
-        var initialVersion = owner.Indices.Single().Status.Watch.StateVersion;
+        var initialVersion = owner.Indices.Single().Status.Watch.Version;
         var intermediateVersion = initialVersion + 5;
         var watch = owner.Indices.Single().Status.Watch;
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.Recovering, StateVersion = intermediateVersion },
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.Recovering, Version = intermediateVersion },
             SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, 'X', new IOException("recovering"))));
         var countBefore = source.Readiness.RecentTransitions.Count;
 
         // Deliver older event: should be ignored
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.CaughtUp, StateVersion = intermediateVersion - 1 }, null));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.CaughtUp, Version = intermediateVersion - 1 }, null));
         Assert.That(source.Readiness.RecentTransitions, Has.Count.EqualTo(countBefore));
         var foundStatus = source.Readiness.TryGet("X", out var status);
         Assert.That(foundStatus, Is.True);
@@ -270,7 +300,7 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
 
         // Deliver strictly newer event: should be accepted
         var newerVersion = intermediateVersion + 1;
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', watch with { State = WatchState.CaughtUp, StateVersion = newerVersion }, null));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', watch with { State = WatchState.CaughtUp, Version = newerVersion }, null));
         await signals.WhenAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == newerVersion &&
             s.State == VolumeWatchState.CaughtUp);
         Assert.That(source.Readiness.TryGet("X", out var updated), Is.True);
@@ -296,9 +326,9 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
         var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner));
         source.ReconciliationCapturedForTest = drive =>
         {
-            next = owner.Indices.Select(owned => owned.Status).Single(item => item.Root == new VolumeKey(drive)).Watch.StateVersion + 1;
+            next = owner.Indices.Select(owned => owned.Status).Single(item => item.Root == new VolumeKey(drive)).Watch.Version + 1;
             var watch = owner.Indices.Select(owned => owned.Status).Single(item => item.Root == new VolumeKey(drive)).Watch;
-            source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange(drive, watch with { State = WatchState.Recovering, StateVersion = next },
+            source.ApplyWatchState(SyntheticNotifications.CreateWatchChange(drive, watch with { State = WatchState.Recovering, Version = next },
                 SyntheticNotifications.CreateWatchFault(WatchFaultKind.Volume, drive, new IOException("newer recovery"))));
         };
         await using var sourceLifetime = source;
@@ -328,7 +358,7 @@ public class IndexVolumeChangeSourceCompletionTests : IndexVolumeChangeSourceCom
         }
 
         // Submit CaughtUp at next + 1 and wait for that exact published version
-        source.ApplyWatchState(SyntheticNotifications.CreateWatchStateChange('X', owner.Indices.Single().Status.Watch with { State = WatchState.CaughtUp, StateVersion = next + 1 }, null));
+        source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X', owner.Indices.Single().Status.Watch with { State = WatchState.CaughtUp, Version = next + 1 }, null));
         await signals.WhenAsync(() => source.Readiness.TryGet("X", out var s) && s.WatchStateVersion == next + 1 &&
             s.State == VolumeWatchState.CaughtUp);
         Assert.That(source.Readiness.TryGet("X", out var caughtUp), Is.True);

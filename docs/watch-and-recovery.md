@@ -11,13 +11,14 @@ describes git-wizard's adapters and consumers, not a second library specificatio
 
 `IndexVolumeChangeSource` owns a `MftIndexSession`, adopting a prepared owner only when it is usable and its parsed root-key set exactly matches. Otherwise it disposes that owner and opens a replacement. Fresh opens forward throttled scan progress; adopted owners do not reopen. Directory roots keep their configured identity, while watch/checkpoint observations identify their volumes. See [directory-root integration](directory-root-integration.md) for alias policy, sibling readiness and overlapping-view routing.
 
-The adapter maps `Changed` into volume batches and consumes `WatchFaulted`. It
-uses `WatchFault.IsRecovering` for recoverability, subscribes to per-drive
-`WatchStateChanged`, reads `WatchStateChange.Watch.State` / `Watch.StateVersion`
-and seeds from `RootStatus.Watch`. The event and recovery classification
+The adapter maps `Changed` into volume batches and consumes `WatchChanged`, one
+subscription per index. It uses `WatchFault.IsRecovering` for recoverability, reads
+`WatchChange.Watch.State` / `Watch.Version`, seeds from `RootStatus.Watch` and
+handles `WatchChange.Fault` of every event, after the state and whether or not
+its version was still news. The event and recovery classification
 contracts are defined in the linked MFTLib documentation.
 
-Equal and older versions are ignored. Recovery reconciliation runs off the library callback thread and publishes CaughtUp only if its version is still current. WatchFaulted remains the source of fault diagnostics and terminal-drive policy; recoverable Faulted then Recovering transitions do not exclude the drive. No recovery timer or status polling is used.
+Equal and older versions are ignored. Every event takes a new version, so only a change of state publishes readiness, records a transition or queues a CaughtUp; a fault that leaves the state as it was does none of these. Recovery reconciliation runs off the library callback thread and publishes CaughtUp only if the state has not changed since. The fault of an event remains the source of fault diagnostics and terminal-drive policy; a recoverable fault arrives with the drive already `Recovering` and does not exclude it. No recovery timer or status polling is used.
 
 The source records the drive's `.git` and bare `HEAD` marker paths when recovery starts and, once
 the recovered watch has caught up and before it publishes `CaughtUp`, delivers
@@ -27,7 +28,7 @@ the difference as ordinary change entries
 repository is refreshed. `RepositoryWatchService` applies its usual membership,
 scope and refresh rules to them.
 
-Otherwise the observation stays pending: a recoverable fault is followed, and a terminal one is excluded by its own notification. A fault that lands just after the publication is published by its handler over it. `OnWatchFaulted` excludes a nonrecovering drive and raises optional `IVolumeChangeDiagnostics.DriveFailed` while healthy drives continue. The adapter reads `RootWatchStatus.IsRecoveryStopped` for journal-warning refreshes; consumers do not infer exhaustion from failure text or a retry count. A drive that reads `Recovering` when its startup catch-up wait faults is followed the same way instead of being excluded. The arm reports the drives the source itself excluded and does not classify the index's watch state: that reads `Faulted` between a recoverable fault and the recovery MFTLib queues for it. MFTLib's linked watch/checkpoint contracts define fault classification.
+Otherwise the observation stays pending: a recoverable fault is followed, and a terminal one is excluded by its own notification. A fault that lands just after the publication is published by its handler over it. `OnWatchFaulted` excludes a nonrecovering drive and raises optional `IVolumeChangeDiagnostics.DriveFailed` while healthy drives continue. The adapter reads `RootWatchStatus.IsRecoveryStopped` for journal-warning refreshes; consumers do not infer exhaustion from failure text or a retry count. A drive that reads `Recovering` when its startup catch-up wait faults is followed the same way instead of being excluded. The arm reports the drives the source itself excluded and does not classify the index's watch state, so a drive whose fault MFTLib is still settling or recovering is not excluded. MFTLib's linked watch/checkpoint contracts define fault classification.
 
 A rename with an unresolved current path delivers `Deleted` at its known previous path; an unresolved previous path leaves the current `MovedIn` or `Created` mapping unchanged. A change delivered to the adapter with no usable path (volume views; directory views filter pathless events in MFTLib before delivery) emits no batch and logs its `FileChange.Name` and drive at verbose level without stopping the watch.
 
@@ -223,7 +224,7 @@ Watch startup reports phase progress to consumers and reconciles buffered startu
 
 ### Desktop readiness display
 
-Desktop readiness uses one reserved, nonwrapping toolbar line; per-drive state, origin, and failure reasons are shown only in its tooltip and the Index Cache Status window, sharing LiveWatchViewModel.LiveVolumes. The readiness tooltip and Index Cache Status window list recent watch transitions separately from current volume readiness. Faulted and Recovering are retained as separate observations even when recovery is immediate. The list retains up to 64 observations for 30 seconds and clears on an explicit Live stop or a new run. It is in-memory only and is not part of report.json. UI summary updates on later snapshots do not re-emit RepositoryWatchService.Ready. Cache-status refresh remains independent of live readiness updates.
+Desktop readiness uses one reserved, nonwrapping toolbar line; per-drive state, origin, and failure reasons are shown only in its tooltip and the Index Cache Status window, sharing LiveWatchViewModel.LiveVolumes. The readiness tooltip and Index Cache Status window list recent watch transitions separately from current volume readiness. Each change of state is retained as its own observation even when recovery is immediate. The list retains up to 64 observations for 30 seconds and clears on an explicit Live stop or a new run. It is in-memory only and is not part of report.json. UI summary updates on later snapshots do not re-emit RepositoryWatchService.Ready. Cache-status refresh remains independent of live readiness updates.
 
 ## Verification sources
 

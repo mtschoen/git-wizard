@@ -73,6 +73,29 @@ public class IndexVolumeChangeSourceCapacityTests
     }
 
     [Test]
+    public async Task CapacityExhaustedFault_OnACaughtUpDrive_PublishesNoNewWatchState()
+    {
+        await using var harness = await FaultHarness.StartAsync('X', 'Y');
+        await harness.Source.WaitForCatchUpWorkForTestAsync();
+        Assert.That(harness.ReadinessOf('X'), Is.EqualTo(VolumeWatchState.CaughtUp));
+        var statesBefore = harness.States('X').Length;
+        var transitionsBefore = harness.Source.Readiness.RecentTransitions.Count;
+        var warned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Source.CapacityWarningsChanged += () => warned.TrySetResult();
+
+        await PublishUnstorableRecordAsync(harness);
+        await warned.Task.WaitAsync(TestContext.CurrentContext.CancellationToken);
+        await harness.Source.WaitForCatchUpWorkForTestAsync();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(harness.States('X').Skip(statesBefore), Is.All.EqualTo(VolumeWatchState.CaughtUp),
+                "The fault leaves the watch state as it was, so the drive is not announced as catching up again.");
+            Assert.That(harness.Source.Readiness.RecentTransitions, Has.Count.EqualTo(transitionsBefore));
+        }
+    }
+
+    [Test]
     public async Task WatchStartedOnAFlaggedBlock_WarnsAboutThatDriveOnly()
     {
         await using var harness = await FaultHarness.StartAsync(['X', 'Y'], null,

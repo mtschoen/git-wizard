@@ -270,7 +270,7 @@ public abstract class IndexVolumeChangeSourceCompletionFixture
             Owner.Indices.First(owned => owned.Status.Root == new VolumeKey(drive));
 
         long WatchVersionOf(char drive) =>
-            Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.StateVersion;
+            Owner.Indices.Select(owned => owned.Status).First(status => status.Root == new VolumeKey(drive)).Watch.Version;
 
         public WatchState? StateOf(char drive) =>
             Owner.Indices.Select(owned => owned.Status).FirstOrDefault(status => status.Root == new VolumeKey(drive))?.Watch.State;

@@ -42,7 +42,7 @@ public sealed partial class IndexVolumeChangeSource
     internal Action<FileEntry>? RepositoryMarkerReadingForTest { get; set; }
 
     // The baseline must come from the block the recovery replaces, so it is read in the
-    // WatchFaulted handler: MFTLib starts the recovery only after the handler returns.
+    // WatchChanged handler: MFTLib starts the recovery only after the handler returns.
     void CaptureRecoveryBaseline(char drive)
     {
         lock (_watchStateLock)

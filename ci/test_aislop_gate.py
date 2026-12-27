@@ -2,8 +2,10 @@
 
 import json
 import os
+import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 import fake_executables
 from preflight_scratch import BASH, ROOT, ScratchDirectoryTestCase
@@ -65,6 +67,7 @@ class AislopGateTests(ScratchDirectoryTestCase):
         fakes = fake_executables.install(
             self.directory / "executables",
             {
+                "pnpm": '#!/usr/bin/env bash\nprintf "pnpm %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
                 "git": '#!/usr/bin/env bash\n[[ "$1" == -C && "$2" -ef "$EXPECTED_CLONE" ]] || exit 9\nprintf "%s\\n" "${*:3}" >> "$COMMAND_LOG"\n',
                 "npx": '#!/usr/bin/env bash\nprintf "npx %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
             },
@@ -105,6 +108,10 @@ class AislopGateTests(ScratchDirectoryTestCase):
                         "EXPECTED_CLONE": clone.as_posix(),
                     }
                 )
+                install = "pnpm install --frozen-lockfile"
+                if state_variable == "HOME":
+                    environment = self.without_pnpm(environment)
+                    install = "npx -y pnpm@12.14.0 install --frozen-lockfile"
                 result = subprocess.run(
                     [BASH, "ci/aislop-gate.sh", "prepare"],
                     cwd=ROOT,
@@ -122,11 +129,30 @@ class AislopGateTests(ScratchDirectoryTestCase):
                     [
                         f"fetch origin {commit}",
                         f"checkout {commit}",
-                        "npx -y pnpm@12.14.0 install --frozen-lockfile",
+                        install,
                     ],
                     commands,
                 )
                 log.unlink()
+
+    def without_pnpm(self, environment):
+        """Return the environment with no pnpm on PATH, keeping the fake npx and git and the real node."""
+        executables = self.directory / "without-pnpm"
+        executables.mkdir(exist_ok=True)
+        for name in ("git", "npx"):
+            shutil.copy2(self.directory / "executables" / name, executables / name)
+        node = executables / "node"
+        node.write_text(f'#!/usr/bin/env bash\nexec "{Path(shutil.which("node")).as_posix()}" "$@"\n', newline="\n")
+        node.chmod(0o755)
+        remaining = [
+            entry
+            for entry in environment["PATH"].split(os.pathsep)
+            if entry != str(self.directory / "executables") and not shutil.which("pnpm", path=entry)
+        ]
+        isolated = {**environment, "PATH": os.pathsep.join([str(executables), *remaining])}
+        probe = subprocess.run([BASH, "-c", "command -v pnpm"], env=isolated, capture_output=True, check=False)
+        self.assertNotEqual(0, probe.returncode, probe.stdout)
+        return isolated
 
     def run_scanner(self, environment, *arguments):
         # File handles avoid heartbeat descendants keeping capture pipes open.
@@ -155,6 +181,7 @@ class AislopGateTests(ScratchDirectoryTestCase):
             {
                 "git": f'#!/usr/bin/env bash\nif [[ "$3" == rev-parse ]]; then echo {commit}; fi\n',
                 "npx": '#!/usr/bin/env bash\nexit "${PREPARE_EXIT:-0}"\n',
+                "pnpm": '#!/usr/bin/env bash\nexit "${PREPARE_EXIT:-0}"\n',
                 # End the optional heartbeat without waiting on a real clock.
                 "sleep": "#!/usr/bin/env bash\nexit 1\n",
             },

@@ -28,7 +28,11 @@ if [[ "${1:-}" == prepare ]]; then
             echo "aislop fork package.json packageManager is missing or not pnpm@x.y.z: '$package_manager'" >&2
             exit 1
         fi
-        npx -y "$package_manager" install --frozen-lockfile
+        if command -v pnpm > /dev/null; then
+            pnpm install --frozen-lockfile
+        else
+            npx -y "$package_manager" install --frozen-lockfile
+        fi
     )
     # The pinned package's prepare lifecycle builds dist during installation.
     test -f "$directory/dist/cli.js"

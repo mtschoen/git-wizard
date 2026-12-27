@@ -6,8 +6,10 @@ namespace GitWizard;
 /// <see cref="GitWizardConfiguration.IncludeTempDirectories"/> is set, a path that is, or sits
 /// under, a temp directory is not treated as a repository root: every profile's
 /// <c>AppData\Local\Temp</c> on Windows (any <c>&lt;drive&gt;:\Users\&lt;name&gt;\AppData\Local\Temp</c>),
-/// the process's own %TEMP%/%TMP%, and <c>/tmp</c> plus $TMPDIR when set. The check is purely
-/// syntactic, so it gives the same answer on any host and stays cross-platform-testable.
+/// the process's own %TEMP%/%TMP%, and <c>/tmp</c> plus $TMPDIR when set. <see cref="IsTempPath(string)"/>
+/// stays syntactic and I/O-free, while process temp-root capture and concrete expansion resolve
+/// symbolic links outside Windows so linked roots (such as macOS <c>$TMPDIR</c> and <c>/tmp</c>)
+/// match resolved candidates.
 /// </summary>
 static class TempDirectories
 {
@@ -30,13 +32,18 @@ static class TempDirectories
             return decide(path);
         }
 
+        return IsTempPath(path, ProcessTempRoots);
+    }
+
+    internal static bool IsTempPath(string path, IReadOnlyList<WatchPath> processTempRoots)
+    {
         var parsed = WatchPath.Parse(path);
         if (IsWindowsProfileTempPath(parsed))
         {
             return true;
         }
 
-        foreach (var root in ProcessTempRoots)
+        foreach (var root in processTempRoots)
         {
             if (parsed.IsUnderOrEqual(root))
             {
@@ -49,14 +56,15 @@ static class TempDirectories
 
     /// <summary>
     /// The existing directories under <paramref name="searchRoot" />'s volume that
-    /// <see cref="IsTempPath" /> treats as temporary, as concrete paths a directory walk can prune:
+    /// <see cref="IsTempPath(string)" /> treats as temporary, as concrete paths a directory walk can prune:
     /// every profile's <c>AppData\Local\Temp</c> on a Windows drive, and the process's temp roots.
     /// </summary>
     public static IReadOnlyList<string> ExpandConcretePaths(string searchRoot)
     {
-        var candidates = ReadTempEnvironmentVariables().ToList();
+        var candidates = ExpandTempRootPaths(
+            ReadTempEnvironmentVariables(),
+            OperatingSystem.IsWindows() ? null : SearchPaths.ResolveOnDiskPath).ToList();
 
-        candidates.Add("/tmp");
         var parsedRoot = WatchPath.Parse(searchRoot);
         if (parsedRoot.IsWindows && parsedRoot.Volume is { Length: 1 } volume)
         {
@@ -66,6 +74,37 @@ static class TempDirectories
         return (string[])[.. candidates
             .Where(candidate => Path.IsPathFullyQualified(candidate) && Directory.Exists(candidate) && IsTempPath(candidate))
             .Distinct(WatchPath.StringComparer)];
+    }
+
+    internal static IEnumerable<string> ExpandTempRootPaths(
+        IEnumerable<string> environmentValues,
+        Func<string, string>? resolvePath)
+    {
+        foreach (var raw in environmentValues.Append("/tmp"))
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                continue;
+            }
+
+            yield return raw;
+            if (resolvePath is not null && raw.StartsWith('/'))
+            {
+                yield return resolvePath(raw);
+            }
+        }
+    }
+
+    internal static WatchPath[] BuildTempRoots(
+        IEnumerable<string> environmentValues,
+        Func<string, string?>? readLinkTarget)
+    {
+        Func<string, string>? resolvePath = readLinkTarget is null
+            ? null
+            : path => SearchPaths.ResolveSymbolicLinks(path, readLinkTarget);
+        return [.. ExpandTempRootPaths(environmentValues, resolvePath)
+            .Select(WatchPath.Parse)
+            .Distinct()];
     }
 
     static string[] EnumerateProfileTempDirectories(string driveRoot)
@@ -112,11 +151,10 @@ static class TempDirectories
     // Both syntaxes are captured unconditionally: WatchPath.IsUnderOrEqual never matches across
     // the Windows/POSIX syntax boundary, so a Windows host's temporary-directory root simply never matches a
     // POSIX path and /tmp never matches a Windows path.
-    static WatchPath[] CaptureProcessTempRoots()
-    {
-        var roots = ReadTempEnvironmentVariables().Select(WatchPath.Parse).ToList();
-
-        roots.Add(WatchPath.Parse("/tmp"));
-        return [.. roots];
-    }
+    static WatchPath[] CaptureProcessTempRoots() =>
+        [.. ExpandTempRootPaths(
+                ReadTempEnvironmentVariables(),
+                OperatingSystem.IsWindows() ? null : SearchPaths.ResolveOnDiskPath)
+            .Select(WatchPath.Parse)
+            .Distinct()];
 }

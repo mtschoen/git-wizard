@@ -67,7 +67,12 @@ class AislopGateTests(ScratchDirectoryTestCase):
         fakes = fake_executables.install(
             self.directory / "executables",
             {
-                "pnpm": '#!/usr/bin/env bash\nprintf "pnpm %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
+                # Like the real pnpm, report the packageManager version when run inside that package.
+                "pnpm": '#!/usr/bin/env bash\n'
+                'if [[ "$1" == --version ]]; then\n'
+                '    if [[ -f package.json ]]; then echo 12.14.0; else echo "$PNPM_VERSION"; fi\n'
+                '    exit 0\nfi\n'
+                'printf "pnpm %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
                 "git": '#!/usr/bin/env bash\n[[ "$1" == -C && "$2" -ef "$EXPECTED_CLONE" ]] || exit 9\nprintf "%s\\n" "${*:3}" >> "$COMMAND_LOG"\n',
                 "npx": '#!/usr/bin/env bash\nprintf "npx %s\\n" "$*" >> "$COMMAND_LOG"\nmkdir -p dist\ntouch dist/cli.js\n',
             },
@@ -109,9 +114,14 @@ class AislopGateTests(ScratchDirectoryTestCase):
                     }
                 )
                 install = "pnpm install --frozen-lockfile"
-                if state_variable == "HOME":
+                npx_install = "npx -y pnpm@12.14.0 install --frozen-lockfile"
+                environment["PNPM_VERSION"] = "12.14.0"
+                if state_variable == "XDG_STATE_HOME":
+                    environment["PNPM_VERSION"] = "9.15.0"
+                    install = npx_install
+                elif state_variable == "HOME":
                     environment = self.without_pnpm(environment)
-                    install = "npx -y pnpm@12.14.0 install --frozen-lockfile"
+                    install = npx_install
                 result = subprocess.run(
                     [BASH, "ci/aislop-gate.sh", "prepare"],
                     cwd=ROOT,

@@ -178,9 +178,9 @@ jobs:
         # From Gitea (canonical, always current), not the github.com mirror (can lag
         # behind by many commits, so a freshly bumped pin can be absent there).
         # The fork is a pnpm workspace (its package.json packageManager field + pnpm-lock.yaml);
-        # npm chokes on it on some npm versions, so install via pnpm: the pnpm already
-        # on PATH when there is one (a host runner then downloads none per job), else
-        # through npx -y at the version in the checkout's own packageManager field, so
+        # npm chokes on it on some npm versions, so install via pnpm: the pnpm on PATH
+        # when it is the pinned version (a host runner then downloads none per job),
+        # else through npx -y. The pin is the checkout's own packageManager field, so
         # a pin bump that changes the fork's pnpm needs no edit here.
         # No actions/cache for the built fork: on the
         # host-mode Windows runner each job gets a private workspace path and pnpm's

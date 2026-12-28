@@ -16,6 +16,14 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     {
         var target = WatchPath.Parse(path);
         var specificity = exactRoots.TryGetValue(path, out var complete) ? target.Comparison.Length : -1;
+        if (specificity < 0 && target.IsWindows && path.EndsWith(' ') &&
+            SearchPaths.ResolveCachedRefreshPath(path) is { Length: > 0 } trimmed &&
+            exactRoots.TryGetValue(trimmed, out complete))
+        {
+            target = WatchPath.Parse(trimmed);
+            specificity = target.Comparison.Length;
+        }
+
         foreach (var (root, rootComplete) in recursiveRoots)
         {
             var rootSpecificity = root.Comparison.Length;

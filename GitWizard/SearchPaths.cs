@@ -29,8 +29,7 @@ public static partial class SearchPaths
         }
         if (OperatingSystem.IsWindows())
         {
-            var extended = expanded.StartsWith(@"\\?\", StringComparison.Ordinal)
-                || expanded.StartsWith(@"\??\", StringComparison.Ordinal);
+            var extended = IsExtendedWindowsPath(expanded);
             var spelling = extended ? expanded : ResolveWindowsNavigation(expanded);
             if (CandidateAdmissionPolicy.FindTrailingPeriodFolder(spelling) is { } dottedFolder &&
                 (extended || retained || LiteralDirectoryMayExist(dottedFolder, out _)))
@@ -64,13 +63,42 @@ public static partial class SearchPaths
         return retained ? ResolveOnDiskPath(expanded) : ValidateSearchDirectory(expanded);
     }
 
+    /// <summary>
+    /// Resolves a saved repository-list entry for ordinary cached refresh. On Windows,
+    /// returns <see langword="null"/> when a trailing-space path's literal directory exists
+    /// or cannot be ruled out, so callers preserve the entry without probing a sibling.
+    /// </summary>
+    public static string? ResolveCachedRefreshPath(string savedPath)
+    {
+        if (!OperatingSystem.IsWindows() || !savedPath.EndsWith(' '))
+        {
+            return savedPath.Trim();
+        }
+
+        var spelling = IsExtendedWindowsPath(savedPath) ? savedPath : ResolveWindowsNavigation(savedPath);
+        return LiteralDirectoryMayExist(spelling, out _) ? null : savedPath.Trim();
+    }
+
+    static bool IsExtendedWindowsPath(string path) =>
+        path.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+        path.StartsWith(@"\??\", StringComparison.Ordinal);
+
     // Only test existence here. Normal Windows validation can trim the leaf.
     static bool LiteralDirectoryMayExist(string spelling, out string literalPath)
     {
         spelling = spelling.Replace('/', '\\');
-        literalPath = spelling.StartsWith(@"\\", StringComparison.Ordinal)
-            ? @"\\?\UNC\" + spelling[2..]
-            : @"\\?\" + spelling;
+        if (IsExtendedWindowsPath(spelling))
+        {
+            literalPath = spelling;
+        }
+        else if (spelling.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            literalPath = @"\\?\UNC\" + spelling[2..];
+        }
+        else
+        {
+            literalPath = @"\\?\" + spelling;
+        }
         try
         {
             return (File.GetAttributes(literalPath) & FileAttributes.Directory) != 0;

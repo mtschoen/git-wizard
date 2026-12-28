@@ -345,5 +345,5 @@ public static partial class Program
     }
 
     static async Task<IReadOnlyList<string>> ReadRetainedRootsAsync(CancellationToken cancellationToken) =>
-        await LocalFiles.ReadRepositoryPathsForDiscoveryAsync(cancellationToken).ConfigureAwait(false) ?? [];
+        await LocalFiles.GetCachedRepositoryPathsAsync(cancellationToken).ConfigureAwait(false) ?? [];
 }

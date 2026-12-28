@@ -38,6 +38,30 @@ public partial class LocalFilesTests
         }
     }
 
+    [Test, Platform("Win")]
+    [Category("OsSpecific")]
+    public async Task CachedRepositoryPaths_Windows_PreservesTrailingSpacesOnFullyQualifiedPaths()
+    {
+        string[] paths =
+        [
+            @"C:\repos\leaf ",
+            @"\\server\share\leaf ",
+            @"\\?\C:\repos\extended ",
+            " /repo/two ",
+            @"  C:\repos\leading-padded "
+        ];
+        await LocalFiles.SaveCachedRepositoryPathsAsync(paths);
+
+        var actual = await LocalFiles.GetCachedRepositoryPathsAsync();
+        Assert.That(actual, Is.EqualTo([
+            @"C:\repos\leaf ",
+            @"\\server\share\leaf ",
+            @"\\?\C:\repos\extended ",
+            "/repo/two",
+            @"C:\repos\leading-padded"
+        ]));
+    }
+
     [TestCase(null)]
     [TestCase("")]
     [TestCase("   \n  \n  ")]

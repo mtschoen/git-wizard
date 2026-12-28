@@ -230,6 +230,127 @@ public class DiscoveryReconciliationTests
     }
 
     [Test]
+    public void PartialReconciliation_PaddedSavedPathWithCompleteTrimmedExactRoot_DoesNotDuplicateLine()
+    {
+        using var directory = OperatingSystem.IsWindows() ? new TempDirectory() : null;
+        var ordinaryRepo = directory is null ? @"D:\other\repo" : Path.Combine(directory.Path, "repo");
+        var inventory = new DiscoveryInventory
+        {
+            Outcome = DiscoveryOutcome.Partial,
+            Route = DiscoveryRoute.Indexed,
+            Paths = [ordinaryRepo],
+            RequestedNtfsDrives = [ordinaryRepo[..1]],
+            Observations =
+            [
+                new RootObservation(ordinaryRepo, true, true, DiscoverySource.Scan, FixedTime.Utc, null),
+                new RootObservation(@"C:\tree\work.", false, false, DiscoverySource.Scan, null,
+                    CandidateAdmissionPolicy.TrailingPeriodReason)
+            ],
+            RootStatuses = [],
+            Errors = new Dictionary<string, string>
+            {
+                [@"C:\tree\work."] = CandidateAdmissionPolicy.TrailingPeriodReason
+            },
+            WatchExcludedRoots = []
+        };
+
+        var reconciled = RepositoryDiscoveryCoordinator.ReconcilePaths([ordinaryRepo + " "], inventory);
+        Assert.That(reconciled, Is.EqualTo([ordinaryRepo]));
+    }
+
+    [Test]
+    public void PartialReconciliation_LiteralSkipAndCompleteOrdinarySibling_RetainsBoth()
+    {
+        var inventory = new DiscoveryInventory
+        {
+            Outcome = DiscoveryOutcome.Partial,
+            Route = DiscoveryRoute.Indexed,
+            Paths = [@"D:\other\repo"],
+            RequestedNtfsDrives = ["D"],
+            Observations =
+            [
+                new RootObservation(@"D:\other\repo ", true, false, DiscoverySource.Scan, null,
+                    CandidateAdmissionPolicy.TrailingSpaceReason),
+                new RootObservation(@"D:\other\repo", true, true, DiscoverySource.Scan, FixedTime.Utc, null)
+            ],
+            RootStatuses = [],
+            Errors = new Dictionary<string, string>
+            {
+                [@"D:\other\repo "] = CandidateAdmissionPolicy.TrailingSpaceReason
+            },
+            WatchExcludedRoots = []
+        };
+
+        var reconciled = RepositoryDiscoveryCoordinator.ReconcilePaths(
+            [@"D:\other\repo ", @"D:\other\repo"], inventory);
+        Assert.That(reconciled, Is.EquivalentTo([@"D:\other\repo ", @"D:\other\repo"]));
+    }
+
+    [Test]
+    public void PartialReconciliation_PaddedSavedPathWithIncompleteTrimmedExactRoot_RetainsSavedPath()
+    {
+        var inventory = new DiscoveryInventory
+        {
+            Outcome = DiscoveryOutcome.Partial,
+            Route = DiscoveryRoute.Indexed,
+            Paths = [],
+            RequestedNtfsDrives = ["D"],
+            Observations =
+            [
+                new RootObservation(@"D:\other\repo", true, false, DiscoverySource.Scan, null, "offline"),
+                new RootObservation(@"C:\repos", false, true, DiscoverySource.Scan, FixedTime.Utc, null)
+            ],
+            RootStatuses = [],
+            Errors = new Dictionary<string, string> { [@"D:\other\repo"] = "offline" },
+            WatchExcludedRoots = []
+        };
+
+        var reconciled = RepositoryDiscoveryCoordinator.ReconcilePaths([@"D:\other\repo "], inventory);
+        Assert.That(reconciled, Is.EqualTo([@"D:\other\repo "]));
+    }
+
+    [Test, Platform("Win")]
+    [Category("OsSpecific")]
+    public void PartialReconciliation_ExistingLiteralDirectoryWithCompleteOrdinarySibling_RetainsBoth()
+    {
+        using var directory = new TempDirectory();
+        var ordinaryRepo = Path.Combine(directory.Path, "leaf");
+        var literalFolder = ordinaryRepo + " ";
+        var extendedLiteral = @"\\?\" + literalFolder;
+        try
+        {
+            Directory.CreateDirectory(ordinaryRepo);
+            Directory.CreateDirectory(extendedLiteral);
+            var inventory = new DiscoveryInventory
+            {
+                Outcome = DiscoveryOutcome.Partial,
+                Route = DiscoveryRoute.Indexed,
+                Paths = [ordinaryRepo],
+                RequestedNtfsDrives = ["C"],
+                Observations =
+                [
+                    new RootObservation(ordinaryRepo, true, true, DiscoverySource.Scan, FixedTime.Utc, null),
+                    new RootObservation(@"C:\tree\work.", false, false, DiscoverySource.Scan, null,
+                        CandidateAdmissionPolicy.TrailingPeriodReason)
+                ],
+                RootStatuses = [],
+                Errors = new Dictionary<string, string>
+                {
+                    [@"C:\tree\work."] = CandidateAdmissionPolicy.TrailingPeriodReason
+                },
+                WatchExcludedRoots = []
+            };
+
+            var reconciled = RepositoryDiscoveryCoordinator.ReconcilePaths([literalFolder, ordinaryRepo], inventory);
+            Assert.That(reconciled, Is.EquivalentTo([literalFolder, ordinaryRepo]).IgnoreCase);
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(extendedLiteral);
+        }
+    }
+
+    [Test]
     public async Task ResultDisposal_ClosesSession_WhenNotDetached()
     {
         await using var fixture = new IndexOwnerFixture();

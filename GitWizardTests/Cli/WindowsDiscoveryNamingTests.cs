@@ -2,6 +2,7 @@ using GitWizard;
 using GitWizard.CLI;
 using GitWizardTests.TestSupport;
 using LibGit2Sharp;
+using MFTLibTestExtensions;
 using static GitWizardTests.TestSupport.CliTestInvocation;
 
 namespace GitWizardTests;
@@ -158,7 +159,7 @@ public class WindowsDiscoveryNamingTests
                     openedRoots.AddRange(roots);
                     throw new IOException("End watch test at index open.");
                 },
-                ReadListAsync = LocalFiles.ReadRepositoryPathsForDiscoveryAsync,
+                ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
                 WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
                 CandidateExists = RepositoryCandidateProbe.Exists,
                 CreateLinuxSource = () => throw new AssertionException("Windows Live must not start a Linux source.")
@@ -182,6 +183,61 @@ public class WindowsDiscoveryNamingTests
         finally
         {
             TempDirectoryCleanup.DeleteOrReport(Literal(root));
+        }
+    }
+
+    [Test]
+    public async Task PrepareWatchAsync_PartialOutcomeWithPaddedRetainedPath_WritesSingleEntry()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var files = new PackedIndexFixture();
+        var ordinaryRepo = Path.Combine(files.TreePath, "other", "repo");
+        var savedPadded = ordinaryRepo + " ";
+        var dottedRoot = Path.Combine(files.DirectoryPath, "work.");
+        try
+        {
+            files.AddMarker(Path.Combine("other", "repo"));
+            Directory.CreateDirectory(Literal(dottedRoot));
+            await LocalFiles.SaveCachedRepositoryPathsAsync([savedPadded]);
+
+            var scripted = new ScriptedWatchSource();
+            var session = await files.OpenDirectorySessionAsync([ordinaryRepo], scripted);
+            var defaults = RepositoryDiscoveryDependencies.CreateDefault();
+            var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+            {
+                IsWindows = true,
+                IsLinux = false,
+                CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows Live must not crawl recursively."),
+                OpenIndexAsync = (_, _, _, _) => Task.FromResult(session),
+                ReadListAsync = defaults.ReadListAsync,
+                WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
+                CandidateExists = (_, _) => true,
+                CreateLinuxSource = () => throw new PlatformNotSupportedException()
+            });
+            var configuration = new GitWizardConfiguration
+            {
+                SearchPaths = [dottedRoot],
+                IncludeTempDirectories = true
+            };
+            var ct = TestContext.CurrentContext.CancellationToken;
+            var startupTask = coordinator.PrepareWatchAsync(
+                new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [savedPadded]),
+                null, null, ct);
+
+            await scripted.WaitForStartAsync('X', 1, ct);
+            await scripted.WatchFor('X').PublishCaughtUpAsync(ct);
+            await using var startup = await startupTask;
+
+            var savedLines = await File.ReadAllLinesAsync(LocalFiles.GetCachedRepositoryListPath(), ct);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(startup.Inventory.Outcome, Is.EqualTo(DiscoveryOutcome.Partial));
+                Assert.That(savedLines, Is.EqualTo([ordinaryRepo]).IgnoreCase);
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(dottedRoot));
         }
     }
 

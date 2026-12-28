@@ -45,6 +45,11 @@ for a share). An ordinary configured spelling with a dotted component or a
 space-suffixed leaf can still use normal Windows root validation if the literal
 directory is conclusively absent. CLI Live likewise treats a retained path's
 trailing space as saved-list padding only when the literal directory is absent.
+Ordinary desktop Refresh also preserves existing literal space-suffixed entries
+in the saved list (kept in the file, not displayed or written to the cached
+report) rather than trimming or dropping them when checking or cleaning other
+entries, and treats a trailing space as saved-list padding only when the
+literal directory is absent.
 Discovery reports incomplete coverage for the omitted paths and preserves saved
 entries there. If naming exclusions are the only gaps and a root was observed
 completely, discovery can save a first repository list while reporting a partial

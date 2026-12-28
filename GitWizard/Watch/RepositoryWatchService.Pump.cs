@@ -241,7 +241,8 @@ public sealed partial class RepositoryWatchService
         var (kind, root) = classification;
         switch (kind)
         {
-            case RepositoryChangeKind.Created when !AdmitsOnDisk(filter, root):
+            case RepositoryChangeKind.Created when
+                CandidateAdmissionPolicy.IsUnsupportedWindowsRepository(root) || !AdmitsOnDisk(filter, root):
                 return false;
             case RepositoryChangeKind.Created:
                 filter.AddRepositoryRoot(root);
@@ -305,6 +306,7 @@ public sealed partial class RepositoryWatchService
         {
             if (createdRoots.Contains(candidate) ||
                 filter.ContainsExactRepositoryRoot(candidate) ||
+                CandidateAdmissionPolicy.IsUnsupportedWindowsRepository(candidate) ||
                 !RepositoryCandidateProbe.ExistsAny(CandidateExists, candidate) ||
                 !AdmitsOnDisk(filter, candidate))
             {

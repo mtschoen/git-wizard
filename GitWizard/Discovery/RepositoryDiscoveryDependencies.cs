@@ -71,7 +71,7 @@ public sealed class RepositoryDiscoveryDependencies
             CrawlRootAsync = (request, root, token) => EnumerationDiscovery.DiscoverAsync(request, root, token,
                 configureOptions: configureOptions),
             ConfigureOptions = configureOptions ?? (options => options),
-            ReadListAsync = LocalFiles.GetCachedRepositoryPathsAsync,
+            ReadListAsync = LocalFiles.ReadRepositoryPathsForDiscoveryAsync,
             WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
             CandidateExists = RepositoryCandidateProbe.Exists,
             CreateLinuxSource = () => OperatingSystem.IsLinux()

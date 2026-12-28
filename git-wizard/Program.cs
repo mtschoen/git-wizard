@@ -288,8 +288,8 @@ public static partial class Program
 
     internal static bool EnsureUsableSearchPaths(GitWizardConfiguration configuration)
     {
-        var usableCount = configuration.SearchPaths.Count(path => SearchPaths.ExpandSearchPath(path) != null);
-        if (usableCount != 0)
+        if (configuration.SearchPaths.Any(path =>
+                SearchPaths.ExpandDiscoveryRoot(path, retained: false, out var skipped) is not null || skipped is not null))
         {
             return true;
         }
@@ -301,7 +301,7 @@ public static partial class Program
         }
 
         GitWizardLog.Log(
-            $"{usableCount} of {configuration.SearchPaths.Count} configured search paths are usable",
+            $"0 of {configuration.SearchPaths.Count} configured search paths are usable",
             GitWizardLog.LogType.Error);
         return false;
     }

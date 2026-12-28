@@ -3,7 +3,7 @@ namespace GitWizard.Discovery;
 
 /// <summary>
 /// Decides whether a repository candidate may enter an inventory. The recursive walk, indexed
-/// candidate filter, watch replay and Linux retained roots call it. It takes plain values (paths and flags) so the
+/// candidate filter, Live watch and Linux retained roots call it. It takes plain values (paths and flags) so the
 /// walk-backed discovery reuses it unchanged.
 /// </summary>
 /// <remarks>
@@ -18,6 +18,45 @@ readonly partial record struct CandidateAdmissionPolicy(
     bool IncludeTempDirectories,
     bool SkipHiddenDirectories)
 {
+    internal const string TrailingPeriodReason =
+        "Skipped: folder name ends in a period; Git cannot reliably open repositories at this path.";
+    internal const string TrailingSpaceReason =
+        "Skipped: repository folder name ends in a space; Git cannot reliably open this repository.";
+
+    internal static bool IsSpaceSuffixedRepository(string path) => path.EndsWith(' ');
+
+    internal static bool IsUnsupportedWindowsRepository(string path) =>
+        OperatingSystem.IsWindows() && (IsSpaceSuffixedRepository(path) || FindTrailingPeriodFolder(path) is not null);
+
+    // Inspect the spelling before Win32 normalization. Only the parent of a relative name
+    // needs absolutizing; the component that triggered the skip must survive verbatim.
+    internal static string? FindTrailingPeriodFolder(string path)
+    {
+        var start = Path.GetPathRoot(path.AsSpan()).Length;
+        var components = path.AsSpan(start);
+        foreach (var range in components.SplitAny("\\/"))
+        {
+            var name = components[range];
+            if (name.IsEmpty || name[^1] != '.' || name is "." or "..")
+            {
+                continue;
+            }
+            var end = start + range.End.Value;
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            {
+                return @"\\" + path[8..end];
+            }
+            if (OperatingSystem.IsWindows() && !Path.IsPathFullyQualified(path))
+            {
+                var parent = path[..(start + range.Start.Value)];
+                return Path.Join(Path.GetFullPath(parent.Length == 0 ? "." : parent), name);
+            }
+            return path.StartsWith(@"\\?\", StringComparison.Ordinal) && path[5] == ':' ? path[4..end] : path[..end];
+        }
+
+        return null;
+    }
+
     public static CandidateAdmissionPolicy ForScope(DiscoveryScope scope) =>
         Create(scope.IgnoredRoots, scope.Request.Configuration);
 

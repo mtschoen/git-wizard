@@ -36,6 +36,21 @@ the configured key, but a successful root observation names the resolved root, s
 partial reconciliation prunes a stale resolved path that the root rescanned. A failed
 observation keeps the configured root, and saved entries under it are retained.
 
+On Windows, discovery names folders ending in a period as skipped and omits their
+subtrees. It also skips repositories whose own folder name ends in a space; other
+trailing-space folders can still contain discoverable repositories. Git can open a
+different folder at those skipped paths. To scan descendants of a search root
+ending in a space, specify its extended path (`\\?\` for a drive path or `\\?\UNC\`
+for a share). An ordinary configured spelling with a dotted component or a
+space-suffixed leaf can still use normal Windows root validation if the literal
+directory is conclusively absent. CLI Live likewise treats a retained path's
+trailing space as saved-list padding only when the literal directory is absent.
+Discovery reports incomplete coverage for the omitted paths and preserves saved
+entries there. If naming exclusions are the only gaps and a root was observed
+completely, discovery can save a first repository list while reporting a partial
+scan. If every root is skipped, discovery is unusable and leaves the list untouched.
+Windows Live uses the same naming rules for additions during and after startup.
+
 Directory-root volume identity comes from watch notifications and checkpoint-loss
 observations. A configured path's letter is not a volume resolver. Each supported view
 is armed; sibling views on one volume must all catch up before that volume reports ready.

@@ -84,11 +84,12 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     async Task PersistAsync(
         string[] previous, DiscoveryInventory inventory, CancellationToken cancellationToken)
     {
-        // Ordinary reports reuse nonempty lists as complete membership. Partial discovery can
-        // reconcile an existing list with a complete observation, but must not seed a new list.
+        // A naming exclusion is intentional. It can seed a first list, but a scan with
+        // another coverage gap must not seed a list that ordinary reports would reuse.
         if (inventory.Outcome == DiscoveryOutcome.Unusable ||
             (inventory.Outcome == DiscoveryOutcome.Partial &&
-                (previous.Length == 0 || !inventory.Observations.Any(item => item.Complete))))
+                (!inventory.Observations.Any(item => item.Complete) ||
+                    (previous.Length == 0 && !HasOnlyNamingSkips(inventory)))))
         {
             return;
         }
@@ -100,4 +101,9 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
 
         await Dependencies.WriteListAsync(pathsToSave, cancellationToken).ConfigureAwait(false);
     }
+
+    static bool HasOnlyNamingSkips(DiscoveryInventory inventory) =>
+        inventory.Observations.All(item => item.Complete || item.IsNamingSkip) &&
+        inventory.Observations.Count(item => item.IsNamingSkip && inventory.Errors.TryGetValue(item.Root, out var error) &&
+            string.Equals(item.Error, error, StringComparison.Ordinal)) == inventory.Errors.Count;
 }

@@ -1,0 +1,212 @@
+using GitWizard;
+using GitWizard.CLI;
+using GitWizardTests.TestSupport;
+using LibGit2Sharp;
+using static GitWizardTests.TestSupport.CliTestInvocation;
+
+namespace GitWizardTests;
+
+[Platform("Win")]
+[Category("OsSpecific")]
+[NonParallelizable]
+public class WindowsDiscoveryNamingTests
+{
+    [TestCase(true, false, TestName = "Main_ScanOnly_TrailingPeriodParent_PreservesSavedLiteralLeaf")]
+    [TestCase(false, false, TestName = "Main_ScanOnly_NamingSkips_SeedsFreshList")]
+    [TestCase(false, true, TestName = "Main_ScanOnly_NamingSkipsAndMissingRoot_DoesNotSeedFreshList")]
+    public async Task Main_ScanOnly_TrailingPeriodParent_ReportsSkippedFolders(bool seedList, bool includeMissingRoot)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var period = Path.Combine(tree, "work.");
+        var emptyPeriod = Path.Combine(tree, "empty.");
+        var dottedRepository = Path.Combine(tree, "repo.");
+        var sibling = Path.Combine(tree, "work", "sib");
+        var spaceRepository = Path.Combine(tree, "work ", "inside");
+        var spaceLeaf = Path.Combine(tree, "leaf ");
+        try
+        {
+            MoveRepository(directory.Path, sibling, "ordinary sibling");
+            MoveRepository(directory.Path, Path.Combine(period, "inside"), "period ancestor");
+            MoveRepository(directory.Path, dottedRepository, "period leaf");
+            MoveRepository(directory.Path, spaceRepository, "space ancestor");
+            MoveRepository(directory.Path, spaceLeaf, "space leaf");
+            Directory.CreateDirectory(Literal(emptyPeriod));
+            var config = await WriteConfigurationAsync(sandbox.Path,
+                includeMissingRoot ? [tree, Path.Combine(tree, "missing")] : [tree]);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            if (seedList)
+            {
+                await File.WriteAllTextAsync(listPath, spaceLeaf + Environment.NewLine);
+            }
+
+            var result = await RunCliInProcessAsync("--scan-only", "--no-mft", "--config-path", config);
+
+            var listExists = File.Exists(listPath);
+            var savedPaths = listExists ? await File.ReadAllLinesAsync(listPath) : [];
+            string[] expectedPaths = seedList ? [sibling, spaceRepository, spaceLeaf] : [sibling, spaceRepository];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StandardOutput.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries),
+                    Is.EquivalentTo([sibling, spaceRepository]).IgnoreCase);
+                Assert.That(result.ExitCode, Is.EqualTo(5));
+                Assert.That(result.StandardError, Does.Contain($"({period}): Skipped: folder name ends in a period").IgnoreCase);
+                Assert.That(result.StandardError, Does.Contain($"({emptyPeriod}): Skipped: folder name ends in a period").IgnoreCase);
+                Assert.That(result.StandardError, Does.Contain($"({dottedRepository}): Skipped: folder name ends in a period").IgnoreCase);
+                Assert.That(result.StandardError, Does.Contain($"({spaceLeaf}): Skipped: repository folder name ends in a space").IgnoreCase);
+                Assert.That(listExists, Is.EqualTo(!includeMissingRoot));
+                Assert.That(savedPaths, Is.EquivalentTo(includeMissingRoot ? [] : expectedPaths).IgnoreCase);
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    [TestCase("work.", true, "folder name ends in a period")]
+    [TestCase("work.", false, "folder name ends in a period")]
+    [TestCase("leaf ", false, "use the extended path")]
+    public async Task Main_ScanOnly_UnsupportedRoot_PreservesRepositoryList(string folder, bool literal, string reason)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var root = Path.Combine(tree, folder);
+        try
+        {
+            MoveRepository(directory.Path, Path.Combine(tree, folder.TrimEnd('.', ' ')), "ordinary sibling");
+            MoveRepository(directory.Path, root, "literal repository");
+            var config = await WriteConfigurationAsync(sandbox.Path, literal ? Literal(root) : root);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            await File.WriteAllTextAsync(listPath, root + Environment.NewLine);
+            var previousList = await File.ReadAllBytesAsync(listPath);
+
+            var result = await RunCliInProcessAsync("--scan-only", "--no-mft", "--config-path", config);
+
+            var currentList = await File.ReadAllBytesAsync(listPath);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StandardOutput, Is.Empty);
+                Assert.That(result.ExitCode, Is.EqualTo(1));
+                Assert.That(result.StandardError, Does.Contain($"({root}): Skipped:").IgnoreCase);
+                Assert.That(result.StandardError, Does.Contain(reason).IgnoreCase);
+                Assert.That(currentList, Is.EqualTo(previousList));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    [TestCase(@"work.\..\work")]
+    [TestCase("work")]
+    [TestCase("work ", TestName = "Main_ScanOnly_TrailingSpaceWithoutLiteralRoot_Completes")]
+    [TestCase("work.", TestName = "Main_ScanOnly_TrailingPeriodWithoutLiteralRoot_Completes")]
+    public async Task Main_ScanOnly_OrdinaryRootWithEmptySpaceSuffixedGitfile_Completes(string relativeRoot)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var work = Path.Combine(directory.Path, "work");
+        var repository = Path.Combine(work, "repo");
+        var emptyWorktree = Literal(Path.Combine(work, "empty "));
+        try
+        {
+            MoveRepository(directory.Path, repository, "ordinary repository");
+            Directory.CreateDirectory(emptyWorktree);
+            await File.WriteAllBytesAsync(Path.Combine(emptyWorktree, ".git"), []);
+            var config = await WriteConfigurationAsync(sandbox.Path, Path.Combine(directory.Path, relativeRoot));
+
+            var result = await RunCliInProcessAsync("--scan-only", "--no-mft", "--config-path", config);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StandardOutput.TrimEnd(), Is.EqualTo(repository).IgnoreCase);
+                Assert.That(result.ExitCode, Is.Zero);
+                Assert.That(result.StandardError, Does.Not.Contain("Skipped:"));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(emptyWorktree);
+        }
+    }
+
+    [TestCase(true, TestName = "RunWatchAsync_RetainedSpaceSuffixedRepository_ReportsRepositorySkip")]
+    [TestCase(false, TestName = "RunWatchAsync_PaddedRetainedRepository_OpensOrdinaryRoot")]
+    public async Task RunWatchAsync_RetainedPathWithTrailingSpace_UsesLiteralDirectoryWhenPresent(bool literalExists)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var ordinaryRoot = Path.Combine(directory.Path, "leaf");
+        var savedRoot = ordinaryRoot + " ";
+        var root = literalExists ? savedRoot : ordinaryRoot;
+        try
+        {
+            MoveRepository(directory.Path, root, "retained repository");
+            await LocalFiles.SaveCachedRepositoryPathsAsync([savedRoot]);
+            var openedRoots = new List<string>();
+            var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
+            {
+                IsWindows = true,
+                IsLinux = false,
+                CrawlRootAsync = (_, _, _) => throw new AssertionException("Windows Live must not crawl recursively."),
+                OpenIndexAsync = (roots, _, _, _) =>
+                {
+                    openedRoots.AddRange(roots);
+                    throw new IOException("End watch test at index open.");
+                },
+                ReadListAsync = LocalFiles.ReadRepositoryPathsForDiscoveryAsync,
+                WriteListAsync = LocalFiles.SaveCachedRepositoryPathsAsync,
+                CandidateExists = RepositoryCandidateProbe.Exists,
+                CreateLinuxSource = () => throw new AssertionException("Windows Live must not start a Linux source.")
+            });
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+
+            var exitCode = await Program.RunWatchAsync(CliParser.Parse(["--watch"]), new GitWizardConfiguration(),
+                coordinator, stdout, stderr, TestContext.CurrentContext.CancellationToken);
+
+            string[] expectedRoots = literalExists ? [] : [ordinaryRoot];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(1));
+                Assert.That(openedRoots, Is.EqualTo(expectedRoots).IgnoreCase);
+                Assert.That(stderr.ToString(), Does.Contain(literalExists
+                    ? $"({savedRoot}): Skipped: repository folder name ends in a space"
+                    : "End watch test at index open."));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(root));
+        }
+    }
+
+    static void MoveRepository(string stagingParent, string destination, string identity)
+    {
+        var staging = Path.Combine(stagingParent, "staging");
+        Repository.Init(staging);
+        var signature = new Signature("Test", "test@example.com", FixedTime.Offset);
+        string tip;
+        using (var repository = new Repository(staging))
+        {
+            tip = repository.Commit(identity, signature, signature, new CommitOptions { AllowEmptyCommit = true }).Sha;
+        }
+
+        Directory.CreateDirectory(Literal(Path.GetDirectoryName(destination)!));
+        Directory.Move(Literal(staging), Literal(destination));
+        Assert.That(File.Exists(Literal(Path.Combine(destination, ".git", "objects", tip[..2], tip[2..]))), Is.True);
+    }
+
+    static async Task<string> WriteConfigurationAsync(string directory, params string[] roots)
+    {
+        var path = Path.Combine(directory, "config.json");
+        await new GitWizardConfiguration { SearchPaths = [.. roots], IncludeTempDirectories = true }.SaveAsync(path);
+        return path;
+    }
+
+    static string Literal(string path) => @"\\?\" + path;
+}

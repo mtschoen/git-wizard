@@ -418,9 +418,10 @@ public partial class RepositoryDiscoveryCoordinator
 
     void ReconcileCandidateInvalidation(string candidateRoot, DiscoveryAccumulator accumulator)
     {
-        var exists = RepositoryCandidateProbe.ExistsAny(Dependencies.CandidateExists, candidateRoot);
-
-        if (exists && CandidateAdmissionPolicy.AdmitsInventoryCandidate(accumulator.CandidateScope, candidateRoot))
+        if (!accumulator.SkipDottedRepository(candidateRoot, replay: true) &&
+            RepositoryCandidateProbe.ExistsAny(Dependencies.CandidateExists, candidateRoot) &&
+            CandidateAdmissionPolicy.AdmitsInventoryCandidate(accumulator.CandidateScope, candidateRoot) &&
+            !accumulator.SkipSpaceSuffixedRepository(candidateRoot))
         {
             accumulator.Paths.Add(candidateRoot);
             return;

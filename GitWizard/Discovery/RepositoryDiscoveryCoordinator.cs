@@ -29,7 +29,8 @@ public partial class RepositoryDiscoveryCoordinator
         var previousList = await dependencies.ReadListAsync(cancellationToken).ConfigureAwait(false) ?? [];
         if (request.Purpose == DiscoveryPurpose.Ordinary && request.AllowRepositoryList && previousList.Length > 0)
         {
-            return CreateRepositoryListResult(scope, previousList, updateHandler);
+            // Ordinary cache reuse keeps its existing whitespace handling.
+            return CreateRepositoryListResult(scope, [.. previousList.Select(path => path.Trim())], updateHandler);
         }
 
         var accumulator = new DiscoveryAccumulator(scope, new List<string>());
@@ -247,9 +248,15 @@ public partial class RepositoryDiscoveryCoordinator
         var queryable = new FileIndexSet([.. index.Indices.Where(member =>
             accumulator.QueryableDrives.Contains(member.Status.Root.ToString()))]);
         accumulator.CandidateScope = ResolvedDiscoveryScope.Create(queryable, accumulator.Scope);
+        foreach (var folder in IndexCandidateSelector.SelectDottedFolders(queryable, accumulator.CandidateScope, cancellationToken))
+        {
+            accumulator.SkipDottedFolder(folder);
+        }
         foreach (var candidate in IndexCandidateSelector.SelectRepositoryCandidates(queryable, accumulator.CandidateScope, cancellationToken))
         {
-            if (Dependencies.CandidateExists(candidate.Path, candidate.Kind))
+            if (!accumulator.SkipDottedRepository(candidate.Path) &&
+                Dependencies.CandidateExists(candidate.Path, candidate.Kind) &&
+                !accumulator.SkipSpaceSuffixedRepository(candidate.Path))
             {
                 accumulator.Paths.Add(candidate.Path);
             }

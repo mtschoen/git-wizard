@@ -87,7 +87,14 @@ public static partial class LocalFiles
     /// Get the cached list of repository paths
     /// </summary>
     /// <returns>An array containing the cached paths</returns>
-    public static async Task<string[]?> GetCachedRepositoryPathsAsync(CancellationToken cancellationToken = default)
+    public static Task<string[]?> GetCachedRepositoryPathsAsync(CancellationToken cancellationToken = default) =>
+        ReadCachedRepositoryPathsAsync(preserveWindowsNames: false, cancellationToken);
+
+    // Reconciliation compares saved paths with literal filesystem observations.
+    internal static Task<string[]?> ReadRepositoryPathsForDiscoveryAsync(CancellationToken cancellationToken) =>
+        ReadCachedRepositoryPathsAsync(preserveWindowsNames: OperatingSystem.IsWindows(), cancellationToken);
+
+    static async Task<string[]?> ReadCachedRepositoryPathsAsync(bool preserveWindowsNames, CancellationToken cancellationToken)
     {
         var fileName = GetCachedRepositoryListPath();
         if (!File.Exists(fileName))
@@ -101,8 +108,14 @@ public static partial class LocalFiles
             return null;
         }
 
-        return paths
-            .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!preserveWindowsNames)
+        {
+            return paths.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+
+        return [.. paths.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(path => path.EndsWith(' ') && Path.IsPathFullyQualified(path) ? path : path.Trim())
+            .Where(path => path.Length > 0)];
     }
 
     public static async Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)

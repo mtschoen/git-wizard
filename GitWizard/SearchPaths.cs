@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using GitWizard.Discovery;
 
 namespace GitWizard;
 
@@ -14,10 +15,107 @@ public static partial class SearchPaths
     /// Expands a search path against an explicit home directory, so a test can resolve ~ below a
     /// directory it owns instead of the real user profile.
     /// </summary>
-    internal static string? ExpandSearchPath(string rootPath, string homeDirectory)
-    {
-        rootPath = ExpandHomeAndEnvironment(rootPath, homeDirectory);
+    internal static string? ExpandSearchPath(string rootPath, string homeDirectory) =>
+        ValidateSearchDirectory(ExpandHomeAndEnvironment(rootPath, homeDirectory));
 
+    internal static string? ExpandDiscoveryRoot(string path, bool retained,
+        out (string Path, string Reason, bool ExactRoot)? skip)
+    {
+        var expanded = PrettyPrintPath(path);
+        skip = null;
+        if (string.IsNullOrWhiteSpace(expanded))
+        {
+            return null;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            var extended = expanded.StartsWith(@"\\?\", StringComparison.Ordinal)
+                || expanded.StartsWith(@"\??\", StringComparison.Ordinal);
+            var spelling = extended ? expanded : ResolveWindowsNavigation(expanded);
+            if (CandidateAdmissionPolicy.FindTrailingPeriodFolder(spelling) is { } dottedFolder &&
+                (extended || retained || LiteralDirectoryMayExist(dottedFolder, out _)))
+            {
+                skip = (dottedFolder, CandidateAdmissionPolicy.TrailingPeriodReason, false);
+                return null;
+            }
+            if (!extended && spelling.EndsWith(' '))
+            {
+                if (LiteralDirectoryMayExist(spelling, out var literal))
+                {
+                    var reason = retained
+                        ? "Skipped: retained folder ends in a space and cannot safely be matched to a repository."
+                        : @"Skipped: search root ends in a space; use the extended path (\\?\) to scan it without aliasing a sibling.";
+                    if (retained && RepositoryCandidateProbe.ExistsAny(RepositoryCandidateProbe.Exists, literal))
+                    {
+                        reason = CandidateAdmissionPolicy.TrailingSpaceReason;
+                    }
+                    skip = (spelling, reason, retained);
+                    return null;
+                }
+
+                if (retained)
+                {
+                    // The literal directory is absent: treat the suffix as saved-list padding.
+                    return ResolveOnDiskPath(spelling.TrimEnd());
+                }
+            }
+        }
+
+        return retained ? ResolveOnDiskPath(expanded) : ValidateSearchDirectory(expanded);
+    }
+
+    // Only test existence here. Normal Windows validation can trim the leaf.
+    static bool LiteralDirectoryMayExist(string spelling, out string literalPath)
+    {
+        spelling = spelling.Replace('/', '\\');
+        literalPath = spelling.StartsWith(@"\\", StringComparison.Ordinal)
+            ? @"\\?\UNC\" + spelling[2..]
+            : @"\\?\" + spelling;
+        try
+        {
+            return (File.GetAttributes(literalPath) & FileAttributes.Directory) != 0;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    // GetFullPath also trims significant characters. Use it only to anchor a relative
+    // path, then remove navigation components without changing the surviving names.
+    static string ResolveWindowsNavigation(string path)
+    {
+        var root = Path.GetPathRoot(path) ?? string.Empty;
+        var anchor = Path.IsPathFullyQualified(path) ? root : Path.GetFullPath(root.Length == 0 ? "." : root);
+        var components = new List<string>();
+        foreach (var component in path[root.Length..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (component == "..")
+            {
+                if (components.Count > 0)
+                {
+                    components.RemoveAt(components.Count - 1);
+                }
+                else
+                {
+                    anchor = Path.GetDirectoryName(anchor) ?? anchor;
+                }
+            }
+            else if (component != ".")
+            {
+                components.Add(component);
+            }
+        }
+
+        return Path.Join(anchor, string.Join('\\', components));
+    }
+
+    static string? ValidateSearchDirectory(string rootPath)
+    {
         if (string.IsNullOrWhiteSpace(rootPath))
         {
             return null;

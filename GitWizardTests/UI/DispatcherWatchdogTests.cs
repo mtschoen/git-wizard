@@ -5,6 +5,7 @@ using GitWizardUI.Services;
 
 namespace GitWizardTests.UI;
 
+[NonParallelizable]
 public class DispatcherWatchdogTests
 {
     [Test]

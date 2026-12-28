@@ -11,6 +11,7 @@ using GitWizardUI.Views;
 
 namespace GitWizardTests;
 
+[NonParallelizable]
 public class MainWindowInteractionTests
 {
     [AvaloniaTest]

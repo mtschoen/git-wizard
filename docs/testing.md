@@ -61,6 +61,11 @@ fixture that needs the default sets `SilentMode = false` itself and restores `tr
 in teardown. `CliParser.Parse` writes `SilentMode` (false unless `--silent`), so a
 fixture that calls it is serial and restores `true` in teardown.
 
+A fixture with an `[AvaloniaTest]` or `[AvaloniaTheory]` method is `[NonParallelizable]` too. Each headless
+dispatch resets the process-wide `Dispatcher.UIThread` and binds the platform afterwards. A thread outside the
+session that reads it in between leaves a dispatcher that cannot push a frame, and the test fails with
+`PlatformNotSupportedException`. `AvaloniaFixtureIsolationTests` enforces the attribute.
+
 NUnit runs non-parallel fixtures in exclusive shifts, separate from parallel
 fixtures, so readers do not also need marking solely because an exclusive fixture
 writes the state they read. Assembly setup establishes the isolated fallback home

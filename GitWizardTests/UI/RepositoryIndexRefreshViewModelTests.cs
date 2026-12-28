@@ -10,6 +10,7 @@ using LibGit2Sharp;
 
 namespace GitWizardTests;
 
+[NonParallelizable]
 public class RepositoryIndexRefreshViewModelTests
 {
     [AvaloniaTest]

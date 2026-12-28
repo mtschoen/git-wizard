@@ -11,6 +11,7 @@ using GitWizardUI.Screenshot;
 
 namespace GitWizardTests;
 
+[NonParallelizable]
 public class ScreenshotStepsTests
 {
     [TestCase("", "Screenshots/GitWizardUI.png", null)]

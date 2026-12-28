@@ -8,6 +8,7 @@ using GitWizardUI.Views;
 namespace GitWizardTests.UI;
 
 // Covers MainWindow.axaml and RepositoryListViewModel.cs: component binding updates.
+[NonParallelizable]
 public class MainWindowRepositoryListBindingTests
 {
     [AvaloniaTest]

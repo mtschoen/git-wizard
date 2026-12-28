@@ -16,6 +16,7 @@ namespace GitWizardTests.UI;
 /// re-entry guards behind the Refresh and Live buttons.
 /// </summary>
 // Covers MainWindow.axaml, MainWindow.axaml.cs, RefreshCoordinator.cs, RepositoryListViewModel.cs, and StatusHeaderViewModel.cs.
+[NonParallelizable]
 public class MainWindowSidebarTests
 {
     static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -4,6 +4,7 @@ using GitWizardUI.Services;
 
 namespace GitWizardTests;
 
+[NonParallelizable]
 public class AvaloniaClipboardServiceTests
 {
     // Regression guard for the crash that shipped latent: AvaloniaClipboardService._clipboard was

@@ -14,6 +14,7 @@ using MFTLibTestExtensions;
 
 namespace GitWizardTests.UI;
 
+[NonParallelizable]
 public class IndexCacheStatusWindowTests
 {
     [AvaloniaTest]

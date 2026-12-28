@@ -9,6 +9,7 @@ using GitWizardUI.Views;
 
 namespace GitWizardTests.UI;
 
+[NonParallelizable]
 public class MainWindowLiveTests
 {
     [AvaloniaTest]

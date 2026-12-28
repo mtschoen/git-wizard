@@ -7,6 +7,7 @@ using GitWizardUI.Views;
 namespace GitWizardTests.UI;
 
 // Covers MainWindow.axaml and RefreshCoordinator.cs: refresh component bindings.
+[NonParallelizable]
 public class MainWindowRefreshBindingTests
 {
     [AvaloniaTest]

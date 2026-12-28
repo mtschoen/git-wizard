@@ -194,8 +194,10 @@ One Windows index session flows from discovery to the report to the view model t
 prepared owner that is disposed, faulted, or drive-mismatched is disposed and replaced, never
 reused.
 
-Each discovery reports one of four outcomes. Complete-empty clears `repositories.txt` and
-publishes an empty report. Complete-nonempty publishes normally. Unusable preserves the
+Each discovery reports one of four outcomes. Complete-empty publishes an empty report and
+clears `repositories.txt`, except that complete non-snapshot reconciliation retains existing
+or indeterminate Windows literal trailing-space entries outside completely observed recursive
+roots. Complete-nonempty publishes normally (with the same retention exception). Unusable preserves the
 previous list and published report, exits the CLI nonzero, and surfaces a UI error, with no
 automatic crawl or second elevation attempt. Partial reports the failed drives, keeps
 watching healthy ones, and retains cached entries for failed or unobserved scope when

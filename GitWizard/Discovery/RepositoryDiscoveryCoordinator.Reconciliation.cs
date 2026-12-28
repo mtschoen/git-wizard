@@ -40,8 +40,10 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
 
     /// <summary>
     /// Reconciles a previous repository list with a discovery inventory: an unusable
-    /// inventory keeps the previous list, a publishable full inventory replaces it, and a
-    /// partial inventory retains previous entries the inventory did not completely observe.
+    /// inventory keeps the previous list, a publishable full inventory replaces it
+    /// (except existing or indeterminate Windows literal trailing-space entries outside
+    /// completely observed recursive roots), and a partial inventory retains previous
+    /// entries the inventory did not completely observe.
     /// </summary>
     public static IReadOnlyList<string> ReconcilePaths(
         IReadOnlyList<string> previous, DiscoveryInventory inventory)
@@ -54,7 +56,22 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
         if (inventory.CanPublishFullInventory &&
             inventory.Observations.All(item => item.Source != DiscoverySource.Snapshot))
         {
-            return (string[])[.. inventory.Paths];
+            var preserved = previous.Where(IsPreservedLiteralTrailingSpacePath).ToArray();
+            if (preserved.Length == 0)
+            {
+                return (string[])[.. inventory.Paths];
+            }
+
+            var completeRecursiveRoots = inventory.Observations
+                .Where(item => !item.ExactRoot && item.Complete && item.Source != DiscoverySource.Snapshot)
+                .Select(item => WatchPath.Parse(item.Root))
+                .ToArray();
+            var retainedLiteral = preserved.Where(path =>
+            {
+                var target = WatchPath.Parse(path);
+                return !completeRecursiveRoots.Any(target.IsUnderOrEqual);
+            });
+            return (string[])[.. retainedLiteral.Concat(inventory.Paths).Distinct(WatchPath.StringComparer)];
         }
 
         // Retained roots can contribute one exact observation per row during Live startup.
@@ -102,13 +119,15 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
             return;
         }
 
-        var pathsToSave = inventory.CanPublishFullInventory &&
-            inventory.Observations.All(item => item.Source != DiscoverySource.Snapshot)
-            ? inventory.Paths
-            : ReconcilePaths(previous, inventory);
+        var pathsToSave = ReconcilePaths(previous, inventory);
 
         await Dependencies.WriteListAsync(pathsToSave, cancellationToken).ConfigureAwait(false);
     }
+
+    static bool IsPreservedLiteralTrailingSpacePath(string path) =>
+        path.EndsWith(' ') &&
+        WatchPath.Parse(path).IsWindows &&
+        SearchPaths.ResolveCachedRefreshPath(path) is null;
 
     static bool HasOnlyNamingSkips(DiscoveryInventory inventory) =>
         inventory.Observations.All(item => item.Complete || item.IsNamingSkip) &&

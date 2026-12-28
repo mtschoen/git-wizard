@@ -49,7 +49,14 @@ Ordinary desktop Refresh also preserves existing literal space-suffixed entries
 in the saved list (kept in the file, not displayed or written to the cached
 report) rather than trimming or dropping them when checking or cleaning other
 entries, and treats a trailing space as saved-list padding only when the
-literal directory is absent.
+literal directory is absent. CLI ordinary cached-list reuse resolves saved lines
+with the same trailing-space rule (skipping existing literal space-suffixed
+entries with a warning rather than trimming them onto a sibling, treating
+trailing spaces as padding only when the literal directory is absent, and
+leaving `repositories.txt` untouched). Complete-inventory reconciliation
+(including desktop Live start after Refresh) preserves saved literal
+space-suffixed entries outside completely observed search roots when the literal
+directory exists on disk.
 Discovery reports incomplete coverage for the omitted paths and preserves saved
 entries there. If naming exclusions are the only gaps and a root was observed
 completely, discovery can save a first repository list while reporting a partial

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GitWizard;
 using GitWizard.CLI;
 using GitWizardTests.TestSupport;
@@ -238,6 +239,86 @@ public class WindowsDiscoveryNamingTests
         finally
         {
             TempDirectoryCleanup.DeleteOrReport(Literal(dottedRoot));
+        }
+    }
+
+    [TestCase(true, TestName = "Main_DefaultReport_LiteralAndOrdinarySaved_ListsOrdinaryAndSkipsLiteral")]
+    [TestCase(false, TestName = "Main_DefaultReport_OnlyLiteralSavedBesideOrdinarySibling_DoesNotProbeSibling")]
+    public async Task Main_DefaultReport_SavedLiteralSpaceSuffixedPath_SkipsLiteralWithoutAliasingSibling(bool saveOrdinary)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var searchRoot = Path.Combine(tree, "search");
+        var ordinaryLeaf = Path.Combine(tree, "other", "leaf");
+        var literalLeaf = ordinaryLeaf + " ";
+        try
+        {
+            Directory.CreateDirectory(searchRoot);
+            MoveRepository(directory.Path, ordinaryLeaf, "ordinary leaf");
+            MoveRepository(directory.Path, literalLeaf, "literal leaf");
+            var config = await WriteConfigurationAsync(sandbox.Path, searchRoot);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            string[] seeded = saveOrdinary ? [literalLeaf, ordinaryLeaf] : [literalLeaf];
+            await File.WriteAllLinesAsync(listPath, seeded);
+
+            var result = await RunCliInProcessAsync("--json", "--no-local-commit-count", "--config-path", config);
+
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var repositoryPaths = document.RootElement.GetProperty("Repositories").EnumerateObject()
+                .Select(entry => entry.Name).ToArray();
+            var warnings = document.RootElement.GetProperty("run").GetProperty("warnings").EnumerateArray()
+                .Select(entry => entry.GetString() ?? string.Empty).ToArray();
+            var savedLines = await File.ReadAllLinesAsync(listPath);
+            string[] expectedRepositories = saveOrdinary ? [ordinaryLeaf] : [];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.ExitCode, Is.Zero);
+                Assert.That(repositoryPaths, Is.EqualTo(expectedRepositories).IgnoreCase);
+                Assert.That(warnings, Has.Some.Contains($"({literalLeaf}): {CandidateAdmissionPolicy.TrailingSpaceReason}").IgnoreCase);
+                Assert.That(savedLines, Is.EqualTo(seeded));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    [Test]
+    public async Task Main_DefaultReport_PaddedSavedLineWithoutLiteralDirectory_ReportsOrdinaryRepository()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var searchRoot = Path.Combine(tree, "search");
+        var ordinaryRepo = Path.Combine(tree, "other", "padded");
+        var savedPadded = ordinaryRepo + " ";
+        try
+        {
+            Directory.CreateDirectory(searchRoot);
+            MoveRepository(directory.Path, ordinaryRepo, "padded ordinary");
+            var config = await WriteConfigurationAsync(sandbox.Path, searchRoot);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            await File.WriteAllLinesAsync(listPath, [savedPadded]);
+
+            var result = await RunCliInProcessAsync("--json", "--no-local-commit-count", "--config-path", config);
+
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var repositoryPaths = document.RootElement.GetProperty("Repositories").EnumerateObject()
+                .Select(entry => entry.Name).ToArray();
+            var warnings = document.RootElement.GetProperty("run").GetProperty("warnings").EnumerateArray()
+                .Select(entry => entry.GetString() ?? string.Empty).ToArray();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.ExitCode, Is.Zero);
+                Assert.That(repositoryPaths, Is.EqualTo([ordinaryRepo]).IgnoreCase);
+                Assert.That(warnings, Has.None.Contains(CandidateAdmissionPolicy.TrailingSpaceReason).IgnoreCase);
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
         }
     }
 

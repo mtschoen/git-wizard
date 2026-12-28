@@ -26,8 +26,15 @@ public partial class GitWizardRepository
                     continue;
                 }
 
+                var workingDirectory = LinkedWorkingDirectory(worktree);
+                if (workingDirectory == null)
+                {
+                    GitWizardLog.Log($"Worktree {worktree.Name} has no registered path in {WorkingDirectory}");
+                    continue;
+                }
+
                 // The form discovery gives top-level paths, so both entries of a worktree share one key.
-                var path = SearchPaths.ResolveOnDiskPath(worktree.WorktreeRepository.Info.WorkingDirectory);
+                var path = SearchPaths.ResolveOnDiskPath(workingDirectory);
 
                 bool hasExisting;
                 GitWizardRepository? worktreeRepository;
@@ -71,6 +78,17 @@ public partial class GitWizardRepository
                     $"Exception updating worktrees for {WorkingDirectory}");
             }
         }
+    }
+
+    // libgit2 on Windows reports ".\" for a registration written with backslashes, which would resolve
+    // against the process's current directory. The registration file itself still names the worktree.
+    internal static string? LinkedWorkingDirectory(Worktree worktree)
+    {
+        using var repository = worktree.WorktreeRepository;
+        var info = repository.Info;
+        return Path.IsPathFullyQualified(info.WorkingDirectory)
+            ? info.WorkingDirectory
+            : RegisteredWorktreePath(info.Path);
     }
 
     void RemoveUnlistedWorktrees(Repository repository)

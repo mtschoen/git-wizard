@@ -145,8 +145,7 @@ public static class RepositoryInventory
                         continue;
                     }
 
-                    using var worktreeRepository = worktree.WorktreeRepository;
-                    var worktreePath = worktreeRepository?.Info?.WorkingDirectory;
+                    var worktreePath = GitWizardRepository.LinkedWorkingDirectory(worktree);
                     if (!string.IsNullOrEmpty(worktreePath))
                     {
                         CollectCloneAndDescendants(worktreePath, allClones);

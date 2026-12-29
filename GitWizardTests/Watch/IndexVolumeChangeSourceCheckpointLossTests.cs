@@ -4,6 +4,7 @@ using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 using MFTLib.Index;
 using MFTLibTestExtensions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GitWizardTests.Watch;
 
@@ -169,6 +170,236 @@ public class IndexVolumeChangeSourceCheckpointLossTests
             Assert.That(finalWarnings.Select(warning => warning.Loss).Distinct().Count(), Is.EqualTo(1));
             Assert.That(finalWarnings[^1].Message, Does.Contain("was rescanned and the watch has caught up"));
             Assert.That(finalWarnings[^1].Message, Does.Not.Contain("is being rescanned"));
+        }
+    }
+
+    [Test]
+    public async Task RefusedStartWhileRecovering_KeepsDriveVisibleAndDeliversEventsAfterRecovery()
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var windows = new ConcurrentDictionary<char, SyntheticJournalWindow> { ['X'] = Healthy };
+        using var scope = JournalIsolation.OverrideJournalWindow(
+            drive => windows.TryGetValue(drive.Letter, out var window) ? window : null);
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var sharedSource = SyntheticIndexSource.Create(files.Producer, scripted);
+        var second = await files.OpenMftIndexAsync(sharedSource, 'X');
+        var first = await files.OpenMftIndexAsync(sharedSource, 'X');
+        var recoveringReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRecoveringGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recoveryScanStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRecoveryScan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = PackedIndexFixture.Owner(second, "X");
+        var clock = new FakeTimeProvider(FixedTime.Offset);
+        var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner)) { Clock = clock };
+        IAsyncEnumerator<VolumeChangeBatch>? reader = null;
+        try
+        {
+            await first.StartWatchingAsync(cancellation);
+            await first.WaitForCatchUpAsync(cancellation);
+            first.WatchChanged += change =>
+            {
+                if (change.Watch.State == WatchState.Recovering)
+                {
+                    recoveringReached.TrySetResult();
+                    releaseRecoveringGate.Task.Wait(cancellation);
+                }
+            };
+            files.BeforeProduceAsync = (_, token) =>
+            {
+                recoveryScanStarted.TrySetResult();
+                return releaseRecoveryScan.Task.WaitAsync(token);
+            };
+            windows['X'] = Lost;
+            scripted.WatchFor('X').FailVolume(new IOException("X journal moved on"));
+            await recoveringReached.Task.WaitAsync(cancellation);
+
+            var initialFailure = second.Status.Watch.FailureMessage;
+            var driveFailures = new ConcurrentQueue<(string Drive, string Message)>();
+            var deaths = new ConcurrentQueue<string>();
+            source.DriveFailed += (drive, message) => driveFailures.Enqueue((drive, message));
+            source.SourceDied += deaths.Enqueue;
+            var arming = source.ArmAndCatchUpAsync(["X"], cancellation);
+            while (string.Equals(second.Status.Watch.FailureMessage, initialFailure, StringComparison.Ordinal))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
+
+            releaseRecoveringGate.TrySetResult();
+            await source.PumpStarted.WaitAsync(cancellation);
+            await recoveryScanStarted.Task.WaitAsync(cancellation);
+
+            AssertRecoveringDuringRefusedStart(source, second, scripted, clock, arming, driveFailures, deaths);
+
+            windows['X'] = Healthy;
+            releaseRecoveryScan.TrySetResult();
+            var armResult = await arming.WaitAsync(cancellation);
+            reader = source.WatchAsync(cancellation).GetAsyncEnumerator(cancellation);
+            await scripted.WatchFor('X').PublishBatchAsync(
+                [PackedIndexFixture.Entry(52, 6, "post-recovery", SyntheticJournalReason.FileCreate)],
+                new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1004), cancellation);
+            var delivered = await reader.MoveNextAsync().AsTask().WaitAsync(cancellation);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(armResult.Errors, Is.Empty);
+                Assert.That(driveFailures, Is.Empty);
+                Assert.That(deaths, Is.Empty);
+                Assert.That(source.Readiness.CaughtUpVolumes, Does.Contain("X"));
+                Assert.That(scripted.Starts.Count(start => start.Volume == 'X'), Is.EqualTo(2));
+                Assert.That(delivered, Is.True);
+                Assert.That(reader.Current.Volume, Is.EqualTo("X"));
+            }
+        }
+        finally
+        {
+            releaseRecoveringGate.TrySetResult();
+            releaseRecoveryScan.TrySetResult();
+            if (reader is not null)
+            {
+                await reader.DisposeAsync();
+            }
+
+            await source.DisposeAsync();
+            await owner.DisposeAsync();
+            await first.DisposeAsync();
+        }
+    }
+
+    static void AssertRecoveringDuringRefusedStart(IndexVolumeChangeSource source, FileIndex second,
+        ScriptedWatchSource scripted, FakeTimeProvider clock, Task arming,
+        ConcurrentQueue<(string Drive, string Message)> driveFailures, ConcurrentQueue<string> deaths)
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(driveFailures, Is.Empty);
+            Assert.That(deaths, Is.Empty);
+            Assert.That(arming.IsCompleted, Is.False);
+            Assert.That(source.Readiness.TryGet("X", out var recovering), Is.True);
+            Assert.That(recovering!.State, Is.EqualTo(VolumeWatchState.CatchingUp));
+            Assert.That(source.Readiness.RecentTransitions.Any(transition =>
+                transition.Volume == "X" &&
+                transition.State == "Recovering" &&
+                transition.ObservedAt == clock.GetUtcNow()), Is.True);
+            Assert.That(second.Status.Watch.State, Is.EqualTo(WatchState.Recovering));
+            Assert.That(scripted.Starts.Count(start => start.Volume == 'X'), Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task RefusedStartWithNoRecoveryPending_ExcludesDriveAndReportsRescanNeeded()
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var windows = new ConcurrentDictionary<char, SyntheticJournalWindow>
+        {
+            ['X'] = Healthy,
+            ['Y'] = Healthy
+        };
+        using var scope = JournalIsolation.OverrideJournalWindow(
+            drive => windows.TryGetValue(drive.Letter, out var window) ? window : null);
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var indices = await files.OpenMftIndicesAsync(scripted, 'X', 'Y');
+        var owner = PackedIndexFixture.Owner(indices, "X", "Y");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner))
+        {
+            Clock = new FakeTimeProvider(FixedTime.Offset)
+        };
+        using var signals = new WatchSignals(source, owner.Indices);
+        var driveFailures = new ConcurrentQueue<(string Drive, string Message)>();
+        var deaths = new ConcurrentQueue<string>();
+        source.DriveFailed += (drive, message) => driveFailures.Enqueue((drive, message));
+        source.SourceDied += deaths.Enqueue;
+
+        await indices[0].StartWatchingAsync(cancellation);
+        await indices[0].WaitForCatchUpAsync(cancellation);
+        windows['X'] = Lost;
+        scripted.WatchFor('X').LoseChannel(new IOException("X channel lost"));
+        await signals.WhenAsync(() => indices[0].Status.Watch.State == WatchState.Faulted);
+
+        var armResult = await source.ArmAndCatchUpAsync(["X", "Y"], cancellation);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(source.Readiness.TryGet("X", out var excluded), Is.True);
+            Assert.That(excluded!.State, Is.EqualTo(VolumeWatchState.Excluded));
+            Assert.That(driveFailures, Has.Count.EqualTo(1));
+            var failure = driveFailures.Single();
+            Assert.That(failure.Drive, Is.EqualTo("X"));
+            Assert.That(failure.Message, Does.Contain("X:"));
+            Assert.That(failure.Message, Does.Contain("rescan").IgnoreCase);
+            Assert.That(failure.Message, Does.Not.Contain("FileIndex.RescanAsync"));
+            Assert.That(armResult.Errors["X"], Is.EqualTo(failure.Message));
+            Assert.That(source.Readiness.TryGet("Y", out var healthy), Is.True);
+            Assert.That(healthy!.State, Is.EqualTo(VolumeWatchState.CaughtUp));
+            Assert.That(deaths, Is.Empty);
+            Assert.That(scripted.Starts.Count(start => start.Volume == 'X'), Is.EqualTo(1));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task StartFailureClassification_IgnoresExceptionMessageText(bool afterRecoveredLoss)
+    {
+        var cancellation = TestContext.CurrentContext.CancellationToken;
+        var windows = new ConcurrentDictionary<char, SyntheticJournalWindow> { ['X'] = Healthy };
+        using var scope = JournalIsolation.OverrideJournalWindow(
+            drive => windows.GetValueOrDefault(drive.Letter, Healthy));
+        // A subclass of the exception MFTLib refuses an unresumable start with.
+        Exception startFailure = afterRecoveredLoss
+            ? new ObjectDisposedException(null, "Recovering")
+            : new IOException("Recovering");
+        using var files = new PackedIndexFixture();
+        files.AddMarker("repo");
+        var scripted = new ScriptedWatchSource { CatchUpOnStart = true };
+        var indices = await files.OpenMftIndicesAsync(scripted, 'X', 'Y');
+        var owner = PackedIndexFixture.Owner(indices, "X", "Y");
+        await using var source = new IndexVolumeChangeSource((_, _, _) => Task.FromResult(owner))
+        {
+            Clock = new FakeTimeProvider(FixedTime.Offset)
+        };
+        var driveFailures = new ConcurrentQueue<(string Drive, string Message)>();
+        var deaths = new ConcurrentQueue<string>();
+        source.DriveFailed += (drive, message) => driveFailures.Enqueue((drive, message));
+        source.SourceDied += deaths.Enqueue;
+        if (afterRecoveredLoss)
+        {
+            using var signals = new WatchSignals(null, indices);
+            await indices[0].StartWatchingAsync(cancellation);
+            await indices[0].WaitForCatchUpAsync(cancellation);
+            // The recovery rescan reads a journal that holds its new cursor.
+            files.BeforeProduceAsync = (_, _) =>
+            {
+                windows['X'] = Healthy;
+                return Task.CompletedTask;
+            };
+            windows['X'] = Lost;
+            scripted.WatchFor('X').FailVolume(new IOException("X journal moved on"));
+            await signals.WhenAsync(() => indices[0].Status.Watch is
+            { CheckpointLoss: not null, State: WatchState.CaughtUp });
+            await indices[0].StopWatchingAsync(cancellation);
+        }
+
+        scripted.StartFailure = drive => drive == 'X' ? startFailure : null;
+        var armResult = await source.ArmAndCatchUpAsync(["X", "Y"], cancellation);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(indices[0].Status.Watch.CheckpointLoss is not null, Is.EqualTo(afterRecoveredLoss));
+            Assert.That(indices[0].Status.Watch.State, Is.EqualTo(WatchState.Faulted));
+            Assert.That(source.Readiness.TryGet("X", out var excluded), Is.True);
+            Assert.That(excluded!.State, Is.EqualTo(VolumeWatchState.Excluded));
+            Assert.That(driveFailures, Has.Count.EqualTo(1));
+            var failure = driveFailures.Single();
+            Assert.That(failure.Drive, Is.EqualTo("X"));
+            Assert.That(failure.Message, Is.EqualTo("Recovering"));
+            Assert.That(armResult.Errors["X"], Is.EqualTo("Recovering"));
+            Assert.That(source.Readiness.TryGet("Y", out var healthy), Is.True);
+            Assert.That(healthy!.State, Is.EqualTo(VolumeWatchState.CaughtUp));
+            Assert.That(deaths, Is.Empty);
         }
     }
 }

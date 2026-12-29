@@ -36,15 +36,43 @@ public sealed partial class IndexVolumeChangeSource
 
     async Task StartWatchAndSignalAsync(IReadOnlyList<FileIndex> indices, CancellationToken cancellationToken)
     {
-        var results = await Task.WhenAll(indices.Select(index => index.StartWatchingAsync(cancellationToken)))
+        var starts = await Task.WhenAll(indices.Select(async index =>
+            (Index: index, StartOutcome: await index.StartWatchingAsync(cancellationToken).ConfigureAwait(false))))
             .ConfigureAwait(false);
-        foreach (var result in results.Where(result => result.Outcome == RootOperationOutcome.Failed))
+        var owner = Session ?? throw new InvalidOperationException("No index session available.");
+        foreach (var (index, result) in starts.Where(start => start.StartOutcome.Outcome == RootOperationOutcome.Failed))
         {
-            RecordStartupDriveFailure((Session ?? throw new InvalidOperationException("No index session available."))
-                .VolumeFor(result.Root).Letter, result.Exception?.Message ?? "The drive watch could not start.");
+            var drive = owner.VolumeFor(result.Root).Letter;
+            var status = index.Status;
+            if (IsWatchRecoveringOrActive(status.Watch))
+            {
+                GitWizardLog.Log(
+                    $"Live watch on {drive}: start deferred while MFTLib watch state is {status.Watch.State}.",
+                    GitWizardLog.LogType.Verbose);
+                continue;
+            }
+
+            RecordStartupDriveFailure(drive, FormatStartupFailureMessage(drive, status, result.Exception));
         }
 
         CompleteWatchOpening();
         _pumpStarted.TrySetResult();
+    }
+
+    static bool IsWatchRecoveringOrActive(RootWatchStatus watch) =>
+        watch.IsRequested &&
+        watch.State is WatchState.Recovering or WatchState.CatchingUp or WatchState.CaughtUp;
+
+    static string FormatStartupFailureMessage(char drive, RootStatus status, Exception? exception)
+    {
+        if (status.Watch.CheckpointLoss is { } loss &&
+            (loss.DetectedDuring != JournalCheckpointLossDetection.RootOpening ||
+             status.Block?.Origin == BlockOrigin.WarmStartedFromCache) &&
+            exception?.GetType() == typeof(InvalidOperationException))
+        {
+            return $"Live watch on {drive}: cannot start because its journal checkpoint was lost; a rescan of {drive}: is needed.";
+        }
+
+        return exception?.Message ?? "The drive watch could not start.";
     }
 }

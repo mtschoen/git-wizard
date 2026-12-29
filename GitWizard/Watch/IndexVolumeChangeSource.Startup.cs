@@ -107,7 +107,7 @@ public sealed partial class IndexVolumeChangeSource
         var upper = char.ToUpperInvariant(drive);
         lock (_watchStateLock)
         {
-            if (_watchStatesStopped)
+            if (_watchStatesStopped || !ContainsUsableDrive(upper))
             {
                 return;
             }

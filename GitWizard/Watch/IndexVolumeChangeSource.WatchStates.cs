@@ -42,7 +42,8 @@ public sealed partial class IndexVolumeChangeSource
         {
             if (Session?.TryGetVolume(status.Root, out var volume) == true)
             {
-                AcceptWatchState(volume.Letter, status.Watch, null, recordTransition: false);
+                AcceptWatchState(volume.Letter, status.Watch, null,
+                    recordTransition: status.Watch.State == WatchState.Recovering);
             }
         }
     }

@@ -75,7 +75,8 @@ public class CurrentDiscoveryCatchUpTests
         Assert.That(_productions, Is.EqualTo(1));
     }
 
-    RepositoryDiscoveryCoordinator CreateMftCoordinator(ScriptedWatchSource? source) =>
+    RepositoryDiscoveryCoordinator CreateMftCoordinator(ScriptedWatchSource? source,
+        Func<FileIndex, CancellationToken, Task>? afterOpen = null) =>
         new(new RepositoryDiscoveryDependencies
         {
             IsWindows = true,
@@ -84,6 +85,11 @@ public class CurrentDiscoveryCatchUpTests
             OpenIndexAsync = async (roots, cacheMode, _, token) =>
             {
                 var index = await FileIndex.OpenAsync(MftOptions(cacheMode == CacheMode.ExistingOnly, source), token);
+                if (afterOpen is not null)
+                {
+                    await afterOpen(index, token);
+                }
+
                 return new MftIndexSession([index], new CountingOwner(), roots, new Dictionary<string, string>());
             },
             ReadListAsync = _ => Task.FromResult<string[]?>([]),
@@ -151,6 +157,17 @@ public class CurrentDiscoveryCatchUpTests
         }
     }
 
+    /// <summary>
+    /// A volume fault queues automatic recovery, which can replace the watch before the coordinator starts
+    /// waiting on it. No test step catches a replacement up, so its start is refused: the coordinator's wait
+    /// then ends in a failure whichever of the two gets there first.
+    /// </summary>
+    static void FailVolumeWithoutReplacement(ScriptedWatchSource source, ScriptedVolumeWatch watch)
+    {
+        source.StartFailure = _ => new IOException("Replacement watch start failed.");
+        watch.FailVolume(new IOException("Journal read fault."));
+    }
+
     public enum CatchUpFaultKind
     {
         StartFailure = 0,
@@ -183,7 +200,7 @@ public class CurrentDiscoveryCatchUpTests
             }
             else
             {
-                watch.FailVolume(new IOException("Journal read fault."));
+                FailVolumeWithoutReplacement(source, watch);
             }
         }
 
@@ -207,6 +224,39 @@ public class CurrentDiscoveryCatchUpTests
             Assert.That(result.Inventory.Observations.Single().Source, Is.EqualTo(DiscoverySource.Scan));
             Assert.That(index.Status.Watch.IsRequested, Is.False);
             Assert.That(index.Status.Watch.State, Is.EqualTo(WatchState.NotStarted));
+        }
+    }
+
+    [Test]
+    public async Task VolumeFaultRecoveredBeforeCoordinatorWaits_StillFallsBackToRescan()
+    {
+        await SeedMftCacheAsync();
+        _files.AddMarker("repo-new");
+        var source = new ScriptedWatchSource();
+        // Running the fault and its whole recovery before the coordinator gets the session puts the recovery
+        // ahead of the coordinator's catch-up wait, an order thread scheduling otherwise decides.
+        var coordinator = CreateMftCoordinator(source, async (index, token) =>
+        {
+            var restartRefused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            index.WatchChanged += change =>
+            {
+                if (change.Fault?.Kind == WatchFaultKind.Recovery)
+                {
+                    restartRefused.TrySetResult();
+                }
+            };
+            await index.StartWatchingAsync(token);
+            FailVolumeWithoutReplacement(source, await source.WaitForStartAsync('X', 1, token));
+            await await Task.WhenAny(restartRefused.Task, source.WaitForStartAsync('X', 2, token));
+        });
+
+        await using var result = await coordinator.DiscoverAsync(CurrentRequest(), null, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Inventory.Paths, Does.Contain(Path.Combine(_files.TreePath, "repo-new")).IgnoreCase);
+            Assert.That(result.Inventory.Observations.Single().Source, Is.EqualTo(DiscoverySource.Scan));
+            Assert.That(_productions, Is.EqualTo(3), "The seed, the automatic recovery and the fallback rescan.");
         }
     }
 
@@ -342,6 +392,10 @@ public class CurrentDiscoveryCatchUpTests
         using var cancellation = new CancellationTokenSource();
         var discoverTask = coordinator.DiscoverAsync(CurrentRequest(), null, cancellation.Token);
         var watch = await source.WaitForStartAsync('X', 1, TestContext.CurrentContext.CancellationToken);
+        // The watch is handed out before the index starts reading it, and a watch cancelled in between is
+        // disposed unread, so ReadEnded never completes. A consumed batch proves the read is running.
+        await watch.PublishBatchAsync([], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002),
+            TestContext.CurrentContext.CancellationToken);
         await cancellation.CancelAsync();
 
         Assert.CatchAsync<OperationCanceledException>(async () => await discoverTask);

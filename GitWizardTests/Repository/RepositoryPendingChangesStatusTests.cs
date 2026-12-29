@@ -320,6 +320,41 @@ public class RepositoryPendingChangesStatusTests
         }
     }
 
+    [Test]
+    public void Detect_OrdinaryIndexEvidenceFiltersDiffFilesToModifiedEntries_Issue1373()
+    {
+        using var fixture = TempRepoFixture.CreateWithInitialCommit();
+        using var repository = new Repository(fixture.Path);
+        File.Delete(Path.Combine(fixture.Path, "README.md"));
+        var tracePath = Path.Combine(repository.Info.Path, "diff-files-trace.json");
+        var previousTrace = Environment.GetEnvironmentVariable("GIT_TRACE2_EVENT");
+        try
+        {
+            Environment.SetEnvironmentVariable("GIT_TRACE2_EVENT", tracePath);
+
+            var reason = new RepositoryIndexRefreshService(new FrozenCacheClock()).Detect(repository, 2);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(reason, Is.Null);
+                Assert.That(File.Exists(tracePath), Is.True);
+            }
+
+            var trace = GitTraceFile.ReadAllText(tracePath);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(trace, Does.Contain("\"diff-files\""));
+                Assert.That(trace, Does.Contain("\"--diff-filter=M\""));
+                Assert.That(trace, Does.Contain("\"-0\""));
+                Assert.That(trace, Does.Contain("\"--no-renames\""));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_TRACE2_EVENT", previousTrace);
+        }
+    }
+
     [TestCase(1.5, false, TestName = "GenerateReportAsync_SlowCachedStatusRoutesSmallRepositoryToCli_Issue481")]
     [TestCase(0.15, true, TestName = "GenerateReportAsync_FastCachedCliStatusStaysOnCli_Issue481")]
     [NonParallelizable]

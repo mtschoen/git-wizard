@@ -24,9 +24,11 @@ internal static partial class RepositoryIndexStatEvidence
         }
 
         // IndexEntry does not expose stat fields. Git handles index versions, split
-        // indexes and stat matching; --name-only does not refresh or write the index.
+        // indexes and stat matching; -0/--no-renames/--diff-filter=M limits candidates
+        // to modified working-tree entries without refreshing or writing the index.
         var result = GitCli.RunStatus(repository, "--no-optional-locks", "diff-files",
-            "--name-only", "-z", "--no-ext-diff", "--ignore-submodules=all", "--");
+            "-0", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=all",
+            "--diff-filter=M", "--");
         if (!result.Succeeded)
         {
             return false;
@@ -44,6 +46,7 @@ internal static partial class RepositoryIndexStatEvidence
 
             try
             {
+                using var working = File.OpenRead(Path.Combine(repository.Info.WorkingDirectory, path));
                 var blob = repository.Lookup<Blob>(entry.Id);
                 if (blob == null)
                 {
@@ -53,7 +56,6 @@ internal static partial class RepositoryIndexStatEvidence
                 // Compare checkout-filtered bytes, so CRLF normalization does not
                 // turn unchanged content into a real edit or write an object.
                 using var indexed = blob.GetContentStream(new FilteringOptions(path));
-                using var working = File.OpenRead(Path.Combine(repository.Info.WorkingDirectory, path));
                 if (ContentMatches(indexed, working) && ++staleEntries >= MinimumStaleStatEntries)
                 {
                     return true;

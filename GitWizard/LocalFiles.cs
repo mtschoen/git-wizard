@@ -84,7 +84,7 @@ public static partial class LocalFiles
     }
 
     /// <summary>
-    /// Get the cached list of repository paths
+    /// Get the cached list of repository paths. A line <see cref="PathAdmission"/> refuses is left out.
     /// </summary>
     /// <returns>An array containing the cached paths</returns>
     public static async Task<string[]?> GetCachedRepositoryPathsAsync(CancellationToken cancellationToken = default)
@@ -101,8 +101,9 @@ public static partial class LocalFiles
             return null;
         }
 
-        return paths
-            .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return [.. paths.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => PathAdmission.Evaluate(line, PathAdmissionContext.SavedRepository).AdmittedPath)
+            .OfType<string>()];
     }
 
     public static async Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)

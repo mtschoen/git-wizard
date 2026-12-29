@@ -241,7 +241,7 @@ public sealed partial class RepositoryWatchService
         var (kind, root) = classification;
         switch (kind)
         {
-            case RepositoryChangeKind.Created when !AdmitsOnDisk(filter, root):
+            case RepositoryChangeKind.Created when !filter.AdmitsOnDisk(root):
                 return false;
             case RepositoryChangeKind.Created:
                 filter.AddRepositoryRoot(root);
@@ -300,13 +300,13 @@ public sealed partial class RepositoryWatchService
         // Candidates flush after the window's regular events, so a same-window rename delivers
         // Deleted(old) before the probe-emitted Created(new) - the UI's pending-delete rename
         // correlation depends on that order. Path-only exclusions ran in RepositoryChangeFilter;
-        // once a repository is confirmed on disk, Windows Hidden-attribute admission runs here too.
+        // the Windows Hidden attribute is read here, just before the disk is probed.
         foreach (var (candidate, filter) in pending.DrainMovedInCandidates())
         {
             if (createdRoots.Contains(candidate) ||
                 filter.ContainsExactRepositoryRoot(candidate) ||
-                !RepositoryCandidateProbe.ExistsAny(CandidateExists, candidate) ||
-                !AdmitsOnDisk(filter, candidate))
+                !filter.AdmitsOnDisk(candidate) ||
+                !RepositoryCandidateProbe.ExistsAny(CandidateExists, candidate))
             {
                 continue;
             }
@@ -315,16 +315,5 @@ public sealed partial class RepositoryWatchService
             createdRoots.Add(candidate);
             await writer.WriteAsync(new RepositoryChangeEvent(candidate, RepositoryChangeKind.Created), ct).ConfigureAwait(false);
         }
-    }
-
-    static bool AdmitsOnDisk(RepositoryChangeFilter filter, string rootPath)
-    {
-        if (!filter.SkipHiddenDirectories)
-        {
-            return true;
-        }
-
-        var candidate = WatchPath.Parse(rootPath);
-        return filter.AdmitsWithinSearchRoot(candidate, DiskHiddenAncestors.For(candidate));
     }
 }

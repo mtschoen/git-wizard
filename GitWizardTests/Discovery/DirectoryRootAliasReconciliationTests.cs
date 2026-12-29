@@ -90,8 +90,8 @@ public class DirectoryRootAliasReconciliationTests
                 failedRootExcluded.TrySetResult();
             }
         });
-        var expandedAlias = SearchPaths.ExpandSearchPath(alias)!;
-        var expandedFailedRoot = SearchPaths.ExpandSearchPath(failedRoot)!;
+        var expandedAlias = PathAdmission.Evaluate(alias, PathAdmissionContext.SearchRoot).AdmittedPath!;
+        var expandedFailedRoot = PathAdmission.Evaluate(failedRoot, PathAdmissionContext.SearchRoot).AdmittedPath!;
         // Production keys each index by the expanded configured root: Windows keeps the alias (the index
         // reports the resolved directory itself), while a non-Windows host resolves the link first.
         var indices = await Task.WhenAll(

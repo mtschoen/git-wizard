@@ -368,8 +368,7 @@ public partial class RepositoryDiscoveryCoordinator
             targets.Add(parent.Original);
         }
 
-        if (path.TryGetBareRepositoryCandidate(out var bareDirectory) &&
-            !RepositoryCandidateProbe.IsInsideGitDirectory(bareDirectory.Original))
+        if (path.TryGetBareRepositoryCandidate(out var bareDirectory))
         {
             targets.Add(bareDirectory.Original);
         }
@@ -416,11 +415,16 @@ public partial class RepositoryDiscoveryCoordinator
         return lookup;
     }
 
+    static bool AdmitsCandidate(DiscoveryScope scope, string candidateRoot) =>
+        PathAdmission.Evaluate(candidateRoot, PathAdmissionContext.Candidate(scope.Admission) with
+        {
+            HasHiddenAttributeWithin = PathAdmission.HasHiddenAttributeOnDisk
+        }).IsAdmitted;
+
     void ReconcileCandidateInvalidation(string candidateRoot, DiscoveryAccumulator accumulator)
     {
-        var exists = RepositoryCandidateProbe.ExistsAny(Dependencies.CandidateExists, candidateRoot);
-
-        if (exists && CandidateAdmissionPolicy.AdmitsInventoryCandidate(accumulator.CandidateScope, candidateRoot))
+        if (AdmitsCandidate(accumulator.CandidateScope, candidateRoot) &&
+            RepositoryCandidateProbe.ExistsAny(Dependencies.CandidateExists, candidateRoot))
         {
             accumulator.Paths.Add(candidateRoot);
             return;

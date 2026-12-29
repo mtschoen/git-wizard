@@ -35,7 +35,7 @@ public class IndexDiscoverySupersededEntryTests
         Assert.That(directory.IsDeleted, Is.True, "The retained handle is superseded by the replacement directory.");
         Assert.Throws<InvalidOperationException>(() => _ = directory.IsDirectory);
         var scope = new IndexCandidateSelector.CandidateScope(
-            WatchPath.Parse(files.TreePath), false, false, new CandidateAdmissionPolicy([], true, false));
+            false, new PathAdmissionScope([files.TreePath], [], [], true, false));
         using (Assert.EnterMultipleScope())
         {
             Assert.That(IndexCandidateSelector.TryReadIsDirectory(directory, out _), Is.False);

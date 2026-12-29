@@ -75,7 +75,8 @@ static class ModuleDirectories
 
         foreach (var directory in Directory.EnumerateDirectories(modules, "*", SearchOption.AllDirectories))
         {
-            if (!File.Exists(Path.Combine(directory, "HEAD")) || !Directory.Exists(Path.Combine(directory, "objects")))
+            if (!PathAdmission.Evaluate(directory, new PathAdmissionContext()).IsAdmitted ||
+                !File.Exists(Path.Combine(directory, "HEAD")) || !Directory.Exists(Path.Combine(directory, "objects")))
             {
                 continue;
             }

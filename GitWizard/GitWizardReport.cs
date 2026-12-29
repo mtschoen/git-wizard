@@ -134,6 +134,25 @@ public partial class GitWizardReport : IAsyncDisposable
         return CacheDeserializedReport(jsonText, reportPath);
     }
 
+    static void RemoveRefused<TRepository>(SortedDictionary<string, TRepository>? repositories)
+        where TRepository : GitWizardRepository?
+    {
+        foreach (var path in repositories?.Keys.ToArray() ?? [])
+        {
+            var isAdmitted = PathAdmission.Evaluate(path, PathAdmissionContext.SavedRepository).IsAdmitted;
+            var repository = repositories![path];
+            if (!isAdmitted)
+            {
+                repositories.Remove(path);
+            }
+            else if (repository is not null)
+            {
+                RemoveRefused(repository.Worktrees);
+                RemoveRefused(repository.Submodules);
+            }
+        }
+    }
+
     /// <summary>
     /// Deserializes the cached report text into the process-wide cache; a malformed file is logged and
     /// leaves the cache as it was. Returns whatever the cache then holds.
@@ -143,6 +162,7 @@ public partial class GitWizardReport : IAsyncDisposable
         try
         {
             var report = JsonSerializer.Deserialize<GitWizardReport>(jsonText);
+            RemoveRefused(report?.Repositories);
             lock (ReportLock)
             {
                 _cachedReport = report;

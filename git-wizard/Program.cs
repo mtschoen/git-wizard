@@ -120,6 +120,12 @@ public static partial class Program
                         nameof(runConfiguration), runConfiguration.Command, "Unknown command.");
             }
         }
+        catch (PathRefusedException exception)
+        {
+            // The user typed the path, so this is a usage error, printed even under --silent.
+            await stderr.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
         finally
         {
             GitWizardLog.LogMethod = originalLogMethod;
@@ -282,26 +288,28 @@ public static partial class Program
 
         return [.. entries
             .Where(entry => !string.IsNullOrWhiteSpace(entry))
-            .Select(entry => SearchPaths.ResolveOnDiskPath(entry.Trim()))
+            .Select(entry => PathAdmission.Require(entry, new PathAdmissionContext { TrimsPadding = true, ResolvesOnDisk = true }))
             .Distinct(StringComparer.Ordinal)];
     }
 
     internal static bool EnsureUsableSearchPaths(GitWizardConfiguration configuration)
     {
-        var usableCount = configuration.SearchPaths.Count(path => SearchPaths.ExpandSearchPath(path) != null);
-        if (usableCount != 0)
+        var admissions = configuration.SearchPaths
+            .Select(path => (Path: path, PathAdmission.Evaluate(path, PathAdmissionContext.SearchRoot).Refusal)).ToArray();
+        if (admissions.Any(admission => admission.Refusal is null))
         {
             return true;
         }
 
         GitWizardLog.SilentMode = false;
-        foreach (var searchPath in configuration.SearchPaths)
+        // PathAdmission has already said why it refused an unsupported name.
+        foreach (var (searchPath, _) in admissions.Where(admission => admission.Refusal != PathRefusal.UnsupportedWindowsName))
         {
             GitWizardLog.Log($"Could not get repository paths at {searchPath} because it is not a directory", GitWizardLog.LogType.Error);
         }
 
         GitWizardLog.Log(
-            $"{usableCount} of {configuration.SearchPaths.Count} configured search paths are usable",
+            $"0 of {configuration.SearchPaths.Count} configured search paths are usable",
             GitWizardLog.LogType.Error);
         return false;
     }

@@ -88,8 +88,6 @@ public class BareIndexDiscoveryTests
         Directory.CreateDirectory(Path.Combine(bare, "objects"));
         Directory.CreateDirectory(Path.Combine(bare, "refs"));
 
-        var internalGit = Path.Combine(ordinary, ".git");
-
         var unrelated = Path.Combine(tempDir, "unrelated");
         Directory.CreateDirectory(unrelated);
         File.WriteAllText(Path.Combine(unrelated, "HEAD"), "not a repo");
@@ -99,10 +97,6 @@ public class BareIndexDiscoveryTests
             Assert.That(RepositoryCandidateProbe.Exists(ordinary, RepositoryCandidateKind.Ordinary), Is.True);
             Assert.That(RepositoryCandidateProbe.Exists(worktree, RepositoryCandidateKind.GitFile), Is.True);
             Assert.That(RepositoryCandidateProbe.Exists(bare, RepositoryCandidateKind.Bare), Is.True);
-
-            // Internal .git is excluded
-            Assert.That(RepositoryCandidateProbe.Exists(internalGit, RepositoryCandidateKind.Bare), Is.False);
-            Assert.That(RepositoryCandidateProbe.Exists(internalGit, RepositoryCandidateKind.Ordinary), Is.False);
 
             // Unrelated HEAD is not a bare repo
             Assert.That(RepositoryCandidateProbe.Exists(unrelated, RepositoryCandidateKind.Bare), Is.False);

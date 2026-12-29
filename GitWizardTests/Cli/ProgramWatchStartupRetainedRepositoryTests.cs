@@ -77,7 +77,7 @@ public class ProgramWatchStartupRetainedRepositoryTests : ProgramWatchStartupFix
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, initialCached);
         var source = new DiagnosticVolumeChangeSource { ReportMissingDirectories = true };
-        var expandedFailedMarkRoot = SearchPaths.ExpandSearchPath(failedMarkRoot)!;
+        var expandedFailedMarkRoot = PathAdmission.Evaluate(failedMarkRoot, PathAdmissionContext.SearchRoot).AdmittedPath!;
         source.ArmErrors[expandedFailedMarkRoot] = "fanotify_mark failed (errno 1).";
 
         var coordinator = new RepositoryDiscoveryCoordinator(new RepositoryDiscoveryDependencies
@@ -116,7 +116,7 @@ public class ProgramWatchStartupRetainedRepositoryTests : ProgramWatchStartupFix
         var configuration = new GitWizardConfiguration { SearchPaths = { _root } };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Watch, false, false, [existingRetained, staleRetained]);
         var source = new DiagnosticVolumeChangeSource();
-        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        var expandedSearchRoot = PathAdmission.Evaluate(_root, PathAdmissionContext.SearchRoot).AdmittedPath!;
         var expandedExistingRetained = SearchPaths.ExpandIgnoredPath(existingRetained)!;
         source.ArmErrors[expandedSearchRoot] = "fanotify_mark failed (errno 1).";
         source.ArmErrors[expandedExistingRetained] = "fanotify_mark failed (errno 1).";
@@ -158,7 +158,7 @@ public class ProgramWatchStartupRetainedRepositoryTests : ProgramWatchStartupFix
         {
             Directory.CreateDirectory(restored);
         }
-        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        var expandedSearchRoot = PathAdmission.Evaluate(_root, PathAdmissionContext.SearchRoot).AdmittedPath!;
         var expandedRestored = SearchPaths.ExpandIgnoredPath(restored)!;
         await LocalFiles.SaveCachedRepositoryPathsAsync([expandedRestored]);
 
@@ -222,7 +222,7 @@ public class ProgramWatchStartupRetainedRepositoryTests : ProgramWatchStartupFix
         var survivor = SearchPaths.NormalizePath(Path.Combine(_root, "survivor"));
         Repository.Init(survivor);
         var inaccessibleRetained = SearchPaths.ExpandIgnoredPath(Path.Combine(_sandbox!.Path, "restricted", "repository"))!;
-        var expandedSearchRoot = SearchPaths.ExpandSearchPath(_root)!;
+        var expandedSearchRoot = PathAdmission.Evaluate(_root, PathAdmissionContext.SearchRoot).AdmittedPath!;
         await LocalFiles.SaveCachedRepositoryPathsAsync([survivor, inaccessibleRetained]);
 
         var source = new DiagnosticVolumeChangeSource();

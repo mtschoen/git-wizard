@@ -239,9 +239,11 @@ search path; shares mounted inside that one are then walked too. Local mounts ar
 
 ### Windows folder names ending in a period or a space
 
-On Windows, git-wizard does not support a folder whose name ends in a period or a space. Windows
-path handling resolves such a name to the sibling without the trailing character, so a repository
-inside such a folder can be missed or shown with the sibling's data.
+On Windows, git-wizard refuses a path in which a folder name ends in a period or a space, because
+Windows path handling resolves such a name to the sibling without the trailing character. Discovery,
+the saved list and Live skip the path and log a warning; a submodule declared with such a path is
+reported as unknown. `--paths`, `--merge` and `check` print the reason and exit `2`; that includes a
+space left before a comma in a `--paths` list.
 
 ### Live monitoring
 

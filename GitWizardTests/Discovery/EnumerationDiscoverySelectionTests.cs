@@ -93,16 +93,6 @@ public class EnumerationDiscoverySelectionTests
     }
 
     [Test]
-    public void IsConfirmed_RejectsCandidateInsideMixedCaseGitDirectory()
-    {
-        var inside = Path.Combine(_tempDir, "repo", ".GIT", "internal");
-        Directory.CreateDirectory(Path.Combine(inside, ".git"));
-
-        Assert.That(EnumerationDiscovery.IsConfirmed(new RepositoryCandidate(inside, RepositoryCandidateKind.Ordinary)),
-            Is.False);
-    }
-
-    [Test]
     public void IsConfirmed_RejectsGitFileAndBareCandidates_TheFilesystemDoesNotConfirm()
     {
         var folder = Path.Combine(_tempDir, "folder");
@@ -225,7 +215,7 @@ public class EnumerationDiscoverySelectionTests
             IncludeTempDirectories = true
         };
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
-        var expanded = SearchPaths.ExpandSearchPath(root ?? _tempDir)!;
+        var expanded = PathAdmission.Evaluate(root ?? _tempDir, PathAdmissionContext.SearchRoot).AdmittedPath!;
         return EnumeratedDiscovery.Discover(request, expanded, diagnostics);
     }
 }

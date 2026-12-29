@@ -86,11 +86,6 @@ public static class RepositoryInventory
 
         foreach (var path in repositoryPaths)
         {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                continue;
-            }
-
             CollectCloneAndDescendants(path, allClones);
         }
 
@@ -99,13 +94,8 @@ public static class RepositoryInventory
 
     static void CollectCloneAndDescendants(string repositoryPath, HashSet<string> allClones)
     {
-        if (string.IsNullOrWhiteSpace(repositoryPath) || !Directory.Exists(repositoryPath))
-        {
-            return;
-        }
-
-        var clonePath = SearchPaths.ResolveOnDiskPath(repositoryPath);
-        if (allClones.Contains(clonePath))
+        var admission = PathAdmission.Evaluate(repositoryPath, new PathAdmissionContext { RequiresDirectory = true, ResolvesOnDisk = true });
+        if (admission.AdmittedPath is not { } clonePath || allClones.Contains(clonePath))
         {
             return;
         }
@@ -145,7 +135,7 @@ public static class RepositoryInventory
                         continue;
                     }
 
-                    var worktreePath = GitWizardRepository.LinkedWorkingDirectory(worktree);
+                    var worktreePath = GitWizardRepository.LinkedWorkingDirectory(repository, worktree);
                     if (!string.IsNullOrEmpty(worktreePath))
                     {
                         CollectCloneAndDescendants(worktreePath, allClones);
@@ -172,12 +162,13 @@ public static class RepositoryInventory
             {
                 try
                 {
-                    if (submodule == null || submodule.WorkDirCommitId == null)
+                    if (submodule == null ||
+                        PathAdmission.Evaluate(submodule.Path, PathAdmissionContext.Submodule(workingDirectory)).AdmittedPath is not { } submodulePath ||
+                        submodule.WorkDirCommitId == null)
                     {
                         continue;
                     }
 
-                    var submodulePath = Path.Combine(workingDirectory, submodule.Path);
                     CollectCloneAndDescendants(submodulePath, allClones);
                 }
                 catch (Exception exception)

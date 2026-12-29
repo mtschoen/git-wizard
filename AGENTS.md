@@ -169,7 +169,7 @@ case-insensitive matching and Windows-boundary filesystem validation.
 
 MFTLib selects the producer from `RootKey` and `ProducerSelection`; `--no-mft`
 selects `WalkOnly`. Automatic walks on eligibility failures, never mid-scan errors.
-Reuse `CandidateAdmissionPolicy`;
+Only `PathAdmission` admits raw paths;
 ignored roots reject descendants. Temp paths require opt-in or an explicit search
 root; hidden paths default included. Temp fixtures opt in explicitly.
 

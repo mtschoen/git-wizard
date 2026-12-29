@@ -1,4 +1,3 @@
-using GitWizard;
 using GitWizard.Watch;
 using GitWizardTests.TestSupport;
 
@@ -224,30 +223,6 @@ public class RepositoryChangeFilterAdmissionTests
         var result = filter.Classify([Created("/repos/visible/repo/.git")]);
 
         Assert.That(result.Created, Is.EquivalentTo(["/repos/visible/repo"]));
-    }
-
-    [TestCase(true, true, false)]
-    [TestCase(true, false, true)]
-    [TestCase(false, true, true)]
-    public void AdmitsWithinSearchRoot_ConsultsHiddenAttributeProbeOnlyWhenSkipHiddenEnabled(
-        bool skipHiddenDirectories, bool ancestorIsHidden, bool expectedAdmitted)
-    {
-        var filter = new RepositoryChangeFilter([], [@"C:\repos"], skipHiddenDirectories: skipHiddenDirectories);
-        var observedDepth = 0;
-
-        var admitted = filter.AdmitsWithinSearchRoot(
-            WatchPath.Parse(@"C:\repos\plain\repo"),
-            depth =>
-            {
-                observedDepth = depth;
-                return ancestorIsHidden;
-            });
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitted, Is.EqualTo(expectedAdmitted));
-            Assert.That(observedDepth, Is.EqualTo(skipHiddenDirectories ? 2 : 0));
-        }
     }
 
     [Test, Platform("Win")]

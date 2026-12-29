@@ -134,30 +134,30 @@ public class SearchPathsTests
     [TestCase("/nonexistent/path/that/does/not/exist")]
     [TestCase("")]
     [TestCase("   ")]
-    public void ExpandSearchPath_ReturnsNull_ForNonExistentDirectory(string input)
+    public void SearchRoot_ReturnsNull_ForNonExistentDirectory(string input)
     {
-        var result = SearchPaths.ExpandSearchPath(input);
+        var result = PathAdmission.Evaluate(input, PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.Null);
     }
 
     [Test]
-    public void ExpandSearchPath_ReturnsExpandedPath_ForExistingDirectory()
+    public void SearchRoot_ReturnsExpandedPath_ForExistingDirectory()
     {
         var testDir = Path.Combine(_tempRoot!, "testdir");
         Directory.CreateDirectory(testDir);
 
-        var result = SearchPaths.ExpandSearchPath(testDir);
+        var result = PathAdmission.Evaluate(testDir, PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.Not.Null);
         Assert.That(result, Is.EqualTo(testDir).IgnoreCase);
     }
 
     [Test]
-    public void ExpandSearchPath_ExpandsEnvironmentVariables()
+    public void SearchRoot_ExpandsEnvironmentVariables()
     {
         Environment.SetEnvironmentVariable("TEST_EXPAND_PATH", _tempRoot);
         try
         {
-            var result = SearchPaths.ExpandSearchPath("%TEST_EXPAND_PATH%");
+            var result = PathAdmission.Evaluate("%TEST_EXPAND_PATH%", PathAdmissionContext.SearchRoot).AdmittedPath;
             Assert.That(result, Is.Not.Null);
             Assert.That(result, Is.EqualTo(_tempRoot).IgnoreCase);
         }
@@ -168,25 +168,25 @@ public class SearchPathsTests
     }
 
     [Test]
-    public void ExpandSearchPath_ReturnsUserProfile()
+    public void SearchRoot_ReturnsUserProfile()
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var result = SearchPaths.ExpandSearchPath(profile);
+        var result = PathAdmission.Evaluate(profile, PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(profile)));
     }
 
     static readonly string[] BareAndNativeSeparatorTildeInputs = ["~", "~" + Path.DirectorySeparatorChar];
 
     [TestCaseSource(nameof(BareAndNativeSeparatorTildeInputs))]
-    public void ExpandSearchPath_BareTilde_ExpandsToUserProfile(string input)
+    public void SearchRoot_BareTilde_ExpandsToUserProfile(string input)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var result = SearchPaths.ExpandSearchPath(input);
+        var result = PathAdmission.Evaluate(input, PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(profile)));
     }
 
     [Test]
-    public void ExpandSearchPath_TildeRelativeExistingDirectory_KeepsTheSuffix()
+    public void ExpandHomeAndEnvironment_TildeRelativePath_KeepsTheSuffix()
     {
         // The bare-tilde pins above cannot see the suffix: dropping the AsSpan(1) that appends
         // everything after "~" still maps "~" to the profile. This is the only pin that requires a
@@ -195,38 +195,34 @@ public class SearchPathsTests
         // real user profile is never written, whatever GITWIZARD_HOME says.
         using var home = new TempDirectory();
         var ownedLeaf = "gw-tilde-existing-" + Guid.NewGuid().ToString("N");
-        var ownedDirectory = Path.Combine(home.Path, ownedLeaf);
-        Directory.CreateDirectory(ownedDirectory);
 
-        var result = SearchPaths.ExpandSearchPath(Path.Combine("~", ownedLeaf), home.Path);
+        var result = SearchPaths.ExpandHomeAndEnvironment(Path.Combine("~", ownedLeaf), home.Path);
 
-        Assert.That(result, Is.EqualTo(SearchPaths.ResolveOnDiskPath(ownedDirectory)));
+        Assert.That(result, Is.EqualTo(Path.Combine(home.Path, ownedLeaf)));
     }
 
     [Test]
-    public void ExpandSearchPath_TildeRelativeMissingDirectory_ReturnsNull()
+    public void SearchRoot_TildeRelativeMissingDirectory_ReturnsNull()
     {
-        var result = SearchPaths.ExpandSearchPath(Path.Combine("~", "gw-tilde-missing-" + Guid.NewGuid().ToString("N")));
+        var result = PathAdmission.Evaluate(Path.Combine("~", "gw-tilde-missing-" + Guid.NewGuid().ToString("N")), PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.Null);
     }
 
     [Test]
-    public void ExpandSearchPath_TildeUserName_IsNotTreatedAsHome()
+    public void SearchRoot_TildeUserName_IsNotTreatedAsHome()
     {
-        var result = SearchPaths.ExpandSearchPath("~git-wizard-no-such-user");
+        var result = PathAdmission.Evaluate("~git-wizard-no-such-user", PathAdmissionContext.SearchRoot).AdmittedPath;
         Assert.That(result, Is.Null);
     }
 
     [Test]
-    public void ExpandSearchPath_TildeWithDriveQualifiedSuffix_DoesNotDiscardHome()
+    public void ExpandHomeAndEnvironment_DriveQualifiedSuffix_DoesNotDiscardHome()
     {
         using var home = new TempDirectory();
-        var outsideDir = Path.Combine(_tempRoot!, "outside-repo");
-        Directory.CreateDirectory(outsideDir);
 
-        var result = SearchPaths.ExpandSearchPath("~/" + outsideDir, home.Path);
+        var result = SearchPaths.ExpandHomeAndEnvironment("~/" + Path.Combine(_tempRoot!, "outside-repo"), home.Path);
 
-        Assert.That(result, Is.Null);
+        Assert.That(result, Does.StartWith(home.Path + Path.DirectorySeparatorChar));
     }
 
     [Test]

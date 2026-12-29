@@ -73,7 +73,9 @@ public partial class GitWizardRepository
             // Look up each declared submodule by name. Enumerating repository.Submodules would make libgit2
             // scan the whole index and the HEAD tree for gitlinks, which dominates refresh on repositories
             // with hundreds of thousands of entries; a by-name lookup is a config read plus a binary search.
-            var declared = ParseGitmodules(workingDirectory);
+            var declared = ParseGitmodules(workingDirectory)
+                .Where(submodule => PathAdmission.Evaluate(submodule.Value, PathAdmissionContext.Submodule(workingDirectory)).IsAdmitted)
+                .ToDictionary(StringComparer.Ordinal);
             RemoveUndeclaredSubmodules(workingDirectory, splitIndex, declared.Values);
             SortedDictionary<string, GitWizardRepository?>? submodulesMap = null;
             foreach (var (name, declaredPath) in declared)
@@ -258,6 +260,19 @@ public partial class GitWizardRepository
                     continue;
                 }
 
+                var admission = PathAdmission.Evaluate(path, PathAdmissionContext.Submodule(workingDirectory));
+                if (!admission.IsAdmitted)
+                {
+                    // Never opened, so nothing about it is known; leaving it out would read as healthy.
+                    SubmoduleHealth[path] = new SubmoduleHealthInfo
+                    {
+                        Path = path,
+                        Status = SubmoduleHealthStatus.UpstreamUnknown,
+                        Issues = [admission.Reason]
+                    };
+                    continue;
+                }
+
                 var (splitPath, splitCommit) = splitIndex?.GetGitlink(path) ?? default;
                 if (splitPath != null && splitCommit == null)
                 {
@@ -325,14 +340,11 @@ public partial class GitWizardRepository
     internal static ObjectId? ReadSplitIndexSubmoduleHead(string workingDirectory, string path)
     {
         // Declarations without a gitlink still identify checkouts, but cannot name paths outside the parent.
-        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) ||
-            path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment is "." or ".."))
+        if (PathAdmission.Evaluate(path, PathAdmissionContext.Submodule(workingDirectory)).AdmittedPath is not { } childPath)
         {
             return null;
         }
 
-        var childPath = Path.Combine(workingDirectory, path);
         var marker = Path.Combine(childPath, ".git");
         if ((!File.Exists(marker) && !Directory.Exists(marker)) || !Repository.IsValid(childPath))
         {

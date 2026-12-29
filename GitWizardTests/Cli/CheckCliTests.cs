@@ -126,6 +126,19 @@ public class CheckCliTests
     }
 
     [Test]
+    public async Task Check_DeclaredSubmodulePathThatIsRefused_IsUnknownAndNamesTheReason()
+    {
+        using var work = GitScenarioRepo.Create();
+        work.Commit(".gitmodules", "[submodule \"outside\"]\n\tpath = ../outside\n\turl = ../outside.git\n", "declare");
+        work.AddOrigin();
+
+        var answer = await CheckAsync(work.Path);
+
+        AssertAnswer(answer, work.Path, "unknown");
+        Assert.That(answer.Output, Does.Contain("submodule ../outside: unknown (The path is not below its parent repository"));
+    }
+
+    [Test]
     public async Task Check_PlainCheckoutBehindAStaleTrackingRef_IsNotReady()
     {
         using var work = GitScenarioRepo.Create();

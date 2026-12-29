@@ -9,7 +9,7 @@ namespace GitWizardTests.Discovery;
 /// </summary>
 [TestFixture]
 [NonParallelizable]
-public class CandidateAdmissionPolicyTests
+public class PathAdmissionRouteTests
 {
     public sealed record AdmissionCase(
         string Name,
@@ -118,7 +118,8 @@ public class CandidateAdmissionPolicyTests
 
         var scope = DiscoveryScope.CreateExpanded(
             request, [scopePath], [], ignoredPath is null ? [] : [ignoredPath]);
-        var replay = CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, repositoryPath);
+        var replay = PathAdmission.Evaluate(repositoryPath,
+            PathAdmissionContext.Candidate(scope.Admission) with { HasHiddenAttributeWithin = PathAdmission.HasHiddenAttributeOnDisk }).IsAdmitted;
         var linuxRetainedRoots = (await CandidateSelection.InventoryAsync(
                 scopePath, repositoryPath, ignoredPath, admissionCase.SkipHiddenDirectories, admissionCase.IncludeTemporary))
             .Any(path => SamePath(path, repositoryPath));
@@ -167,18 +168,10 @@ public class CandidateAdmissionPolicyTests
         var request = new DiscoveryRequest(configuration, DiscoveryPurpose.Ordinary, false, true, []);
         var scope = DiscoveryScope.CreateExpanded(
             request, [syntaxCase.SearchRoot], [], syntaxCase.IgnoredRoot is null ? [] : [syntaxCase.IgnoredRoot]);
-        var policy = CandidateAdmissionPolicy.ForScope(scope);
-        var searchRoot = WatchPath.Parse(syntaxCase.SearchRoot);
-        var candidate = WatchPath.Parse(syntaxCase.Candidate);
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(policy.AdmitsWithin(searchRoot, candidate), Is.EqualTo(syntaxCase.Expected), "walk");
-            Assert.That(
-                CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, syntaxCase.Candidate),
-                Is.EqualTo(syntaxCase.Expected),
-                "replay and Linux retained roots");
-        }
+        Assert.That(
+            PathAdmission.Evaluate(syntaxCase.Candidate, PathAdmissionContext.Candidate(scope.Admission)).IsAdmitted,
+            Is.EqualTo(syntaxCase.Expected));
     }
 
     [TestCase(@"C:\", @"C:\repos\repo", true)]

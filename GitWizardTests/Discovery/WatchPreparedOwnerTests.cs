@@ -203,7 +203,7 @@ public class WatchPreparedOwnerTests
     {
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
-        var rootPath = SearchPaths.ExpandSearchPath(files.TreePath)!;
+        var rootPath = PathAdmission.Evaluate(files.TreePath, PathAdmissionContext.SearchRoot).AdmittedPath!;
         var index = await files.OpenIndexAsync(root: RootKey.FromDirectory(rootPath));
         var connection = new CountingOwner();
         await using var owner = new MftIndexSession([index], connection, [rootPath], new Dictionary<string, string>());

@@ -13,11 +13,6 @@ public static class RepositoryCandidateProbe
 
     public static bool Exists(string path, RepositoryCandidateKind kind)
     {
-        if (IsInsideGitDirectory(path))
-        {
-            return false;
-        }
-
         return kind switch
         {
             RepositoryCandidateKind.Ordinary => Directory.Exists(Path.Combine(path, ".git")),
@@ -65,10 +60,6 @@ public static class RepositoryCandidateProbe
         probe(path, RepositoryCandidateKind.Ordinary) ||
         probe(path, RepositoryCandidateKind.GitFile) ||
         probe(path, RepositoryCandidateKind.Bare);
-
-    internal static bool IsInsideGitDirectory(string path) =>
-        WatchPath.Parse(path).Comparison.Split('/').Any(segment =>
-            string.Equals(segment, IndexCandidateSelector.GitEntryName, StringComparison.OrdinalIgnoreCase));
 
     static bool IsBareGitRepository(string path) =>
         File.Exists(Path.Combine(path, "HEAD")) &&

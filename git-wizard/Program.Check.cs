@@ -5,7 +5,8 @@ public static partial class Program
     // Judges the checkout and prints the answer. The cached report is neither read nor written.
     static async Task<int> RunCheckAsync(RunConfiguration runConfiguration, TextWriter stdout, CancellationToken cancellationToken)
     {
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runConfiguration.CheckPath));
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+            PathAdmission.Require(runConfiguration.CheckPath, new PathAdmissionContext())));
         var result = ReadinessCheck.Run(path, FetchPrompting.NonInteractive, cancellationToken);
         if (!runConfiguration.Silent && !GitWizardLog.SilentMode)
         {

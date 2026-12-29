@@ -26,7 +26,7 @@ public partial class GitWizardRepository
                     continue;
                 }
 
-                var workingDirectory = LinkedWorkingDirectory(worktree);
+                var workingDirectory = LinkedWorkingDirectory(repository, worktree);
                 if (workingDirectory == null)
                 {
                     GitWizardLog.Log($"Worktree {worktree.Name} has no registered path in {WorkingDirectory}");
@@ -34,7 +34,10 @@ public partial class GitWizardRepository
                 }
 
                 // The form discovery gives top-level paths, so both entries of a worktree share one key.
-                var path = SearchPaths.ResolveOnDiskPath(workingDirectory);
+                if (PathAdmission.Evaluate(workingDirectory, PathAdmissionContext.RegisteredWorktree).AdmittedPath is not { } path)
+                {
+                    continue;
+                }
 
                 bool hasExisting;
                 GitWizardRepository? worktreeRepository;
@@ -80,16 +83,11 @@ public partial class GitWizardRepository
         }
     }
 
-    // libgit2 on Windows reports ".\" for a registration written with backslashes, which would resolve
-    // against the process's current directory. The registration file itself still names the worktree.
-    internal static string? LinkedWorkingDirectory(Worktree worktree)
-    {
-        using var repository = worktree.WorktreeRepository;
-        var info = repository.Info;
-        return Path.IsPathFullyQualified(info.WorkingDirectory)
-            ? info.WorkingDirectory
-            : RegisteredWorktreePath(info.Path);
-    }
+    // Read from the registration file, so the path can be judged before the worktree is opened. libgit2 would
+    // have to open it first, and on Windows reports ".\" for a registration written with backslashes.
+    internal static string? LinkedWorkingDirectory(Repository repository, Worktree worktree) =>
+        RegisteredWorktreePath(Path.Combine(
+            SharedGitDirectories.ResolveCommonDirectory(repository).Path, "worktrees", worktree.Name));
 
     void RemoveUnlistedWorktrees(Repository repository)
     {
@@ -107,7 +105,8 @@ public partial class GitWizardRepository
             listedKeys = Pruner.LinkedGitDirectories(commonDirectory)
                 .Select(RegisteredWorktreePath)
                 .OfType<string>()
-                .Select(SearchPaths.ResolveOnDiskPath)
+                .Select(path => PathAdmission.Evaluate(path, PathAdmissionContext.RegisteredWorktree).AdmittedPath)
+                .OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -128,6 +127,7 @@ public partial class GitWizardRepository
     static string? RegisteredWorktreePath(string gitDirectory)
     {
         var marker = Pruner.ReadStateFile(Path.Combine(gitDirectory, "gitdir"));
-        return string.IsNullOrEmpty(marker) ? null : Path.GetDirectoryName(Path.GetFullPath(marker, gitDirectory));
+        // Combined but not normalized: GetFullPath would drop the trailing period or space PathAdmission looks for.
+        return string.IsNullOrEmpty(marker) ? null : Path.GetDirectoryName(Path.Combine(gitDirectory, marker));
     }
 }

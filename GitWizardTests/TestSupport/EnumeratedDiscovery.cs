@@ -31,7 +31,7 @@ static class EnumeratedDiscovery
 
     public static RecursiveDiscovery Run(DiscoveryRequest request, string rootPath, CancellationToken cancellationToken = default)
     {
-        var expanded = SearchPaths.ExpandSearchPath(rootPath);
+        var expanded = PathAdmission.Evaluate(rootPath, PathAdmissionContext.SearchRoot).AdmittedPath;
         return expanded == null
             ? new RecursiveDiscovery([], [], new Dictionary<string, string>())
             : Discover(request, expanded, cancellationToken: cancellationToken);

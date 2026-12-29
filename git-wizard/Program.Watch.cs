@@ -155,7 +155,7 @@ public static partial class Program
     {
         try
         {
-            var currentPath = SearchPaths.ExpandIgnoredPath(rawPath);
+            var currentPath = PathAdmission.Evaluate(rawPath, PathAdmissionContext.RetainedRoot).AdmittedPath;
             if (currentPath == null)
             {
                 return true;

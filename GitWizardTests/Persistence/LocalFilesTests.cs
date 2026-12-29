@@ -27,7 +27,7 @@ public partial class LocalFilesTests
     [Test]
     public async Task CachedRepositoryPaths_RoundTrip()
     {
-        string[] paths = ["/repo/one", "", " /repo/two "];
+        string[] paths = ["/repo/one", "", " /repo/two"];
         await LocalFiles.SaveCachedRepositoryPathsAsync(paths);
 
         var actual = await LocalFiles.GetCachedRepositoryPathsAsync();

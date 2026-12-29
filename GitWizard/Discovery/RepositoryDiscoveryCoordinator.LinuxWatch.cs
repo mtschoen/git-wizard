@@ -184,8 +184,7 @@ public partial class RepositoryDiscoveryCoordinator
                 continue;
             }
 
-            if (RepositoryCandidateProbe.ExistsAny(dependencies.CandidateExists, root) &&
-                CandidateAdmissionPolicy.AdmitsInventoryCandidate(scope, root))
+            if (AdmitsCandidate(scope, root) && RepositoryCandidateProbe.ExistsAny(dependencies.CandidateExists, root))
             {
                 accumulator.Paths.Add(root);
             }

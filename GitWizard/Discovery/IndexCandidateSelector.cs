@@ -59,7 +59,7 @@ public static class IndexCandidateSelector
                 continue;
             }
 
-            if (RepositoryCandidateProbe.IsInsideGitDirectory(parentPath))
+            if (!PathAdmission.Evaluate(parentPath, new PathAdmissionContext { ExcludesGitDirectories = true }).IsAdmitted)
             {
                 continue;
             }
@@ -111,10 +111,8 @@ public static class IndexCandidateSelector
     }
 
     internal readonly record struct CandidateScope(
-        WatchPath TranslatedRoot,
-        bool IsExact,
         bool CoversDriveRoot,
-        CandidateAdmissionPolicy Policy);
+        PathAdmissionScope Admission);
 
     static IEnumerable<RepositoryCandidate> SelectRootCandidates(FileIndexSet index, DiscoveryScope scope,
         CandidateSelectionDiagnostics? diagnostics, CancellationToken cancellationToken)
@@ -129,16 +127,13 @@ public static class IndexCandidateSelector
             .Where(retained => !scope.SearchRoots.Any(searchRoot => retained.Path.IsUnderOrEqual(WatchPath.Parse(searchRoot))))
             .Select(retained => (retained.Root, true)));
 
-        var policy = CandidateAdmissionPolicy.ForScope(scope);
         foreach (var item in roots)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var root = WatchPath.Parse(item.Root);
             var admission = new CandidateScope(
-                root,
-                item.IsExact,
                 !item.IsExact && IsLogicalDriveRoot(root),
-                policy);
+                item.IsExact ? scope.CreateAdmission([], [item.Root]) : scope.CreateAdmission([item.Root], []));
             foreach (var candidate in SelectGitMarkerCandidates(gitEntries, admission, diagnostics)
                          .Concat(SelectBareCandidates(headEntries, admission, layouts, diagnostics)))
             {
@@ -190,12 +185,6 @@ public static class IndexCandidateSelector
             }
 
             if (!TryGetScopedParent(entry, candidateScope, out var parent, out var candidate, diagnostics))
-            {
-                continue;
-            }
-
-            if (candidate.Comparison.Split('/').Any(segment =>
-                    string.Equals(segment, GitEntryName, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -256,12 +245,11 @@ public static class IndexCandidateSelector
         }
 
         candidate = WatchPath.Parse(parentPath);
-        var root = candidateScope.TranslatedRoot;
-        var matches = candidateScope.IsExact ? candidate.IsEqualTo(root) : candidate.IsUnderOrEqual(root);
         var candidateDirectory = parent;
-        return matches &&
-               candidateScope.Policy.AdmitsWithin(
-                   root, candidate, depth => HasHiddenAttributeWithin(candidateDirectory, depth));
+        return PathAdmission.Evaluate(parentPath, PathAdmissionContext.Candidate(candidateScope.Admission) with
+        {
+            HasHiddenAttributeWithin = (_, depth) => HasHiddenAttributeWithin(candidateDirectory, depth)
+        }).IsAdmitted;
     }
 
     // The nearest `depth` directories, starting at the candidate directory itself, are the ones

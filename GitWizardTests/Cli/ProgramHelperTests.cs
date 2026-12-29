@@ -248,8 +248,8 @@ public class ProgramHelperTests
             .SetName("ParseExplicitPaths_EmptyPathsArgument_ReturnsNull");
         yield return new TestCaseData("path1,path2,path3", new[] { "path1", "path2", "path3" })
             .SetName("ParseExplicitPaths_CommaSeparated_SplitsCorrectly");
-        yield return new TestCaseData("  path1 , path2 , path3  ", new[] { "path1", "path2", "path3" })
-            .SetName("ParseExplicitPaths_CommaSeparated_TrimsWhitespace");
+        yield return new TestCaseData("  path1, path2, path3", new[] { "path1", "path2", "path3" })
+            .SetName("ParseExplicitPaths_CommaSeparated_TrimsLeadingWhitespace");
         yield return new TestCaseData("path1,,path2,  ,path3", new[] { "path1", "path2", "path3" })
             .SetName("ParseExplicitPaths_CommaSeparated_SkipsEmptyEntries");
         yield return new TestCaseData("/single/path", new[] { "/single/path" })
@@ -291,7 +291,7 @@ public class ProgramHelperTests
     public void ParseExplicitPaths_FilePathExists_SkipsBlankLinesAndTrims()
     {
         var tempFile = Path.Combine(_tempHome!, "paths_blanks.txt");
-        File.WriteAllText(tempFile, "  /repo/a  \n\n  \n/repo/b\n");
+        File.WriteAllText(tempFile, "  /repo/a\n\n  \n/repo/b\n");
 
         var rc = new RunConfiguration { PathsArgument = tempFile };
 

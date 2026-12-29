@@ -30,8 +30,9 @@ static class EnumerationDiscovery
         }
 
         var ignoredPaths = SearchPaths.ExpandIgnoredPaths(request.Configuration.IgnoredPaths);
-        var searchRoot = WatchPath.Parse(SearchPaths.NormalizePath(expandedRoot));
-        if (!CandidateAdmissionPolicy.Create(ignoredPaths, request.Configuration).AdmitsWithin(searchRoot, searchRoot))
+        var normalizedRoot = SearchPaths.NormalizePath(expandedRoot);
+        var rootScope = DiscoveryScope.CreateExpanded(request, [normalizedRoot], [], ignoredPaths);
+        if (!PathAdmission.Evaluate(normalizedRoot, PathAdmissionContext.Candidate(rootScope.Admission)).IsAdmitted)
         {
             return new RecursiveDiscovery(paths, failedSubtrees, errors);
         }
@@ -89,11 +90,10 @@ static class EnumerationDiscovery
     }
 
     // The index matches names case-insensitively, so the filesystem confirms what the index selected. An
-    // ordinary candidate is confirmed by the index entry itself, so only its position outside a .git tree is checked.
+    // ordinary candidate is confirmed by the index entry itself.
     internal static bool IsConfirmed(RepositoryCandidate candidate) =>
-        candidate.Kind == RepositoryCandidateKind.Ordinary
-            ? !RepositoryCandidateProbe.IsInsideGitDirectory(candidate.Path)
-            : RepositoryCandidateProbe.Exists(candidate.Path, candidate.Kind);
+        candidate.Kind == RepositoryCandidateKind.Ordinary ||
+        RepositoryCandidateProbe.Exists(candidate.Path, candidate.Kind);
 
     internal static FileIndexOptions CreateIndexOptions(
         GitWizardConfiguration configuration, string root, IReadOnlyList<string> ignoredPaths) =>

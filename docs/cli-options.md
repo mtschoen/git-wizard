@@ -32,7 +32,7 @@ flag list. `AgentInstructionsTests` checks it against parser source and help.
 | `--all-branches` | Include clean/merged/no-work branches. |
 | `--watch` | Stream repository changes and readiness; verbose adds timestamps and drive/startup detail. |
 | `--filter` | Case-insensitive path substring (`-f <PATTERN>`). |
-| `--paths` | Explicit repositories: newline-separated file or comma-separated list (`-p <PATHS>`). |
+| `--paths` | Explicit repositories: newline-separated file or comma-separated list (`-p <PATHS>`). On Windows an entry with a folder name ending in a period or a space exits 2, so leave no space before a comma. |
 | `--save-path` | Save JSON by atomically moving a temporary file from the destination directory to the supplied path. An ordinary `--no-refresh` cache hit only displays the cached report. |
 | `--config-path` | Read the supplied configuration file. |
 

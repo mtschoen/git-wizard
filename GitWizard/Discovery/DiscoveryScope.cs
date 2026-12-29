@@ -10,6 +10,7 @@ public sealed class DiscoveryScope
     public IReadOnlyList<string> IgnoredRoots { get; }
     public IReadOnlyList<string> IndexRoots { get; }
     public IReadOnlyDictionary<string, string> ExpansionErrors { get; }
+    internal PathAdmissionScope Admission => field ??= CreateAdmission(SearchRoots, RetainedRoots);
 
     DiscoveryScope(DiscoveryRequest request, IReadOnlyList<string> searchRoots,
         IReadOnlyList<string> retainedRoots, IReadOnlyList<string> ignoredRoots,
@@ -53,23 +54,32 @@ public sealed class DiscoveryScope
         };
     }
 
+    internal PathAdmissionScope CreateAdmission(IEnumerable<string> searchRoots, IEnumerable<string> retainedRoots) =>
+        new(searchRoots, retainedRoots, IgnoredRoots,
+            Request.Configuration.IncludeTempDirectories == true, Request.Configuration.SkipHiddenDirectories == true);
+
     public static DiscoveryScope Create(DiscoveryRequest request)
     {
         var searchRoots = new List<string>();
         var errors = new Dictionary<string, string>(WatchPath.StringComparer);
         foreach (var rawPath in request.Configuration.SearchPaths)
         {
-            if (SearchPaths.ExpandSearchPath(rawPath) is { } expanded)
+            var admission = PathAdmission.Evaluate(rawPath, PathAdmissionContext.SearchRoot);
+            if (admission.IsAdmitted)
             {
-                searchRoots.Add(expanded);
+                searchRoots.Add(admission.AdmittedPath);
             }
             else
             {
-                errors[rawPath] = $"Search path does not exist or could not be expanded: {rawPath}";
+                errors[rawPath] = admission.Refusal == PathRefusal.UnsupportedWindowsName
+                    ? admission.Reason
+                    : $"Search path does not exist or could not be expanded: {rawPath}";
             }
         }
 
-        var retained = request.RetainedRoots.Select(SearchPaths.ExpandIgnoredPath).OfType<string>().ToArray();
+        var retained = request.RetainedRoots
+            .Select(root => PathAdmission.Evaluate(root, PathAdmissionContext.RetainedRoot).AdmittedPath)
+            .OfType<string>().ToArray();
         return CreateExpanded(request, searchRoots, retained,
             SearchPaths.ExpandIgnoredPaths(request.Configuration.IgnoredPaths), errors);
     }

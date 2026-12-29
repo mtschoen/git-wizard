@@ -54,11 +54,11 @@ public class OnDiskPathCasingTests
 
     [Test]
     [Category("OsSpecific")]
-    public void ExpandSearchPath_PublishesStoredCasingOfATypedRoot()
+    public void SearchRoot_PublishesStoredCasingOfATypedRoot()
     {
         RequireCaseInsensitiveFilesystem();
 
-        var expanded = SearchPaths.ExpandSearchPath(Typed(_storedRoot) + Path.DirectorySeparatorChar);
+        var expanded = PathAdmission.Evaluate(Typed(_storedRoot) + Path.DirectorySeparatorChar, PathAdmissionContext.SearchRoot).AdmittedPath;
 
         Assert.That(expanded, Is.EqualTo(_storedRoot));
     }

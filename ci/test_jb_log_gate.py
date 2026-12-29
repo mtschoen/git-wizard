@@ -41,7 +41,7 @@ def build_dotnet_fixture(
     directory,
     *,
     include_host=True,
-    sdks=("10.0.303", "11.0.100"),
+    sdks=("10.0.402", "11.0.100"),
     incomplete_sdks=("10.0.201",),
     netcore_versions=("10.0.15", "11.0.0"),
     desktop_versions=("10.0.15", "11.0.0"),
@@ -211,7 +211,7 @@ class JbLogGateTests(unittest.TestCase):
         self.assertEqual(state["dotnet_env"].get("DOTNET_MULTILEVEL_LOOKUP"), "0")
         self.assertTrue(Path(state["dotnet_which"]).is_absolute(), state["dotnet_which"])
         self.assertEqual(Path(state["dotnet_which"]).resolve().parent, view_root)
-        self.assertEqual(state["sdk"], ["10.0.303"])
+        self.assertEqual(state["sdk"], ["10.0.402"])
         self.assertEqual(state["netcore"], ["10.0.15"])
         self.assertEqual(state["desktop"], ["10.0.15"])
         self.assertEqual(state["packs_ref"], ["10.0.15"])
@@ -257,7 +257,7 @@ class JbLogGateTests(unittest.TestCase):
             scratch = Path(directory)
             dotnet_root = build_dotnet_fixture(
                 scratch / "dotnet-10-only",
-                sdks=("8.0.425", "10.0.303"),
+                sdks=("8.0.425", "10.0.402"),
                 incomplete_sdks=(),
                 netcore_versions=("8.0.34", "10.0.15"),
                 desktop_versions=("8.0.34", "10.0.15"),
@@ -274,8 +274,8 @@ class JbLogGateTests(unittest.TestCase):
         cases = {
             "missing-root": lambda base: base / "does-not-exist",
             "missing-host": lambda base: build_dotnet_fixture(base, include_host=False),
-            "missing-sdk-10": lambda base: build_dotnet_fixture(base, sdks=("11.0.100",), incomplete_sdks=("10.0.303",)),
-            "sdk-below-floor": lambda base: build_dotnet_fixture(base, sdks=("10.0.99", "11.0.100"), incomplete_sdks=()),
+            "missing-sdk-10": lambda base: build_dotnet_fixture(base, sdks=("11.0.100",), incomplete_sdks=("10.0.402",)),
+            "sdk-below-floor": lambda base: build_dotnet_fixture(base, sdks=("10.0.303", "11.0.100"), incomplete_sdks=()),
             "missing-netcore-10": lambda base: build_dotnet_fixture(base, netcore_versions=("11.0.0",)),
             "missing-desktop-10": lambda base: build_dotnet_fixture(base, desktop_versions=("11.0.0",)),
         }

@@ -66,14 +66,14 @@ if [[ "$tier" == pull-request ]]; then
 fi
 node "$directory/dist/cli.js" ci . --json ${scan_args[@]+"${scan_args[@]}"} > "$REPORT" &
 aislop_pid=$!
+stop_sleeper() {
+    if [[ -n "$sleeper_pid" ]]; then
+        if kill "$sleeper_pid" 2>/dev/null; then :; fi
+        if wait "$sleeper_pid" 2>/dev/null; then :; fi
+    fi
+}
 (
     sleeper_pid=
-    stop_sleeper() {
-        if [[ -n "$sleeper_pid" ]]; then
-            if kill "$sleeper_pid" 2>/dev/null; then :; fi
-            if wait "$sleeper_pid" 2>/dev/null; then :; fi
-        fi
-    }
     trap 'stop_sleeper; exit 0' TERM
     while kill -0 "$aislop_pid" 2>/dev/null; do
         echo "aislop scan in progress ($(date -u +%H:%M:%S))"
@@ -100,4 +100,5 @@ if [[ "$failure" != 0 ]]; then
     node ci/aislop-report-summary.js --exit-reason "${fail_below:-100}"
 fi
 node ci/aislop-report-summary.js --verify-tier "$tier" || failure=1
-exit "$failure"
+# No explicit exit: ShellCheck 0.9.0 would then report stop_heartbeat, the EXIT trap, as unreachable.
+[[ "$failure" == 0 ]]

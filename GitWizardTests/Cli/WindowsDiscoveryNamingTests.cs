@@ -322,7 +322,58 @@ public class WindowsDiscoveryNamingTests
         }
     }
 
-    static void MoveRepository(string stagingParent, string destination, string identity)
+    [TestCase("prune")]
+    [TestCase("remotes")]
+    [TestCase("contains")]
+    public async Task Main_Inventory_SavedLiteralSpaceSuffixedPath_WarnsOnStderr(string verb)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var ordinaryLeaf = Path.Combine(tree, "leaf");
+        var literalLeaf = ordinaryLeaf + " ";
+        var otherLiteral = Path.Combine(tree, "other ");
+        var paddedLine = ordinaryLeaf + "  ";
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        try
+        {
+            MoveRepository(directory.Path, ordinaryLeaf, "ordinary leaf");
+            var literalTip = MoveRepository(directory.Path, literalLeaf, "literal leaf");
+            MoveRepository(directory.Path, otherLiteral, "other literal leaf");
+            var config = await WriteConfigurationAsync(sandbox.Path, ordinaryLeaf);
+            string[] arguments = [verb, "--no-mft", "--config-path", config];
+            if (verb == "contains")
+            {
+                arguments = [.. arguments, literalTip];
+            }
+
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            await File.WriteAllLinesAsync(listPath, [ordinaryLeaf], cancellationToken);
+            var control = await RunCliInProcessAsync(arguments);
+            await File.WriteAllLinesAsync(listPath, [ordinaryLeaf, literalLeaf, otherLiteral, paddedLine], cancellationToken);
+            var seeded = await RunCliInProcessAsync(arguments);
+
+            using var document = JsonDocument.Parse(seeded.StandardOutput);
+            var reason = CandidateAdmissionPolicy.TrailingSpaceReason;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(control.ExitCode, Is.Zero);
+                Assert.That(seeded.ExitCode, Is.EqualTo(control.ExitCode));
+                Assert.That(seeded.StandardOutput, Is.EqualTo(control.StandardOutput));
+                Assert.That(document.RootElement.TryGetProperty("Discovery", out _), Is.False);
+                Assert.That(control.StandardError, Does.Not.Contain(reason));
+                Assert.That(seeded.StandardError, Does.Not.Contain($"({paddedLine})"));
+                Assert.That(seeded.StandardError, Does.Contain($"({literalLeaf}): {reason}"));
+                Assert.That(seeded.StandardError, Does.Contain($"({otherLiteral}): {reason}"));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    static string MoveRepository(string stagingParent, string destination, string identity)
     {
         var staging = Path.Combine(stagingParent, "staging");
         Repository.Init(staging);
@@ -336,6 +387,7 @@ public class WindowsDiscoveryNamingTests
         Directory.CreateDirectory(Literal(Path.GetDirectoryName(destination)!));
         Directory.Move(Literal(staging), Literal(destination));
         Assert.That(File.Exists(Literal(Path.Combine(destination, ".git", "objects", tip[..2], tip[2..]))), Is.True);
+        return tip;
     }
 
     static async Task<string> WriteConfigurationAsync(string directory, params string[] roots)

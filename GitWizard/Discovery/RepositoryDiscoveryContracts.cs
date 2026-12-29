@@ -85,6 +85,9 @@ public sealed record DiscoveryInventory
         init => field = Array.AsReadOnly<string>([.. value]);
     } = [];
 
+    // Saved-list warnings are separate from current scan coverage.
+    internal IReadOnlyList<string> SavedTrailingSpaceSkips { get; init; } = [];
+
     public required IReadOnlyList<string> RequestedNtfsDrives
     {
         get;

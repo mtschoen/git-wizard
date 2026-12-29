@@ -81,6 +81,14 @@ public static partial class Program
         await using var result = await DiscoverForCommandAsync(
             runConfiguration, configuration, environment, explicitPaths, command.IncludeLinkedClones, cancellationToken).ConfigureAwait(false);
 
+        if (runConfiguration.Command is CommandKind.Prune or CommandKind.Remotes or CommandKind.Contains)
+        {
+            foreach (var path in result.Inventory.SavedTrailingSpaceSkips)
+            {
+                await stderr.WriteLineAsync($"({path}): {CandidateAdmissionPolicy.TrailingSpaceReason}").ConfigureAwait(false);
+            }
+        }
+
         var exitCode = command.AllowPartialDiscovery
             ? GetInventoryRefusalExitCode(result.Inventory, isFullInventory)
             : GetDiscoveryExitCode(result.Inventory, isFullInventory);

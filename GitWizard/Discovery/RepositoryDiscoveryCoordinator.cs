@@ -79,6 +79,10 @@ public partial class RepositoryDiscoveryCoordinator
 
             accumulator.AddExpansionErrorObservations();
             var inventory = accumulator.BuildInventory(DetermineRoute(session), WatchVolumes(session));
+            if (dependencies.IsWindows && request.Purpose == DiscoveryPurpose.Current)
+            {
+                inventory = inventory with { SavedTrailingSpaceSkips = GetSavedTrailingSpaceSkips(previousList, accumulator.Errors) };
+            }
             await PersistAsync(previousList, inventory, cancellationToken).ConfigureAwait(false);
 
             var result = new RepositoryDiscoveryResult(inventory,
@@ -95,6 +99,13 @@ public partial class RepositoryDiscoveryCoordinator
             }
         }
     }
+
+    static string[] GetSavedTrailingSpaceSkips(string[] previousList, Dictionary<string, string> discoveryErrors) =>
+        previousList.Where(IsPreservedLiteralTrailingSpacePath)
+            .Distinct(WatchPath.StringComparer)
+            .Where(path => !string.Equals(discoveryErrors.GetValueOrDefault(path),
+                CandidateAdmissionPolicy.TrailingSpaceReason, StringComparison.Ordinal))
+            .ToArray();
 
     static string[] ResolveCachedListPaths(string[] previousList, bool isWindows)
     {

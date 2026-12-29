@@ -325,6 +325,8 @@ public class WindowsDiscoveryNamingTests
     [TestCase("prune")]
     [TestCase("remotes")]
     [TestCase("contains")]
+    [TestCase("branches")]
+    [TestCase("tags")]
     public async Task Main_Inventory_SavedLiteralSpaceSuffixedPath_WarnsOnStderr(string verb)
     {
         using var sandbox = new LocalFilesSandbox();
@@ -363,14 +365,64 @@ public class WindowsDiscoveryNamingTests
                 Assert.That(document.RootElement.TryGetProperty("Discovery", out _), Is.False);
                 Assert.That(control.StandardError, Does.Not.Contain(reason));
                 Assert.That(seeded.StandardError, Does.Not.Contain($"({paddedLine})"));
-                Assert.That(seeded.StandardError, Does.Contain($"({literalLeaf}): {reason}"));
-                Assert.That(seeded.StandardError, Does.Contain($"({otherLiteral}): {reason}"));
+                Assert.That(CountOccurrences(seeded.StandardError, $"({literalLeaf}): {reason}"), Is.EqualTo(1));
+                Assert.That(CountOccurrences(seeded.StandardError, $"({otherLiteral}): {reason}"), Is.EqualTo(1));
             }
         }
         finally
         {
             TempDirectoryCleanup.DeleteOrReport(Literal(tree));
         }
+    }
+
+    [Test]
+    public async Task Main_Inventory_InScopeSavedLiteralSpaceSuffixedPath_EmitsSkipDiagnosticOnce()
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var searchRoot = Path.Combine(tree, "scope");
+        var ordinaryLeaf = Path.Combine(searchRoot, "leaf");
+        var inScopeLiteral = ordinaryLeaf + " ";
+        var outOfScopeLiteral = Path.Combine(tree, "other ");
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        try
+        {
+            MoveRepository(directory.Path, ordinaryLeaf, "ordinary leaf");
+            MoveRepository(directory.Path, inScopeLiteral, "in-scope literal leaf");
+            MoveRepository(directory.Path, outOfScopeLiteral, "out-of-scope literal leaf");
+            var config = await WriteConfigurationAsync(sandbox.Path, searchRoot);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            await File.WriteAllLinesAsync(listPath, [ordinaryLeaf, inScopeLiteral, outOfScopeLiteral], cancellationToken);
+
+            var result = await RunCliInProcessAsync("remotes", "--no-mft", "--config-path", config);
+
+            var reason = CandidateAdmissionPolicy.TrailingSpaceReason;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.ExitCode, Is.EqualTo(5));
+                Assert.That(result.StandardError, Does.Contain($"Discovery error ({inScopeLiteral}): {reason}"));
+                Assert.That(CountOccurrences(result.StandardError, $"({inScopeLiteral}): {reason}"), Is.EqualTo(1));
+                Assert.That(CountOccurrences(result.StandardError, $"({outOfScopeLiteral}): {reason}"), Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 
     static string MoveRepository(string stagingParent, string destination, string identity)

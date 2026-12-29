@@ -111,6 +111,12 @@ public partial class RepositoryDiscoveryCoordinator
                 continue;
             }
 
+            if (isWindows && CandidateAdmissionPolicy.FindTrailingPeriodFolder(candidate) is not null)
+            {
+                GitWizardLog.Log($"({savedPath}): {CandidateAdmissionPolicy.TrailingPeriodReason}", GitWizardLog.LogType.Warning);
+                continue;
+            }
+
             if (candidate.Length > 0 && seen.Add(candidate))
             {
                 resolved.Add(candidate);

@@ -52,7 +52,7 @@ public sealed partial class IndexVolumeChangeSource
                 continue;
             }
 
-            RecordStartupDriveFailure(drive, FormatStartupFailureMessage(drive, status, result.Exception));
+            RecordStartupDriveFailure(drive, FormatStartupFailureMessage(drive, result.Exception));
         }
 
         CompleteWatchOpening();
@@ -63,12 +63,9 @@ public sealed partial class IndexVolumeChangeSource
         watch.IsRequested &&
         watch.State is WatchState.Recovering or WatchState.CatchingUp or WatchState.CaughtUp;
 
-    static string FormatStartupFailureMessage(char drive, RootStatus status, Exception? exception)
+    static string FormatStartupFailureMessage(char drive, Exception? exception)
     {
-        if (status.Watch.CheckpointLoss is { } loss &&
-            (loss.DetectedDuring != JournalCheckpointLossDetection.RootOpening ||
-             status.Block?.Origin == BlockOrigin.WarmStartedFromCache) &&
-            exception?.GetType() == typeof(InvalidOperationException))
+        if (exception is JournalCheckpointUnresumableException)
         {
             return $"Live watch on {drive}: cannot start because its journal checkpoint was lost; a rescan of {drive}: is needed.";
         }

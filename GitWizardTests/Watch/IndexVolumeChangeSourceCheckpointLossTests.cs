@@ -340,18 +340,20 @@ public class IndexVolumeChangeSourceCheckpointLossTests
         }
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task StartFailureClassification_IgnoresExceptionMessageText(bool afterRecoveredLoss)
+    static IEnumerable<TestCaseData> StartFailures =>
+    [
+        new TestCaseData(new IOException("Recovering"), false).SetArgDisplayNames("no retained loss"),
+        new TestCaseData(new InvalidOperationException("Recovering"), true).SetArgDisplayNames("broker control failure"),
+        new TestCaseData(new ObjectDisposedException(null, "Recovering"), true).SetArgDisplayNames("broker ended or declined")
+    ];
+
+    [TestCaseSource(nameof(StartFailures))]
+    public async Task StartFailureClassification_IgnoresExceptionMessageText(Exception startFailure, bool afterRecoveredLoss)
     {
         var cancellation = TestContext.CurrentContext.CancellationToken;
         var windows = new ConcurrentDictionary<char, SyntheticJournalWindow> { ['X'] = Healthy };
         using var scope = JournalIsolation.OverrideJournalWindow(
             drive => windows.GetValueOrDefault(drive.Letter, Healthy));
-        // A subclass of the exception MFTLib refuses an unresumable start with.
-        Exception startFailure = afterRecoveredLoss
-            ? new ObjectDisposedException(null, "Recovering")
-            : new IOException("Recovering");
         using var files = new PackedIndexFixture();
         files.AddMarker("repo");
         var scripted = new ScriptedWatchSource { CatchUpOnStart = true };

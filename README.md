@@ -194,10 +194,8 @@ One Windows index session flows from discovery to the report to the view model t
 prepared owner that is disposed, faulted, or drive-mismatched is disposed and replaced, never
 reused.
 
-Each discovery reports one of four outcomes. Complete-empty publishes an empty report and
-clears `repositories.txt`, except that complete non-snapshot reconciliation retains existing
-or indeterminate Windows literal trailing-space entries outside completely observed recursive
-roots. Complete-nonempty publishes normally (with the same retention exception). Unusable preserves the
+Each discovery reports one of four outcomes. Complete-empty clears `repositories.txt` and
+publishes an empty report. Complete-nonempty publishes normally. Unusable preserves the
 previous list and published report, exits the CLI nonzero, and surfaces a UI error, with no
 automatic crawl or second elevation attempt. Partial reports the failed drives, keeps
 watching healthy ones, and retains cached entries for failed or unobserved scope when
@@ -238,6 +236,12 @@ A directory walk (every scan on macOS and Linux, and the non-MFT scan on Windows
 enter a network share mounted below a search path, because reading a share's whole tree over the
 network can keep a scan from finishing. To scan a share, add it, or a directory inside it, as a
 search path; shares mounted inside that one are then walked too. Local mounts are always walked.
+
+### Windows folder names ending in a period or a space
+
+On Windows, git-wizard does not support a folder whose name ends in a period or a space. Windows
+path handling resolves such a name to the sibling without the trailing character, so a repository
+inside such a folder can be missed or shown with the sibling's data.
 
 ### Live monitoring
 

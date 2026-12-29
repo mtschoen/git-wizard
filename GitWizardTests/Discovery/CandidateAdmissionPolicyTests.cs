@@ -11,21 +11,6 @@ namespace GitWizardTests.Discovery;
 [NonParallelizable]
 public class CandidateAdmissionPolicyTests
 {
-    [Test]
-    [Platform(Exclude = "Win")]
-    [Category("OsSpecific")]
-    public void RecursiveDiscovery_KeepsTrailingPeriodDirectoryOnNonWindows()
-    {
-        using var fixture = new PackedIndexFixture();
-        fixture.AddMarker("work./repo");
-        var config = new GitWizardConfiguration { IncludeTempDirectories = true };
-        var request = new DiscoveryRequest(config, DiscoveryPurpose.Ordinary, false, true, []);
-
-        var result = EnumeratedDiscovery.Run(request, fixture.TreePath);
-
-        Assert.That(result.Paths, Is.EqualTo([Path.Combine(fixture.TreePath, "work.", "repo")]));
-    }
-
     public sealed record AdmissionCase(
         string Name,
         string Repository,

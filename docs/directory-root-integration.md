@@ -36,37 +36,6 @@ the configured key, but a successful root observation names the resolved root, s
 partial reconciliation prunes a stale resolved path that the root rescanned. A failed
 observation keeps the configured root, and saved entries under it are retained.
 
-On Windows, discovery names folders ending in a period as skipped and omits their
-subtrees. It also skips repositories whose own folder name ends in a space; other
-trailing-space folders can still contain discoverable repositories. Git can open a
-different folder at those skipped paths. To scan descendants of a search root
-ending in a space, specify its extended path (`\\?\` for a drive path or `\\?\UNC\`
-for a share). An ordinary configured spelling with a dotted component or a
-space-suffixed leaf can still use normal Windows root validation if the literal
-directory is conclusively absent. CLI Live likewise treats a retained path's
-trailing space as saved-list padding only when the literal directory is absent.
-Ordinary desktop Refresh also preserves existing literal space-suffixed entries
-in the saved list (kept in the file, not displayed or written to the cached
-report) rather than trimming or dropping them when checking or cleaning other
-entries, and treats a trailing space as saved-list padding only when the
-literal directory is absent. CLI ordinary cached-list reuse resolves saved lines
-with the same trailing-space rule (skipping existing literal space-suffixed
-entries with a warning rather than trimming them onto a sibling, treating
-trailing spaces as padding only when the literal directory is absent). On
-Windows it also skips any resolved saved path with a folder component ending in
-a period and warns using the original saved path. Cached-list reuse leaves
-`repositories.txt` untouched even if every saved path is skipped.
-Complete-inventory reconciliation
-(including desktop Live start after Refresh) preserves saved literal
-space-suffixed entries outside completely observed search roots when the literal
-directory exists on disk.
-Desktop Rebuild carries those reconciled rows through the final saved-list write.
-Discovery reports incomplete coverage for the omitted paths and preserves saved
-entries there. If naming exclusions are the only gaps and a root was observed
-completely, discovery can save a first repository list while reporting a partial
-scan. If every root is skipped, discovery is unusable and leaves the list untouched.
-Windows Live uses the same naming rules for additions during and after startup.
-
 Directory-root volume identity comes from watch notifications and checkpoint-loss
 observations. A configured path's letter is not a volume resolver. Each supported view
 is armed; sibling views on one volume must all catch up before that volume reports ready.

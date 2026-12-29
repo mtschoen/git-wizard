@@ -16,14 +16,6 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     {
         var target = WatchPath.Parse(path);
         var specificity = exactRoots.TryGetValue(path, out var complete) ? target.Comparison.Length : -1;
-        if (specificity < 0 && target.IsWindows && path.EndsWith(' ') &&
-            SearchPaths.ResolveCachedRefreshPath(path) is { Length: > 0 } trimmed &&
-            exactRoots.TryGetValue(trimmed, out complete))
-        {
-            target = WatchPath.Parse(trimmed);
-            specificity = target.Comparison.Length;
-        }
-
         foreach (var (root, rootComplete) in recursiveRoots)
         {
             var rootSpecificity = root.Comparison.Length;
@@ -40,10 +32,8 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
 
     /// <summary>
     /// Reconciles a previous repository list with a discovery inventory: an unusable
-    /// inventory keeps the previous list, a publishable full inventory replaces it
-    /// (except existing or indeterminate Windows literal trailing-space entries outside
-    /// completely observed recursive roots), and a partial inventory retains previous
-    /// entries the inventory did not completely observe.
+    /// inventory keeps the previous list, a publishable full inventory replaces it, and a
+    /// partial inventory retains previous entries the inventory did not completely observe.
     /// </summary>
     public static IReadOnlyList<string> ReconcilePaths(
         IReadOnlyList<string> previous, DiscoveryInventory inventory)
@@ -56,22 +46,7 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
         if (inventory.CanPublishFullInventory &&
             inventory.Observations.All(item => item.Source != DiscoverySource.Snapshot))
         {
-            var preserved = previous.Where(IsPreservedLiteralTrailingSpacePath).ToArray();
-            if (preserved.Length == 0)
-            {
-                return (string[])[.. inventory.Paths];
-            }
-
-            var completeRecursiveRoots = inventory.Observations
-                .Where(item => !item.ExactRoot && item.Complete && item.Source != DiscoverySource.Snapshot)
-                .Select(item => WatchPath.Parse(item.Root))
-                .ToArray();
-            var retainedLiteral = preserved.Where(path =>
-            {
-                var target = WatchPath.Parse(path);
-                return !completeRecursiveRoots.Any(target.IsUnderOrEqual);
-            });
-            return (string[])[.. retainedLiteral.Concat(inventory.Paths).Distinct(WatchPath.StringComparer)];
+            return (string[])[.. inventory.Paths];
         }
 
         // Retained roots can contribute one exact observation per row during Live startup.
@@ -109,28 +84,20 @@ public partial class RepositoryDiscoveryCoordinator(RepositoryDiscoveryDependenc
     async Task PersistAsync(
         string[] previous, DiscoveryInventory inventory, CancellationToken cancellationToken)
     {
-        // A naming exclusion is intentional. It can seed a first list, but a scan with
-        // another coverage gap must not seed a list that ordinary reports would reuse.
+        // Ordinary reports reuse nonempty lists as complete membership. Partial discovery can
+        // reconcile an existing list with a complete observation, but must not seed a new list.
         if (inventory.Outcome == DiscoveryOutcome.Unusable ||
             (inventory.Outcome == DiscoveryOutcome.Partial &&
-                (!inventory.Observations.Any(item => item.Complete) ||
-                    (previous.Length == 0 && !HasOnlyNamingSkips(inventory)))))
+                (previous.Length == 0 || !inventory.Observations.Any(item => item.Complete))))
         {
             return;
         }
 
-        var pathsToSave = ReconcilePaths(previous, inventory);
+        var pathsToSave = inventory.CanPublishFullInventory &&
+            inventory.Observations.All(item => item.Source != DiscoverySource.Snapshot)
+            ? inventory.Paths
+            : ReconcilePaths(previous, inventory);
 
         await Dependencies.WriteListAsync(pathsToSave, cancellationToken).ConfigureAwait(false);
     }
-
-    static bool IsPreservedLiteralTrailingSpacePath(string path) =>
-        path.EndsWith(' ') &&
-        WatchPath.Parse(path).IsWindows &&
-        SearchPaths.ResolveCachedRefreshPath(path) is null;
-
-    static bool HasOnlyNamingSkips(DiscoveryInventory inventory) =>
-        inventory.Observations.All(item => item.Complete || item.IsNamingSkip) &&
-        inventory.Observations.Count(item => item.IsNamingSkip && inventory.Errors.TryGetValue(item.Root, out var error) &&
-            string.Equals(item.Error, error, StringComparison.Ordinal)) == inventory.Errors.Count;
 }

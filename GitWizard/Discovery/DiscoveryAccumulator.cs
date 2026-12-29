@@ -14,10 +14,6 @@ sealed class DiscoveryAccumulator
         CandidateScope = scope;
         Paths = paths;
         Errors = new Dictionary<string, string>(scope.ExpansionErrors, WatchPath.StringComparer);
-        foreach (var (folder, skip) in scope.SkippedFolders)
-        {
-            RecordNamingSkip(folder, skip.Reason, skip.ExactRoot);
-        }
     }
 
     public DiscoveryScope Scope { get; }
@@ -32,47 +28,6 @@ sealed class DiscoveryAccumulator
     public HashSet<string> ObservedDrives { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> QueryableDrives { get; } = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyList<MftRootStatus> FinalStatuses { get; set; } = [];
-
-    public void SkipDottedFolder(string path) =>
-        RecordNamingSkip(path, CandidateAdmissionPolicy.TrailingPeriodReason, exactRoot: false);
-
-    public bool SkipDottedRepository(string path, bool replay = false)
-    {
-        if (CandidateAdmissionPolicy.FindTrailingPeriodFolder(path) is not { } dottedFolder)
-        {
-            return false;
-        }
-
-        if (!RepositoryCandidateProbe.IsInsideGitDirectory(path) &&
-            (!replay || CandidateAdmissionPolicy.AdmitsInventoryCandidate(CandidateScope, path)))
-        {
-            SkipDottedFolder(dottedFolder);
-        }
-        return true;
-    }
-
-    public bool SkipSpaceSuffixedRepository(string path)
-    {
-        if (!CandidateAdmissionPolicy.IsSpaceSuffixedRepository(path))
-        {
-            return false;
-        }
-
-        // Only the confirmed repository is omitted; descendants can still be observed.
-        RecordNamingSkip(path, CandidateAdmissionPolicy.TrailingSpaceReason, exactRoot: true);
-        return true;
-    }
-
-    void RecordNamingSkip(string path, string reason, bool exactRoot)
-    {
-        if (Errors.TryAdd(path, reason))
-        {
-            Observations.Add(new RootObservation(path, exactRoot, false, DiscoverySource.Scan, null, reason)
-            {
-                IsNamingSkip = true
-            });
-        }
-    }
 
     public void RecordDriveStatuses(IReadOnlyList<MftRootStatus> statuses)
     {
@@ -123,12 +78,6 @@ sealed class DiscoveryAccumulator
             var rootStatus = FinalStatuses.FirstOrDefault(item =>
                 string.Equals(item.Drive, key, StringComparison.OrdinalIgnoreCase));
             var isSuccess = ObservedDrives.Contains(key);
-            if (QueryableDrives.Contains(key) &&
-                CandidateAdmissionPolicy.FindTrailingPeriodFolder(resolvedRoot) is { } skippedFolder)
-            {
-                SkipDottedFolder(skippedFolder);
-                continue;
-            }
             var source = RescannedDrives.Contains(key) ? DiscoverySource.Scan : unrescannedSource;
             var timestamp = isSuccess ? rootStatus?.IndexStatus?.Block?.ScanTimestamp : null;
             var error = isSuccess ? null : Errors.GetValueOrDefault(key);
@@ -228,10 +177,7 @@ sealed class DiscoveryAccumulator
     {
         if (Scope.HasNoRoots)
         {
-            if (Scope.SkippedFolders.Count == 0)
-            {
-                Errors[DiscoveryScope.NoRootsErrorKey] = DiscoveryScope.NoRootsErrorMessage;
-            }
+            Errors[DiscoveryScope.NoRootsErrorKey] = DiscoveryScope.NoRootsErrorMessage;
             return DiscoveryOutcome.Unusable;
         }
 

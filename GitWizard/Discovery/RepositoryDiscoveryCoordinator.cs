@@ -29,8 +29,7 @@ public partial class RepositoryDiscoveryCoordinator
         var previousList = await dependencies.ReadListAsync(cancellationToken).ConfigureAwait(false) ?? [];
         if (request.Purpose == DiscoveryPurpose.Ordinary && request.AllowRepositoryList && previousList.Length > 0)
         {
-            var resolvedPaths = ResolveCachedListPaths(previousList, dependencies.IsWindows);
-            return CreateRepositoryListResult(scope, resolvedPaths, updateHandler);
+            return CreateRepositoryListResult(scope, previousList, updateHandler);
         }
 
         var accumulator = new DiscoveryAccumulator(scope, new List<string>());
@@ -96,36 +95,6 @@ public partial class RepositoryDiscoveryCoordinator
         }
     }
 
-    static string[] ResolveCachedListPaths(string[] previousList, bool isWindows)
-    {
-        var seen = new HashSet<string>(WatchPath.StringComparer);
-        var resolved = new List<string>(previousList.Length);
-        foreach (var savedPath in previousList)
-        {
-            var candidate = isWindows
-                ? SearchPaths.ResolveCachedRefreshPath(savedPath)
-                : savedPath.Trim();
-            if (candidate is null)
-            {
-                GitWizardLog.Log($"({savedPath}): {CandidateAdmissionPolicy.TrailingSpaceReason}", GitWizardLog.LogType.Warning);
-                continue;
-            }
-
-            if (isWindows && CandidateAdmissionPolicy.FindTrailingPeriodFolder(candidate) is not null)
-            {
-                GitWizardLog.Log($"({savedPath}): {CandidateAdmissionPolicy.TrailingPeriodReason}", GitWizardLog.LogType.Warning);
-                continue;
-            }
-
-            if (candidate.Length > 0 && seen.Add(candidate))
-            {
-                resolved.Add(candidate);
-            }
-        }
-
-        return [.. resolved];
-    }
-
     static RepositoryDiscoveryResult CreateRepositoryListResult(
         DiscoveryScope scope, string[] previousList, IUpdateHandler? updateHandler)
     {
@@ -134,7 +103,7 @@ public partial class RepositoryDiscoveryCoordinator
 
         var listInventory = new DiscoveryInventory
         {
-            Outcome = previousList.Length == 0 ? DiscoveryOutcome.CompleteEmpty : DiscoveryOutcome.CompleteNonempty,
+            Outcome = DiscoveryOutcome.CompleteNonempty,
             Route = DetermineRoute(null),
             Paths = previousList,
             RequestedNtfsDrives = [],
@@ -278,15 +247,9 @@ public partial class RepositoryDiscoveryCoordinator
         var queryable = new FileIndexSet([.. index.Indices.Where(member =>
             accumulator.QueryableDrives.Contains(member.Status.Root.ToString()))]);
         accumulator.CandidateScope = ResolvedDiscoveryScope.Create(queryable, accumulator.Scope);
-        foreach (var folder in IndexCandidateSelector.SelectDottedFolders(queryable, accumulator.CandidateScope, cancellationToken))
-        {
-            accumulator.SkipDottedFolder(folder);
-        }
         foreach (var candidate in IndexCandidateSelector.SelectRepositoryCandidates(queryable, accumulator.CandidateScope, cancellationToken))
         {
-            if (!accumulator.SkipDottedRepository(candidate.Path) &&
-                Dependencies.CandidateExists(candidate.Path, candidate.Kind) &&
-                !accumulator.SkipSpaceSuffixedRepository(candidate.Path))
+            if (Dependencies.CandidateExists(candidate.Path, candidate.Kind))
             {
                 accumulator.Paths.Add(candidate.Path);
             }

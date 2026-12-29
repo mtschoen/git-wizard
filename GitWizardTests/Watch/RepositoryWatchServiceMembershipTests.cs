@@ -97,44 +97,6 @@ public class RepositoryWatchServiceMembershipTests
     }
 
     [Test]
-    [Platform("Win")]
-    [Category("OsSpecific")]
-    public async Task LiveBatches_SkipUnsupportedWindowsRepositories()
-    {
-        const string root = @"X:\tree";
-        const string insideSpace = root + @"\container \repo";
-        var source = new ScriptedVolumeChangeSource(
-        [
-            new VolumeChangeBatch("X", [
-                new VolumeChangeEntry(root + @"\work.\repo\.git", VolumeEntryKind.Created),
-                new VolumeChangeEntry(root + @"\direct.\.git", VolumeEntryKind.Created),
-                new VolumeChangeEntry(root + @"\leaf \.git", VolumeEntryKind.Created),
-                new VolumeChangeEntry(root + @"\work.\arrived", VolumeEntryKind.MovedIn),
-                new VolumeChangeEntry(root + @"\work.\bare\HEAD", VolumeEntryKind.Created),
-                new VolumeChangeEntry(root + @"\arrived ", VolumeEntryKind.MovedIn),
-                new VolumeChangeEntry(insideSpace, VolumeEntryKind.MovedIn)
-            ])
-        ]);
-        var probed = new List<string>();
-        var service = new RepositoryWatchService(source, [], [root], debounce: TimeSpan.Zero)
-        {
-            CandidateExists = (path, _) =>
-            {
-                probed.Add(path);
-                return true;
-            }
-        };
-
-        var events = await DrainAsync(service);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(probed, Is.EqualTo([insideSpace]));
-            Assert.That(events, Is.EqualTo([new RepositoryChangeEvent(insideSpace, RepositoryChangeKind.Created)]));
-        }
-    }
-
-    [Test]
     public async Task LiveDiscoveredRepository_SubsequentEdit_EmitsChanged()
     {
         var batches = new[]

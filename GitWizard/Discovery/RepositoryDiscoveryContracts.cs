@@ -68,10 +68,7 @@ public sealed record RootObservation(
     bool Complete,
     DiscoverySource Source,
     DateTime? ScanTimestamp,
-    string? Error)
-{
-    internal bool IsNamingSkip { get; init; }
-}
+    string? Error);
 
 public sealed record DiscoveryInventory
 {

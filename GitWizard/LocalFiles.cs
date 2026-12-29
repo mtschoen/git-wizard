@@ -101,14 +101,8 @@ public static partial class LocalFiles
             return null;
         }
 
-        if (!OperatingSystem.IsWindows())
-        {
-            return paths.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        return [.. paths.Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries)
-            .Select(path => path.EndsWith(' ') && Path.IsPathFullyQualified(path) ? path : path.Trim())
-            .Where(path => path.Length > 0)];
+        return paths
+            .Split(LineSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
     public static async Task SaveCachedRepositoryPathsAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)

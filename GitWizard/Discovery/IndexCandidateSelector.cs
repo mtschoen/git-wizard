@@ -116,52 +116,6 @@ public static class IndexCandidateSelector
         bool CoversDriveRoot,
         CandidateAdmissionPolicy Policy);
 
-    internal static IEnumerable<string> SelectDottedFolders(FileIndexSet index, DiscoveryScope scope,
-        CancellationToken cancellationToken)
-    {
-        var scopes = CandidateScopes(scope);
-        foreach (var entry in index.Search(new SearchQuery("*.", NameMatchMode.Glob) { IsDirectory = true }, cancellationToken))
-        {
-            string path;
-            try
-            {
-                path = entry.Path;
-            }
-            catch (InvalidDataException)
-            {
-                continue;
-            }
-            catch (InvalidOperationException exception) when (exception is not ObjectDisposedException && entry.IsDeleted)
-            {
-                continue;
-            }
-
-            var directory = WatchPath.Parse(path);
-            // A stored volume root row can be named "." while its rendered path is an ordinary folder.
-            if (directory.Original.EndsWith('.') && !RepositoryCandidateProbe.IsInsideGitDirectory(path) &&
-                scopes.Any(admission => AdmitsScopedDirectory(admission, directory, entry)))
-            {
-                yield return directory.Original;
-            }
-        }
-    }
-
-    static CandidateScope[] CandidateScopes(DiscoveryScope scope)
-    {
-        var roots = scope.SearchRoots.Select(root => (Root: root, IsExact: false)).ToList();
-        roots.AddRange(scope.RetainedRoots
-            .Select(retainedRoot => (Root: retainedRoot, Path: WatchPath.Parse(retainedRoot)))
-            .Where(retained => !scope.SearchRoots.Any(searchRoot => retained.Path.IsUnderOrEqual(WatchPath.Parse(searchRoot))))
-            .Select(retained => (retained.Root, true)));
-
-        var policy = CandidateAdmissionPolicy.ForScope(scope);
-        return [.. roots.Select(item =>
-        {
-            var root = WatchPath.Parse(item.Root);
-            return new CandidateScope(root, item.IsExact, !item.IsExact && IsLogicalDriveRoot(root), policy);
-        })];
-    }
-
     static IEnumerable<RepositoryCandidate> SelectRootCandidates(FileIndexSet index, DiscoveryScope scope,
         CandidateSelectionDiagnostics? diagnostics, CancellationToken cancellationToken)
     {
@@ -169,9 +123,22 @@ public static class IndexCandidateSelector
         var gitEntries = found[0];
         var headEntries = found[1];
         var layouts = new Lazy<BareLayoutIndex>(() => BareLayoutIndex.Build(found[2], found[3]));
-        foreach (var admission in CandidateScopes(scope))
+        var roots = scope.SearchRoots.Select(root => (Root: root, IsExact: false)).ToList();
+        roots.AddRange(scope.RetainedRoots
+            .Select(retainedRoot => (Root: retainedRoot, Path: WatchPath.Parse(retainedRoot)))
+            .Where(retained => !scope.SearchRoots.Any(searchRoot => retained.Path.IsUnderOrEqual(WatchPath.Parse(searchRoot))))
+            .Select(retained => (retained.Root, true)));
+
+        var policy = CandidateAdmissionPolicy.ForScope(scope);
+        foreach (var item in roots)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var root = WatchPath.Parse(item.Root);
+            var admission = new CandidateScope(
+                root,
+                item.IsExact,
+                !item.IsExact && IsLogicalDriveRoot(root),
+                policy);
             foreach (var candidate in SelectGitMarkerCandidates(gitEntries, admission, diagnostics)
                          .Concat(SelectBareCandidates(headEntries, admission, layouts, diagnostics)))
             {
@@ -289,16 +256,12 @@ public static class IndexCandidateSelector
         }
 
         candidate = WatchPath.Parse(parentPath);
-        return AdmitsScopedDirectory(candidateScope, candidate, parent);
-    }
-
-    static bool AdmitsScopedDirectory(CandidateScope candidateScope, WatchPath candidate, FileEntry directory)
-    {
         var root = candidateScope.TranslatedRoot;
         var matches = candidateScope.IsExact ? candidate.IsEqualTo(root) : candidate.IsUnderOrEqual(root);
+        var candidateDirectory = parent;
         return matches &&
                candidateScope.Policy.AdmitsWithin(
-                    root, candidate, depth => HasHiddenAttributeWithin(directory, depth));
+                   root, candidate, depth => HasHiddenAttributeWithin(candidateDirectory, depth));
     }
 
     // The nearest `depth` directories, starting at the candidate directory itself, are the ones

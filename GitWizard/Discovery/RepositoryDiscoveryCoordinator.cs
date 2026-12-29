@@ -100,12 +100,34 @@ public partial class RepositoryDiscoveryCoordinator
         }
     }
 
-    static string[] GetSavedTrailingSpaceSkips(string[] previousList, Dictionary<string, string> discoveryErrors) =>
-        previousList.Where(IsPreservedLiteralTrailingSpacePath)
+    static string[] GetSavedTrailingSpaceSkips(string[] previousList, Dictionary<string, string> discoveryErrors)
+    {
+        var reportedPaths = discoveryErrors
+            .Where(entry => string.Equals(entry.Value, CandidateAdmissionPolicy.TrailingSpaceReason, StringComparison.Ordinal))
+            .Select(entry => TrailingSpaceWarningKey(entry.Key))
+            .ToHashSet(WatchPath.StringComparer);
+
+        return previousList.Where(IsPreservedLiteralTrailingSpacePath)
             .Distinct(WatchPath.StringComparer)
-            .Where(path => !string.Equals(discoveryErrors.GetValueOrDefault(path),
-                CandidateAdmissionPolicy.TrailingSpaceReason, StringComparison.Ordinal))
+            .Where(path => !reportedPaths.Contains(TrailingSpaceWarningKey(path)))
             .ToArray();
+    }
+
+    // Compare spellings without Win32 normalization, which can trim the literal space.
+    static string TrailingSpaceWarningKey(string path)
+    {
+        const string extendedPrefix = @"\\?\";
+        const string extendedUncPrefix = @"\\?\UNC\";
+        if (path.StartsWith(extendedUncPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return @"\\" + path[extendedUncPrefix.Length..];
+        }
+
+        return path.StartsWith(extendedPrefix, StringComparison.Ordinal) &&
+               path.AsSpan(extendedPrefix.Length) is [var driveLetter, ':', '\\', ..] && char.IsAsciiLetter(driveLetter)
+            ? path[extendedPrefix.Length..]
+            : path;
+    }
 
     static string[] ResolveCachedListPaths(string[] previousList, bool isWindows)
     {
@@ -119,6 +141,12 @@ public partial class RepositoryDiscoveryCoordinator
             if (candidate is null)
             {
                 GitWizardLog.Log($"({savedPath}): {CandidateAdmissionPolicy.TrailingSpaceReason}", GitWizardLog.LogType.Warning);
+                continue;
+            }
+
+            if (isWindows && CandidateAdmissionPolicy.FindTrailingPeriodFolder(candidate) is not null)
+            {
+                GitWizardLog.Log($"({savedPath}): {CandidateAdmissionPolicy.TrailingPeriodReason}", GitWizardLog.LogType.Warning);
                 continue;
             }
 

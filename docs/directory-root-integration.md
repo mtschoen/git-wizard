@@ -52,14 +52,19 @@ entries, and treats a trailing space as saved-list padding only when the
 literal directory is absent. CLI ordinary cached-list reuse resolves saved lines
 with the same trailing-space rule (skipping existing literal space-suffixed
 entries with a warning rather than trimming them onto a sibling, treating
-trailing spaces as padding only when the literal directory is absent, and
-leaving `repositories.txt` untouched). Complete-inventory reconciliation
+trailing spaces as padding only when the literal directory is absent). On
+Windows it also skips any resolved saved path with a folder component ending in
+a period and warns using the original saved path. Cached-list reuse leaves
+`repositories.txt` untouched even if every saved path is skipped.
+Complete-inventory reconciliation
 (including desktop Live start after Refresh) preserves saved literal
 space-suffixed entries outside completely observed search roots when the literal
 directory exists on disk.
 Desktop Rebuild carries those reconciled rows through the final saved-list write.
 Full-inventory `prune`, `remotes`, `contains`, `branches` and `tags` name skipped saved
 literal space-suffixed paths and the reason on stderr without changing stdout or scan coverage.
+An existing scan diagnostic also covers the equivalent extended drive or UNC spelling in
+the saved list.
 Discovery reports incomplete coverage for the omitted paths and preserves saved
 entries there. If naming exclusions are the only gaps and a root was observed
 completely, discovery can save a first repository list while reporting a partial

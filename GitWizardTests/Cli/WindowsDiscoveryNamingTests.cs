@@ -375,8 +375,9 @@ public class WindowsDiscoveryNamingTests
         }
     }
 
-    [Test]
-    public async Task Main_Inventory_InScopeSavedLiteralSpaceSuffixedPath_EmitsSkipDiagnosticOnce()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Main_Inventory_InScopeSavedLiteralSpaceSuffixedPath_EmitsSkipDiagnosticOnce(bool useExtendedSavedPath)
     {
         using var sandbox = new LocalFilesSandbox();
         using var directory = new TempDirectory();
@@ -393,7 +394,8 @@ public class WindowsDiscoveryNamingTests
             MoveRepository(directory.Path, outOfScopeLiteral, "out-of-scope literal leaf");
             var config = await WriteConfigurationAsync(sandbox.Path, searchRoot);
             var listPath = Path.Combine(sandbox.Path, "repositories.txt");
-            await File.WriteAllLinesAsync(listPath, [ordinaryLeaf, inScopeLiteral, outOfScopeLiteral], cancellationToken);
+            var savedInScopePath = useExtendedSavedPath ? Literal(inScopeLiteral) : inScopeLiteral;
+            await File.WriteAllLinesAsync(listPath, [ordinaryLeaf, savedInScopePath, outOfScopeLiteral], cancellationToken);
 
             var result = await RunCliInProcessAsync("remotes", "--no-mft", "--config-path", config);
 
@@ -402,8 +404,70 @@ public class WindowsDiscoveryNamingTests
             {
                 Assert.That(result.ExitCode, Is.EqualTo(5));
                 Assert.That(result.StandardError, Does.Contain($"Discovery error ({inScopeLiteral}): {reason}"));
-                Assert.That(CountOccurrences(result.StandardError, $"({inScopeLiteral}): {reason}"), Is.EqualTo(1));
+                var ordinaryCount = CountOccurrences(result.StandardError, $"({inScopeLiteral}): {reason}");
+                var extendedCount = CountOccurrences(result.StandardError, $"({Literal(inScopeLiteral)}): {reason}");
+                Assert.That(ordinaryCount + extendedCount, Is.EqualTo(1), result.StandardError);
                 Assert.That(CountOccurrences(result.StandardError, $"({outOfScopeLiteral}): {reason}"), Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    [TestCase("leaf", "leaf.", false)]
+    [TestCase("leaf", "leaf.", true)]
+    [TestCase(@"work\inside", @"work.\inside", false)]
+    public async Task Main_DefaultReport_SavedTrailingPeriodPath_SkipsWithoutAliasingSibling(
+        string ordinaryRelativePath, string dottedRelativePath, bool saveOrdinary)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var searchRoot = Path.Combine(tree, "search");
+        var ordinaryPath = Path.Combine(tree, ordinaryRelativePath);
+        var dottedPath = Path.Combine(tree, dottedRelativePath);
+        const string ordinaryBranch = "ordinary-only";
+        const string literalBranch = "literal-only";
+        try
+        {
+            Directory.CreateDirectory(searchRoot);
+            MoveRepository(directory.Path, ordinaryPath, "ordinary repository", ordinaryBranch);
+            MoveRepository(directory.Path, dottedPath, "literal repository", literalBranch);
+            var config = await WriteConfigurationAsync(sandbox.Path, searchRoot);
+            var listPath = Path.Combine(sandbox.Path, "repositories.txt");
+            string[] seeded = saveOrdinary ? [dottedPath, ordinaryPath] : [dottedPath];
+            await File.WriteAllLinesAsync(listPath, seeded);
+            var previousList = await File.ReadAllBytesAsync(listPath);
+
+            var result = await RunCliInProcessAsync("--json", "--all-branches", "--no-local-commit-count", "--config-path", config);
+
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var repositories = document.RootElement.GetProperty("Repositories");
+            var repositoryPaths = repositories.EnumerateObject().Select(entry => entry.Name).ToArray();
+            var run = document.RootElement.GetProperty("run");
+            var warnings = run.GetProperty("warnings").EnumerateArray().Select(entry => entry.GetString()).ToArray();
+            var currentList = await File.ReadAllBytesAsync(listPath);
+            string[] expectedRepositories = saveOrdinary ? [ordinaryPath] : [];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.ExitCode, Is.Zero);
+                Assert.That(repositoryPaths, Is.EqualTo(expectedRepositories).IgnoreCase);
+                Assert.That(warnings, Has.Exactly(1).Contains($"({dottedPath}): Skipped: folder name ends in a period").IgnoreCase);
+                Assert.That(currentList, Is.EqualTo(previousList));
+                if (saveOrdinary)
+                {
+                    var branches = repositories.GetProperty(ordinaryPath).GetProperty("Branches").EnumerateArray()
+                        .Select(branch => branch.GetProperty("Name").GetString()).ToArray();
+                    Assert.That(branches, Does.Contain(ordinaryBranch).And.Not.Contain(literalBranch));
+                }
+                else
+                {
+                    Assert.That(run.GetProperty("created").GetInt32(), Is.Zero);
+                    Assert.That(run.GetProperty("refreshed").GetInt32(), Is.Zero);
+                    Assert.That(run.GetProperty("skipped").GetInt32(), Is.Zero);
+                }
             }
         }
         finally
@@ -425,7 +489,7 @@ public class WindowsDiscoveryNamingTests
         return count;
     }
 
-    static string MoveRepository(string stagingParent, string destination, string identity)
+    static string MoveRepository(string stagingParent, string destination, string identity, string? branchName = null)
     {
         var staging = Path.Combine(stagingParent, "staging");
         Repository.Init(staging);
@@ -434,11 +498,20 @@ public class WindowsDiscoveryNamingTests
         using (var repository = new Repository(staging))
         {
             tip = repository.Commit(identity, signature, signature, new CommitOptions { AllowEmptyCommit = true }).Sha;
+            if (branchName is not null)
+            {
+                repository.CreateBranch(branchName);
+            }
         }
 
         Directory.CreateDirectory(Literal(Path.GetDirectoryName(destination)!));
         Directory.Move(Literal(staging), Literal(destination));
         Assert.That(File.Exists(Literal(Path.Combine(destination, ".git", "objects", tip[..2], tip[2..]))), Is.True);
+        if (branchName is not null)
+        {
+            Assert.That(File.Exists(Literal(Path.Combine(destination, ".git", "refs", "heads", branchName))), Is.True);
+        }
+
         return tip;
     }
 

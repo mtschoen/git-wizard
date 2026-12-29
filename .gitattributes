@@ -24,6 +24,8 @@
 # script fails on Linux at the shebang: "bad interpreter: /usr/bin/env bash^M".
 ###############################################################################
 *.sh text eol=lf
+/.preview/up   text eol=lf
+/.preview/down text eol=lf
 
 ###############################################################################
 # AGENTS.md is character-budgeted by AgentInstructionsTests. Pinning it to LF

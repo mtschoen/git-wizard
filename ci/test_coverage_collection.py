@@ -74,21 +74,23 @@ class CoverageCollectionTests(unittest.TestCase):
             bash=BASH,
             ceiling=directory,
         )
-        fast, core, os_specific = "Category!=Slow", "Category!=OsSpecific", "Category=OsSpecific"
+        non_admin = "Category!=RequiresAdmin"
+        fast = f"Category!=Slow&{non_admin}"
+        core, os_specific = "Category!=OsSpecific", "Category=OsSpecific"
         cases = (
             (None, None, 0, fast),
             ("", "", 0, fast),
             (None, "fast", 0, fast),
-            (None, "full", 0, None),
+            (None, "full", 0, non_admin),
             (None, "everything", 2, None),
             ("all", None, 0, fast),
-            ("all", "full", 0, None),
+            ("all", "full", 0, non_admin),
             ("core", None, 0, f"{core}&{fast}"),
             ("core", "fast", 0, f"{core}&{fast}"),
-            ("core", "full", 0, core),
+            ("core", "full", 0, f"{core}&{non_admin}"),
             ("os-specific", None, 0, f"{os_specific}&{fast}"),
             ("os-specific", "fast", 0, f"{os_specific}&{fast}"),
-            ("os-specific", "full", 0, os_specific),
+            ("os-specific", "full", 0, f"{os_specific}&{non_admin}"),
             ("windows", "fast", 2, None),
             ("core", "everything", 2, None),
         )
@@ -122,7 +124,7 @@ class CoverageCollectionTests(unittest.TestCase):
                     for index, argument in enumerate(arguments)
                     if argument == "--filter"
                 ]
-                self.assertEqual([expected_filter] if expected_filter else [], filters)
+                self.assertEqual([expected_filter], filters)
 
 
 if __name__ == "__main__":

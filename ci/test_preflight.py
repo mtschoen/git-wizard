@@ -75,6 +75,40 @@ class PreflightTests(ScratchDirectoryTestCase):
         with patch.object(preflight.platform, "system", return_value="Darwin"):
             self.assertEqual(2, preflight.run(["--all"]))
 
+    def test_windows_preflight_excludes_requires_admin_for_fast_and_full(self):
+        arguments_file = self.directory / "arguments"
+        environment = fake_executables.install(
+            self.directory / "executables",
+            {"dotnet": '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$DOTNET_ARGUMENTS"\n'},
+            bash=BASH,
+            ceiling=self.directory,
+        )
+        environment["DOTNET_ARGUMENTS"] = str(arguments_file)
+        environment.pop("CI_TEST_SCOPE", None)
+        for selection, expected_filter in (
+            (None, "Category!=Slow&Category!=RequiresAdmin"),
+            ("full", "Category!=RequiresAdmin"),
+        ):
+            with self.subTest(selection=selection), patch.dict(
+                os.environ, environment, clear=True
+            ):
+                os.environ.pop("CI_TEST_SELECTION", None)
+                if selection is not None:
+                    os.environ["CI_TEST_SELECTION"] = selection
+                arguments_file.unlink(missing_ok=True)
+                with (
+                    patch.object(preflight.platform, "system", return_value="Windows"),
+                    patch.object(preflight, "git", return_value="a" * 40),
+                ):
+                    self.assertEqual(0, preflight.run(["--only", "test"]))
+                arguments = arguments_file.read_text().splitlines()
+                filters = [
+                    arguments[index + 1]
+                    for index, argument in enumerate(arguments)
+                    if argument == "--filter"
+                ]
+                self.assertEqual([expected_filter], filters)
+
     def test_gate_uses_environment_path_and_never_falls_back_to_bare_bash(self):
         for available in (True, False):
             with self.subTest(available=available):

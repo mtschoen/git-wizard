@@ -83,23 +83,24 @@ case "${1:?gate required}" in
         basename "$invocation" > "$results/current-test-directory"
         # Fast excludes the Slow category (single tests of one second or more in the parallel CI run, docs/testing.md);
         # pull requests, main pushes, merge-train pushes and local runs use it. The nightly run and manual dispatches
-        # set CI_TEST_SELECTION=full to run everything.
+        # set CI_TEST_SELECTION=full to include Slow.
         case "${CI_TEST_SELECTION:-fast}" in
             fast) speed_filter='Category!=Slow' ;;
             full) speed_filter='' ;;
             *) echo "CI_TEST_SELECTION must be fast or full, not ${CI_TEST_SELECTION}" >&2; exit 2 ;;
         esac
-        # The core job runs every test any operating system can run, and each satellite job the OsSpecific
-        # category (docs/testing.md); the nightly run, manual dispatches and local runs keep the whole suite.
+        # The core job excludes the OsSpecific category and each satellite job selects it (docs/testing.md).
+        # The nightly run, manual dispatches and local runs apply no OS category filter.
         case "${CI_TEST_SCOPE:-all}" in
             all) scope_filter='' ;;
             core) scope_filter='Category!=OsSpecific' ;;
             os-specific) scope_filter='Category=OsSpecific' ;;
             *) echo "CI_TEST_SCOPE must be all, core or os-specific, not ${CI_TEST_SCOPE}" >&2; exit 2 ;;
         esac
-        filter=${scope_filter}${scope_filter:+${speed_filter:+&}}${speed_filter}
-        selection=()
-        if [[ -n "$filter" ]]; then selection=(--filter "$filter"); fi
+        # Always exclude RequiresAdmin, even in elevated shells. Attended elevation uses scripts/run-coverage.ps1.
+        filter='Category!=RequiresAdmin'
+        if [[ -n "$speed_filter" ]]; then filter="$speed_filter&$filter"; fi
+        if [[ -n "$scope_filter" ]]; then filter="$scope_filter&$filter"; fi
         # vstest.console kills the testhost 100 ms after ending the session, before the
         # Coverlet collector reads the hits files; a module flushed at process exit is cut
         # short (docs/testing.md, Coverage collection). The wait is an upper bound: a
@@ -107,7 +108,7 @@ case "${1:?gate required}" in
         # MSYS otherwise converts the semicolon in the logger argument to a path list.
         VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=120000 MSYS2_ARG_CONV_EXCL='*' dotnet test GitWizardTests/GitWizardTests.csproj -c Release --no-build \
             --logger 'trx;LogFileName=TestResults.trx' --results-directory "$invocation" \
-            ${selection[@]+"${selection[@]}"} ${collect[@]+"${collect[@]}"}
+            --filter "$filter" ${collect[@]+"${collect[@]}"}
         ;;
     # Advisory summary for pull requests, merge-train pushes and local preflight: never fails on a low figure.
     # coverage-gate is the nightly run's gate: it fails below the tracked threshold of this platform

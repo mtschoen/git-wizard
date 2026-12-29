@@ -97,7 +97,7 @@ dotnet test GitWizardTests/GitWizardTests.csproj --no-build -c Release --nologo 
 ```
 
 On a Mac, with the .NET 10 SDK and Python 3.10 or newer on PATH, this one command builds
-and runs the whole suite. A per-user SDK also needs `export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"`.
+and runs the full non-admin selection. A per-user SDK also needs `export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"`.
 
 ```bash
 results="$HOME/Library/Caches/GitWizard/test-results/$(uuidgen)" && mkdir -p "$results/home" && ./init.sh --build &&
@@ -126,7 +126,7 @@ A test that runs, or asserts in full, only on some operating systems carries NUn
 
 `ci/gates.sh test` reads the scope from `CI_TEST_SCOPE` and combines it with the fast or full selection below:
 
-| `CI_TEST_SCOPE` | Filter | Used by |
+| `CI_TEST_SCOPE` | OS category filter | Used by |
 | --- | --- | --- |
 | `all` (default, unset or empty) | None | The nightly run, manual dispatches, local preflight |
 | `core` | `Category!=OsSpecific` | `Test (core)` on pull requests and pushes |
@@ -137,7 +137,11 @@ only works on one fails there or in the nightly. See [test jobs](ci-and-release.
 
 ### Fast and slow tests
 
-Pull requests, main pushes and merge-train pushes run only the fast tests; the nightly run and manual dispatches run everything. A test is slow when it takes **one second or more as a single test in the parallel CI-command run**, on either platform; it carries NUnit `[Category("Slow")]`. A class carries the category when its slow tests are at least half of its tests and at least 80 percent of its time, else each slow method does (a parameterized method is tagged as a whole). `ci/gates.sh test` adds `Category!=Slow` to the filter unless `CI_TEST_SELECTION=full` (unset or empty means fast); any other value fails the gate. Run the whole suite locally with a plain `dotnet test` (no filter) or `CI_TEST_SELECTION=full bash ci/gates.sh test`. A new test that takes a second or more in CI gets the category in the same pull request; never assert on elapsed time to enforce it.
+Pull requests, main pushes and merge-train pushes use the fast selection; the nightly run and manual dispatches include slow tests. A test is slow when it takes **one second or more as a single test in the parallel CI-command run**, on either platform; it carries NUnit `[Category("Slow")]`. A class carries the category when its slow tests are at least half of its tests and at least 80 percent of its time, else each slow method does (a parameterized method is tagged as a whole). `ci/gates.sh test` adds `Category!=Slow` to the filter unless `CI_TEST_SELECTION=full` (unset or empty means fast); any other value fails the gate. A new test that takes a second or more in CI gets the category in the same pull request; never assert on elapsed time to enforce it.
+
+`ci/gates.sh test` always applies `Category!=RequiresAdmin`, including with `CI_TEST_SELECTION=full`.
+This keeps admin-only live-volume tests out of non-interactive CI and local preflight, even under an elevated
+token. Use `scripts/run-coverage.ps1` or run `dotnet test` directly for attended verification.
 
 Measurement behind the threshold ([issue 900](https://gitea.fleet.sticktoitive.net/schoen/git-wizard/issues/900), `UnitTestResult.duration` from the `test-results-linux` and `test-results-windows` artifacts of CI run 69552, a merge-train push at revision `9dc97d80`, 2,939 TRX entries per platform): the Windows job summed 405 s of test time (Test step 215 s with coverage) and Linux 77 s (Test step 49 s). The distribution is heavy-tailed because each Windows test that starts `git` processes pays process-creation cost under four parallel workers: 240 tests took 0.25 s or more (88 percent of Windows time), 141 took 1 s or more (75 percent), 59 took 2 s or more, 5 took 5 s or more. Linux has only 6 tests of 1 s or more (47 percent of its time, 3 of them 5 s or more). The union of slow tests, widened to whole classes and methods as above, is 184 tests (6.3 percent) in 13 classes and 32 methods, 78 percent of Windows and 71 percent of Linux summed test time. Re-rank with the same TRX procedure when the Windows Test step grows; per-test durations in a contended run overstate uncontended cost, so compare ranks, not absolute seconds.
 

@@ -57,6 +57,7 @@ leaving `repositories.txt` untouched). Complete-inventory reconciliation
 (including desktop Live start after Refresh) preserves saved literal
 space-suffixed entries outside completely observed search roots when the literal
 directory exists on disk.
+Desktop Rebuild carries those reconciled rows through the final saved-list write.
 Full-inventory `prune`, `remotes` and `contains` name skipped saved literal
 space-suffixed paths and the reason on stderr without changing stdout or scan coverage.
 Discovery reports incomplete coverage for the omitted paths and preserves saved

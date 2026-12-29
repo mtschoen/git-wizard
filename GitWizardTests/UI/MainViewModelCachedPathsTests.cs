@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GitWizard;
 using GitWizard.Watch.Linux;
 using GitWizardTests.TestSupport;
@@ -8,7 +9,7 @@ using MFTLibTestExtensions;
 namespace GitWizardTests;
 
 // Refresh tests are split by concern because the combined fixture exceeds 500 lines.
-// Covers RefreshCoordinator.cs (UpdateCachedPathsAfterScanAsync).
+// Covers RefreshCoordinator.cs cache publication and cleanup.
 [NonParallelizable]
 public class MainViewModelCachedPathsTests
 {
@@ -198,6 +199,63 @@ public class MainViewModelCachedPathsTests
         }
         finally
         {
+            TempDirectoryCleanup.DeleteOrReport(Literal(tree));
+        }
+    }
+
+    [TestCase(true), TestCase(false), Platform("Win")]
+    [Category("OsSpecific")]
+    public async Task HardRefreshAsync_PreservesLiteralOutsideSearchRoot(bool discoverHealthyRepository)
+    {
+        using var sandbox = new LocalFilesSandbox();
+        using var directory = new TempDirectory();
+        var tree = Path.Combine(directory.Path, "tree");
+        var searchRoot = Path.Combine(tree, "search");
+        var insideLiteral = Path.Combine(searchRoot, "markerless ");
+        var outsideLiteral = Path.Combine(tree, "other", "leaf ");
+        var missingOrdinary = Path.Combine(tree, "other", "deleted");
+        var absentPadded = Path.Combine(tree, "other", "absent ");
+        var healthyRepo = Path.Combine(searchRoot, "healthy");
+        var originalNoMft = Environment.GetEnvironmentVariable("GITWIZARD_NO_MFT");
+        try
+        {
+            Environment.SetEnvironmentVariable("GITWIZARD_NO_MFT", "1");
+            Directory.CreateDirectory(Literal(insideLiteral));
+            Directory.CreateDirectory(Literal(outsideLiteral));
+            if (discoverHealthyRepository)
+            {
+                CreateRepository(directory.Path, healthyRepo, "healthy repo");
+            }
+
+            var configuration = new GitWizardConfiguration
+            {
+                SearchPaths = [searchRoot],
+                IncludeTempDirectories = true
+            };
+            await configuration.SaveAsync(GitWizardConfiguration.GetGlobalConfigurationPath());
+            await LocalFiles.SaveCachedRepositoryPathsAsync([outsideLiteral, missingOrdinary, absentPadded, insideLiteral]);
+
+            await using var vm = TestViewModels.Create();
+            await vm.Refresh.HardRefreshAsync();
+
+            Assert.That(vm.StatusHeader.LastRefreshMessage, Does.StartWith("Refresh completed").And.Not.Contain("incomplete"));
+            var lines = await File.ReadAllLinesAsync(LocalFiles.GetCachedRepositoryListPath());
+            await using var report = JsonSerializer.Deserialize<GitWizardReport>(
+                await File.ReadAllTextAsync(GitWizardReport.GetCachedReportPath()));
+            Assert.That(report, Is.Not.Null);
+            string[] healthyPaths = discoverHealthyRepository ? [healthyRepo] : [];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(report!.Repositories.Keys, Is.EquivalentTo(healthyPaths).IgnoreCase);
+                Assert.That(vm.RepositoryList.AllRepositories.Select(node => node.WorkingDirectory),
+                    Is.EquivalentTo(healthyPaths).IgnoreCase);
+                Assert.That(lines.Where(path => path.EndsWith(' ')), Is.EqualTo([outsideLiteral]));
+                Assert.That(lines.Where(path => !path.EndsWith(' ')), Is.EquivalentTo(healthyPaths).IgnoreCase);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GITWIZARD_NO_MFT", originalNoMft);
             TempDirectoryCleanup.DeleteOrReport(Literal(tree));
         }
     }

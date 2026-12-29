@@ -216,10 +216,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         var (resolvedCachedPaths, savedPathsByRefreshPath) = ResolveCachedPathsForRefresh(cachedPaths);
         var repositoryPaths = rebuild ? null : resolvedCachedPaths;
 
-        // Clear displayed list, group state, and the backing collections so that only
-        // nodes from the cached report (pre-population) + fresh scan (AddRepository)
-        // survive. This prevents stale or deleted repos from accumulating across
-        // repeated refresh cycles. The visible collection must be changed on the UI thread.
+        // Clear and pre-populate the visible collection on the UI thread.
         await _ui.InvokeAsync(() =>
         {
             _repositoryList.ClearRepositories();
@@ -255,8 +252,7 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
             _repositoryList.RemoveRenamedReposFromUi(renamedOldPaths);
         }).ConfigureAwait(false);
 
-        // CompleteRefresh runs one sorted rebuild (ApplyFilterAndGrouping) and swaps in the sorted
-        // collection while preserving selection and scroll position.
+        // Swap in the sorted collection while preserving selection and scroll position.
         CompleteRefresh();
     }
 
@@ -321,9 +317,6 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
     static HashSet<string> ExpandSavedPaths(HashSet<string> paths, Dictionary<string, List<string>> savedByRefresh) =>
         [.. paths.SelectMany(path => savedByRefresh.TryGetValue(path, out var entries) ? entries.Prepend(path) : [path])];
 
-    // Run the CPU-bound git scan on the thread pool; returns the deleted, renamed-old, and stale
-    // non-repo paths, the set of healthy repo paths discovered by the scan, and whether the
-    // discovery inventory may publish a full inventory (false for partial/unusable outcomes).
     Task<(HashSet<string> DeletedPaths, HashSet<string> RenamedOldPaths, HashSet<string> NonRepositoryPaths, HashSet<string> FreshPaths, bool Publishable)> RunRefreshScanAsync(
         GitWizardConfiguration configuration, string[]? repositoryPaths, bool fetchRemotes, bool rebuild = false) =>
         Task.Run(async () =>
@@ -337,14 +330,12 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
 
             var publishable = report.DiscoveryInventory is not { CanPublishFullInventory: false };
 
-            // Capture deleted and stale non-repo paths for cache cleanup on main thread
             HashSet<string> deletedPaths = [.. report.DeletedPaths];
             HashSet<string> nonRepositoryPaths = [.. report.NonRepositoryPaths];
             HashSet<string> freshPaths = [.. report.Repositories.Keys];
             var renamedOldPaths = new HashSet<string>();
 
-            // Detect renamed repos: find errored repos whose remote URLs
-            // match a newly discovered (non-error) repo at a different path
+            // Match errored repositories to healthy ones by remote URL.
             var erroredRepos = report.Repositories
                 .Where(kvp => kvp.Value.HasStatusError)
                 .ToList();
@@ -396,13 +387,14 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
 
             if (publishable)
             {
-                await SavePublishedCacheAsync(report, repositoryPaths == null, renamedOldPaths).ConfigureAwait(false);
+                await SavePublishedCacheAsync(report, repositoryPaths == null, rebuild, renamedOldPaths)
+                    .ConfigureAwait(false);
             }
 
             return (deletedPaths, renamedOldPaths, nonRepositoryPaths, freshPaths, publishable);
         });
 
-    static async Task SavePublishedCacheAsync(GitWizardReport report, bool saveRepositoryList,
+    static async Task SavePublishedCacheAsync(GitWizardReport report, bool saveRepositoryList, bool rebuild,
         HashSet<string> renamedOldPaths)
     {
         foreach (var oldPath in renamedOldPaths)
@@ -413,8 +405,16 @@ public sealed partial class RefreshCoordinator : IUpdateHandler, INotifyProperty
         // Finish publication even if refresh is cancelled. An interrupted save leaves the previous cache intact.
         if (saveRepositoryList)
         {
-            await LocalFiles.SaveCachedRepositoryPathsAsync(report.GetRepositoryPaths(), CancellationToken.None)
-                .ConfigureAwait(false);
+            var pathsToSave = report.GetRepositoryPaths();
+            if (rebuild && OperatingSystem.IsWindows())
+            {
+                // Discovery already reconciled literal trailing-space rows, which cannot become report keys.
+                var reconciledPaths = await LocalFiles.GetCachedRepositoryPathsAsync(CancellationToken.None)
+                    .ConfigureAwait(false);
+                pathsToSave = pathsToSave.Concat((reconciledPaths ?? []).Where(path => path.EndsWith(' ')));
+            }
+
+            await LocalFiles.SaveCachedRepositoryPathsAsync(pathsToSave, CancellationToken.None).ConfigureAwait(false);
         }
 
         await report.SaveAsync(GitWizardReport.GetCachedReportPath(), CancellationToken.None).ConfigureAwait(false);

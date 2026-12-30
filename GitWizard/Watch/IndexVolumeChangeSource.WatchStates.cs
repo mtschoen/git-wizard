@@ -24,15 +24,15 @@ public sealed partial class IndexVolumeChangeSource
         previous.TrySetResult();
     }
 
-    internal void ApplyWatchState(WatchChange change)
+    internal void ApplyWatchState(char drive, WatchChange change)
     {
         try
         {
-            AcceptWatchState(change.Volume.Letter, change.Watch, change.Fault, recordTransition: true);
+            AcceptWatchState(drive, change.Watch, change.Fault, recordTransition: true);
         }
         catch (Exception exception)
         {
-            FailWatchState(change.Volume.Letter, exception);
+            FailWatchState(drive, exception);
         }
     }
 

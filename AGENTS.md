@@ -217,7 +217,7 @@ Arm first, reconcile against the exact watched session, then deliver buffered
 startup events through the normal ordered path. Preserve retained roots outside
 search drives. A null source means complete-empty or unusable, not a respawn cue.
 Directory keys remain exact owner identities. Read final paths from opened indexes
-and volume identity from watch/checkpoint observations; never infer it from an alias.
+and watch volume identity from `RootStatus.Volume`; never infer it from an alias.
 Sibling views must all catch up before their volume becomes ready; route each
 change through one owning view. See [directory-root integration](docs/directory-root-integration.md).
 Keep optional diagnostics and scan-progress subscriptions attached before arming

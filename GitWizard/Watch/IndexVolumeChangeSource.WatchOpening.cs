@@ -21,9 +21,10 @@ public sealed partial class IndexVolumeChangeSource
         _watchedRootPaths = [.. rootPaths];
         foreach (var index in indices)
         {
+            // MFTLib fixes the containing volume at open, even for directory roots that later go offline.
+            var volume = index.Status.Volume ?? throw new InvalidOperationException("A watchable index has no volume.");
             index.Changed += OnChanged;
-            var root = index.Status.Root;
-            void ObserveWatch(WatchChange change) => OnWatchChanged(owner, root, change);
+            void ObserveWatch(WatchChange change) => OnWatchChanged(owner, volume, change);
             _watchHandlers[index] = ObserveWatch;
             index.WatchChanged += ObserveWatch;
         }

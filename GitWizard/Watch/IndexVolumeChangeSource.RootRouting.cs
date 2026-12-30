@@ -7,8 +7,9 @@ public sealed partial class IndexVolumeChangeSource
     readonly Dictionary<RootKey, RootWatchStatus> _rootWatches = [];
     bool _watchOpeningComplete;
 
-    void ObserveRootWatchState(MftIndexSession owner, RootKey root, WatchChange change)
+    void ObserveRootWatchState(MftIndexSession owner, VolumeKey volume, WatchChange change)
     {
+        var root = change.Root;
         lock (_watchStateLock)
         {
             if (_watchStatesStopped || !RecordRootWatch(root, change.Watch))
@@ -17,19 +18,19 @@ public sealed partial class IndexVolumeChangeSource
             }
             if (!owner.TryGetVolume(root, out _))
             {
-                owner.ObserveVolume(root, change.Volume);
-                AddUsableDrive(change.Volume.Letter);
+                owner.ObserveVolume(root, volume);
+                AddUsableDrive(volume.Letter);
                 // This publication overwrites whatever a sibling view recorded, so the state
                 // accepted below must be published again.
-                _watchStates.Remove(char.ToUpperInvariant(change.Volume.Letter));
-                PublishVolumeState(VolumeWatchStatus.CatchingUp(change.Volume.ToString(), OriginOf(owner.IndexFor(root)?.Status)));
+                _watchStates.Remove(char.ToUpperInvariant(volume.Letter));
+                PublishVolumeState(VolumeWatchStatus.CatchingUp(volume.ToString(), OriginOf(owner.IndexFor(root)?.Status)));
             }
             if (_watchedIndices.Length == 1)
             {
-                ApplyWatchState(change);
+                ApplyWatchState(volume.Letter, change);
                 return;
             }
-            AcceptWatchState(change.Volume.Letter, AggregateWatch(owner, change.Volume, change.Watch,
+            AcceptWatchState(volume.Letter, AggregateWatch(owner, volume, change.Watch,
                     _watchedIndices.Select(index => index.Status.Root)),
                 change.Fault, recordTransition: true);
         }

@@ -9,7 +9,7 @@ describes git-wizard's adapters and consumers, not a second library specificatio
 
 ## Windows adapter
 
-`IndexVolumeChangeSource` owns a `MftIndexSession`, adopting a prepared owner only when it is usable and its parsed root-key set exactly matches. Otherwise it disposes that owner and opens a replacement. Fresh opens forward throttled scan progress; adopted owners do not reopen. Directory roots keep their configured identity, while watch/checkpoint observations identify their volumes. See [directory-root integration](directory-root-integration.md) for alias policy, sibling readiness and overlapping-view routing.
+`IndexVolumeChangeSource` owns a `MftIndexSession`, adopting a prepared owner only when it is usable and its parsed root-key set exactly matches. Otherwise it disposes that owner and opens a replacement. Fresh opens forward throttled scan progress; adopted owners do not reopen. Directory roots keep their configured identity; the watch uses the resolved volume from the opened index. See [directory-root integration](directory-root-integration.md) for alias policy, sibling readiness and overlapping-view routing.
 
 The adapter maps `Changed` into volume batches and consumes `WatchChanged`, one
 subscription per index. It uses `WatchFault.IsRecovering` for recoverability, reads

@@ -7,17 +7,17 @@ public sealed partial class IndexVolumeChangeSource
 {
     // MFTLib raises one event per change of a root's watch: a state change, a fault, or both. The state
     // is applied first; the fault is handled whether or not its state was still news.
-    void OnWatchChanged(MftIndexSession owner, RootKey root, WatchChange change)
+    void OnWatchChanged(MftIndexSession owner, VolumeKey volume, WatchChange change)
     {
         try
         {
-            ObserveRootWatchState(owner, root, change);
+            ObserveRootWatchState(owner, volume, change);
         }
         finally
         {
             if (change.Fault is { } fault)
             {
-                OnWatchFaulted(fault);
+                OnWatchFaulted(volume.Letter, fault);
             }
         }
     }
@@ -26,7 +26,7 @@ public sealed partial class IndexVolumeChangeSource
     // usable and is reported quietly; a drive whose block could not store a change stays usable and
     // is reported with the rescan that repairs it; every other fault ends that drive's watch until
     // the user restarts it, and the source dies once no usable drive is left.
-    void OnWatchFaulted(WatchFault fault)
+    void OnWatchFaulted(char drive, WatchFault fault)
     {
         if (fault.Kind == WatchFaultKind.Subscriber)
         {
@@ -34,7 +34,6 @@ public sealed partial class IndexVolumeChangeSource
             _output.Writer.TryComplete(fault.Exception);
             return;
         }
-        var drive = fault.Volume.Letter;
         if (fault.Kind == WatchFaultKind.CapacityExhausted)
         {
             // Not a watch failure: the watch keeps running and later changes still arrive.

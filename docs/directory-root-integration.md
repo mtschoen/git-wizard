@@ -36,8 +36,9 @@ the configured key, but a successful root observation names the resolved root, s
 partial reconciliation prunes a stale resolved path that the root rescanned. A failed
 observation keeps the configured root, and saved entries under it are retained.
 
-Directory-root volume identity comes from watch notifications and checkpoint-loss
-observations. A configured path's letter is not a volume resolver. Each supported view
+Watch notifications name the receiving root. The watch reads its containing volume from
+`RootStatus.Volume`; checkpoint-loss reports carry their own volume. A configured path's
+letter is not a volume resolver. Each supported view
 is armed; sibling views on one volume must all catch up before that volume reports ready.
 Per-root event versions are checked before projecting a volume-level readiness version.
 Overlapping views route a change through one outermost participating root, considering

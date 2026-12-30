@@ -246,7 +246,7 @@ public class IndexVolumeChangeSourceFaultTests
         harness.Source.ProcessFaultedDrive(faulted, harness.Owner, new GitWizardConfiguration());
         harness.Source.JournalWarningDetected += _ => throw new InvalidOperationException("warning subscriber failed");
 
-        harness.Source.ApplyWatchState(SyntheticNotifications.CreateWatchChange('X',
+        harness.Source.ApplyWatchState('X', SyntheticNotifications.CreateWatchChange(status.Root,
             faulted.Watch with { State = WatchState.Recovering, Version = faulted.Watch.Version + 10 }, null));
 
         using (Assert.EnterMultipleScope())
@@ -269,7 +269,7 @@ public class IndexVolumeChangeSourceFaultTests
             ? SyntheticNotifications.CreateJournalCatchUpLostException("lost")
             : new IOException("failed");
 
-        var fault = SyntheticNotifications.CreateWatchFault(kind, 'X', exception,
+        var fault = SyntheticNotifications.CreateWatchFault(kind, new VolumeKey('X'), exception,
             isCatchUpRetried: kind == WatchFaultKind.CatchUpLost && !recoveryStopped);
         Assert.That(fault.IsRecovering, Is.EqualTo(recovering));
     }

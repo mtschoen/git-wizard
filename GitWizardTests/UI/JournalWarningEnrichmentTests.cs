@@ -64,7 +64,7 @@ public class JournalWarningEnrichmentTests
 
             string? enrichedMessage = null;
             await dispatcher.InvokeAsync(() => enrichedMessage = row.Warning.Message);
-            Assert.That(enrichedMessage, Does.Contain("recommended maximum is 8 GB"));
+            Assert.That(enrichedMessage, Does.Contain("recommended maximum is 4 GB"));
         }
         finally
         {
@@ -130,8 +130,8 @@ public class JournalWarningEnrichmentTests
     [Test]
     public async Task EnrichmentCompletingAfterNewerWarningSupersedesItDoesNotOverwriteState()
     {
-        const long staleRecommendedMax = 2L * 1024 * 1024 * 1024;
-        const long freshRecommendedMax = 8L * 1024 * 1024 * 1024;
+        const long staleRecommendedMax = 1L * 1024 * 1024 * 1024;
+        const long freshRecommendedMax = 2L * 1024 * 1024 * 1024;
         const long staleCurrentMax = 32L * 1024 * 1024;
         const long freshCurrentMax = 64L * 1024 * 1024;
 
@@ -193,12 +193,13 @@ public class JournalWarningEnrichmentTests
     [Test]
     public async Task EnrichmentCompletingAfterEnlargeJournalDoesNotOverwriteGrowthOutcome()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long tenGigabytes = 10L * 1024 * 1024 * 1024;
+        const long twoGigabytes = 2L * 1024 * 1024 * 1024;
+        const long threeGigabytes = 3L * 1024 * 1024 * 1024;
         const long initialSize = 32L * 1024 * 1024;
 
         using var dispatcher = new ThreadedUiDispatcher();
-        var source = CreateSingleDriveSource('C', initialSize, tenGigabytes);
+        var source = CreateSingleDriveSource('C', initialSize, threeGigabytes);
+        source.MaximumRecommendedSizes['C'] = twoGigabytes;
         var firstSettingsGate = CreateFirstCallOffUiGate(dispatcher);
         source.OnQueryUsnJournalSettings = firstSettingsGate.OnQuery;
 
@@ -222,7 +223,7 @@ public class JournalWarningEnrichmentTests
             {
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(row.Warning.CurrentMaximumSize, Is.EqualTo(eightGigabytes));
+                    Assert.That(row.Warning.CurrentMaximumSize, Is.EqualTo(twoGigabytes));
                     Assert.That(row.Warning.LastGrowthOutcome, Is.EqualTo(UsnJournalGrowthOutcome.GrewClampedToMaximumRecommended));
                     Assert.That(row.HasGrowAction, Is.False);
                     Assert.That(row.CanGrowAboveMaximumRecommended, Is.True);

@@ -21,12 +21,14 @@ public sealed record JournalWarning
             : CurrentMaximumSize;
     public bool HasGrowAction =>
         CanAttemptDefaultGrow() &&
+        !WindowsJournalLimit.IsExceededBy(Loss) &&
         Loss.TryGetGrowthTarget(out var target) &&
         EffectiveMaximumSize < target.MaximumSize &&
         (MaximumRecommendedSize is not { } maximumRecommended ||
          EffectiveMaximumSize < maximumRecommended);
     public bool CanGrowAboveMaximumRecommended =>
         CanAttemptOverrideGrow() &&
+        !WindowsJournalLimit.IsExceededBy(Loss) &&
         Loss.TryGetGrowthTarget(out var target) &&
         MaximumRecommendedSize is { } maximumRecommended &&
         target.MaximumSize > maximumRecommended &&
@@ -35,6 +37,11 @@ public sealed record JournalWarning
     {
         get
         {
+            if (WindowsJournalLimit.IsExceededBy(Loss))
+            {
+                return WindowsJournalLimit.GrowRefusalReason;
+            }
+
             if (Loss.TryGetGrowthTarget(out var target))
             {
                 if (LastGrowthOutcome == UsnJournalGrowthOutcome.Unchanged)
@@ -58,7 +65,7 @@ public sealed record JournalWarning
                      LastGrowthOutcome == UsnJournalGrowthOutcome.GrewClampedToMaximumRecommended) &&
                     target.MaximumSize > maximumRecommended)
                 {
-                    return $"The journal is already at least as large as the recommended maximum of {ByteSizeFormatter.Format(maximumRecommended)} (needed {ByteSizeFormatter.Format(target.MaximumSize)}).";
+                    return "The journal is already at the recommended maximum.";
                 }
 
                 return null;

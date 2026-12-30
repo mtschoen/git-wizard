@@ -321,6 +321,7 @@ On Windows, Live handles single-drive watch recovery and USN journal checkpoint-
 - If a drive's cached index checkpoint fell out of the USN journal, Live shows a hint for that drive: a journal of at least the named size would have avoided this rescan, alongside the maximum size when the loss was detected.
 - The named size is a lower bound, rounded up to the journal's allocation unit plus one more unit of margin.
 - When that size is too large to represent, the hint reports the rescan without naming a size.
+- Windows keeps no journal larger than 4 GiB. When more than that was needed, the hint names no size, says that 4 GB is too little to have avoided the rescan, and no enlargement is offered.
 - When the journal was recreated (different journal id), the hint says so and offers no size.
 - The same hint also appears the moment a running watch fails because the journal moved past the position the watch had reached, or when a scan's journal catch-up was lost because the journal moved on while the scan ran.
 - While such a drive recovers, live updates for that drive pause, and its index keeps answering queries.
@@ -332,9 +333,9 @@ On Windows, Live handles single-drive watch recovery and USN journal checkpoint-
 - MFTLib stops retrying a drive after three consecutive catch-up losses; that drive is then shown as excluded.
 - Nothing is resized automatically.
 
-While Live is running, Settings shows an **Enlarge** button next to each drive hint, enabled where a larger journal within MFTLib's recommended maximum (5 percent of the volume size, rounded down to a multiple of 1 MiB and queried without elevation) would help and otherwise disabled with the reason beside it. By default **Enlarge** clamps requests above that cap to the recommended maximum; when the needed size exceeds the recommended maximum, Settings also shows **Enlarge to needed size** to apply the full target explicitly. Enlarging uses the existing
+While Live is running, Settings shows an **Enlarge** button next to each drive hint, enabled where a larger journal within MFTLib's recommended maximum (the smaller of 4 GiB and 5 percent of the volume size, rounded down to a multiple of 1 MiB and queried without elevation) would help and otherwise disabled with the reason beside it. By default **Enlarge** clamps requests above that cap to the recommended maximum; when the needed size exceeds the recommended maximum but not 4 GiB, Settings also shows **Enlarge to needed size** to apply the full target explicitly. Enlarging uses the existing
 elevated broker session without another broker or UAC prompt, rechecks the current size, and
-refuses before elevating when the journal already meets the effective target. The warning text and result message state the needed size, the recommended maximum, and the before/after sizes read back from Windows in bytes;
+refuses before elevating when the journal already meets the effective target. The warning text states the needed size and the recommended maximum; the result message states the needed size and the before/after sizes read back from Windows in bytes;
 NTFS may round the stored maximum, and if Windows accepts the request while keeping the existing maximum, Settings reports the kept size and disables **Enlarge** with the reason rather than claiming the size was applied. If Windows grows the journal by less than was requested, Settings reports the size it kept and disables both **Enlarge** actions; the hint is resolved only when the kept size reaches the needed size. **Do not warn again** saves the volume serial in
 `config.json` under `ignoredJournalWarnings`, so the preference follows the volume rather than
 its drive letter.

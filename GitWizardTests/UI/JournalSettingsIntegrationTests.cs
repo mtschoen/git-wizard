@@ -20,7 +20,7 @@ public class JournalSettingsIntegrationTests : JournalSettingsFixture
         }
         Assert.That(HintText, Does.Contain("32 MB").And.Contain("64 MB")
             .And.Contain("130 MB").And.Contain("200 MB")
-            .And.Contain("recommended maximum is 8 GB")
+            .And.Contain("recommended maximum is 4 GB")
             .And.Contain("full rescan was needed"));
     }
 
@@ -40,7 +40,6 @@ public class JournalSettingsIntegrationTests : JournalSettingsFixture
                 $"Before: {32 * 1024 * 1024:N0} bytes (32 MB). " +
                 $"After: {_source.Settings['C'].MaximumSize:N0} bytes (138 MB). " +
                 $"Needed: {neededSize:N0} bytes (130 MB). " +
-                $"Recommended maximum: {FakeJournalSettingsSource.DefaultMaximumRecommendedSize:N0} bytes (8 GB). " +
                 "Enlarged to the needed size."));
             Assert.That(HintText, Does.Contain("Hint on D:"));
             Assert.That(warning.IsResolved, Is.True);

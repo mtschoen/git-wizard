@@ -7,7 +7,7 @@ namespace GitWizardTests.TestSupport;
 
 sealed class FakeJournalSettingsSource : IVolumeChangeSource, IVolumeChangeDiagnostics, IUsnJournalGrower
 {
-    public const long DefaultMaximumRecommendedSize = 8L * 1024 * 1024 * 1024;
+    public const long DefaultMaximumRecommendedSize = 4L * 1024 * 1024 * 1024;
     readonly DiagnosticVolumeChangeSource _changes = new();
     public Dictionary<char, uint> VolumeSerials { get; } = new() { ['C'] = 'C', ['D'] = 'D' };
     public Dictionary<char, UsnJournalSettings> Settings { get; } = new()

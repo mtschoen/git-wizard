@@ -60,14 +60,15 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
     [Test]
     public async Task EnlargeAboveMaximumRecommendedClampsByDefaultAndAllowsOverride()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long tenGigabytes = 10L * 1024 * 1024 * 1024;
+        const long twoGigabytes = 2L * 1024 * 1024 * 1024;
+        const long threeGigabytes = 3L * 1024 * 1024 * 1024;
         await _main.LiveWatch.ToggleLiveAsync();
         await _running;
         await _source.DisposeAsync();
         _source = new FakeJournalSettingsSource();
+        _source.MaximumRecommendedSizes['C'] = twoGigabytes;
         _source.CheckpointLosses.Clear();
-        _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, tenGigabytes));
+        _source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, threeGigabytes));
         _running = _main.LiveWatch.ToggleLiveAsync();
         await _source.Started;
         await DrainWithEnrichmentAsync();
@@ -77,9 +78,9 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
         {
             Assert.That(warning.HasGrowAction, Is.True);
             Assert.That(warning.CanGrowAboveMaximumRecommended, Is.True);
-            Assert.That(warning.Warning.Message, Does.Contain("at least 10 GB")
-                .And.Contain("recommended maximum is 8 GB")
-                .And.Contain("Enlarge clamps to 8 GB unless overridden"));
+            Assert.That(warning.Warning.Message, Does.Contain("at least 3 GB")
+                .And.Contain("recommended maximum of 2 GB")
+                .And.Contain("Enlarge stops at the recommended maximum of 2 GB unless overridden"));
         }
 
         await _settings.EnlargeJournalAsync(warning);
@@ -87,19 +88,18 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
         {
             Assert.That(_source.GrowCalls, Is.EqualTo(1));
             Assert.That(_source.LastAllowAboveMaximumRecommendedSize, Is.False);
-            Assert.That(_source.Settings['C'].MaximumSize, Is.EqualTo(eightGigabytes));
-            Assert.That(warning.StatusMessage, Does.Contain($"After: {eightGigabytes:N0} bytes (8 GB)")
-                .And.Contain($"Needed: {tenGigabytes:N0} bytes (10 GB)")
-                .And.Contain($"Recommended maximum: {eightGigabytes:N0} bytes (8 GB)")
+            Assert.That(_source.Settings['C'].MaximumSize, Is.EqualTo(twoGigabytes));
+            Assert.That(warning.StatusMessage, Does.Contain($"After: {twoGigabytes:N0} bytes (2 GB)")
+                .And.Contain($"Needed: {threeGigabytes:N0} bytes (3 GB)")
                 .And.Contain("Clamped to the recommended maximum."));
             Assert.That(_settings.JournalWarnings, Does.Contain(warning));
             Assert.That(warning.HasGrowAction, Is.False);
             Assert.That(warning.CanGrowAboveMaximumRecommended, Is.True);
             Assert.That(warning.Warning.Loss.JournalSettings.MaximumSize, Is.EqualTo(32L * 1024 * 1024));
             Assert.That(warning.Warning.Message, Does.Contain("it was 32 MB when this was detected")
-                .And.Contain("at least 10 GB")
-                .And.Contain("recommended maximum is 8 GB")
-                .And.Contain("applied 8 GB"));
+                .And.Contain("at least 3 GB")
+                .And.Contain("recommended maximum of 2 GB")
+                .And.Contain("applied 2 GB"));
         }
 
         await _settings.EnlargeJournalAsync(warning);
@@ -107,8 +107,8 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
         {
             Assert.That(_source.GrowCalls, Is.EqualTo(1));
             Assert.That(warning.StatusMessage, Does.Not.StartWith("Failed:")
-                .And.Contain($"Before: {eightGigabytes:N0} bytes (8 GB)")
-                .And.Contain($"After: {eightGigabytes:N0} bytes (8 GB)")
+                .And.Contain($"Before: {twoGigabytes:N0} bytes (2 GB)")
+                .And.Contain($"After: {twoGigabytes:N0} bytes (2 GB)")
                 .And.Contain("Journal was already at or above the target size."));
         }
 
@@ -117,9 +117,8 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
         {
             Assert.That(_source.GrowCalls, Is.EqualTo(2));
             Assert.That(_source.LastAllowAboveMaximumRecommendedSize, Is.True);
-            Assert.That(warning.StatusMessage, Does.Contain($"Before: {eightGigabytes:N0} bytes (8 GB)")
-                .And.Contain($"Needed: {tenGigabytes:N0} bytes (10 GB)")
-                .And.Contain($"Recommended maximum: {eightGigabytes:N0} bytes (8 GB)")
+            Assert.That(warning.StatusMessage, Does.Contain($"Before: {twoGigabytes:N0} bytes (2 GB)")
+                .And.Contain($"Needed: {threeGigabytes:N0} bytes (3 GB)")
                 .And.Contain("Enlarged above the recommended maximum by override."));
             Assert.That(_settings.JournalWarnings, Is.EqualTo([warning]));
             Assert.That(warning.IsResolved, Is.True);
@@ -140,7 +139,6 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
             Assert.That(warning.StatusMessage, Does.Contain("Before: 33,554,432 bytes (32 MB)")
                 .And.Contain("After: 33,554,432 bytes (32 MB)")
                 .And.Contain("Needed: 136,314,880 bytes (130 MB)")
-                .And.Contain("Recommended maximum: 8,589,934,592 bytes (8 GB)")
                 .And.Contain("Journal was already at or above the target size."));
         }
     }
@@ -225,14 +223,15 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
     [Test]
     public async Task ScanWarningsRebuildAfterGrowPreservesCurrentSizeAndDoesNotResurrectEnlarge()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long tenGigabytes = 10L * 1024 * 1024 * 1024;
+        const long twoGigabytes = 2L * 1024 * 1024 * 1024;
+        const long threeGigabytes = 3L * 1024 * 1024 * 1024;
         await _main.LiveWatch.ToggleLiveAsync();
         await _running;
         await _source.DisposeAsync();
         _source = new FakeJournalSettingsSource();
+        _source.MaximumRecommendedSizes['C'] = twoGigabytes;
         _source.CheckpointLosses.Clear();
-        var cLoss = FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, tenGigabytes,
+        var cLoss = FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, threeGigabytes,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
         var dLoss = FakeJournalSettingsSource.TrimmedLoss('D', 64L * 1024 * 1024, 200L * 1024 * 1024,
             detectedDuring: JournalCheckpointLossDetection.LiveWatch);
@@ -260,9 +259,9 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
         {
             Assert.That(rebuiltC.HasGrowAction, Is.False);
             Assert.That(rebuiltC.CanGrowAboveMaximumRecommended, Is.True);
-            Assert.That(rebuiltC.GrowUnavailableReason, Does.Contain("recommended maximum of 8 GB").And.Contain("needed 10 GB"));
+            Assert.That(rebuiltC.GrowUnavailableReason, Is.EqualTo("The journal is already at the recommended maximum."));
             Assert.That(rebuiltC.Warning.Message, Does.Contain("it was 32 MB when this was detected")
-                .And.Contain($"applied {ByteSizeFormatter.Format(eightGigabytes)}"));
+                .And.Contain($"applied {ByteSizeFormatter.Format(twoGigabytes)}"));
             Assert.That(rebuiltD.HasGrowAction, Is.False);
             Assert.That(rebuiltD.CanGrowAboveMaximumRecommended, Is.False);
             Assert.That(rebuiltD.IsResolved, Is.True);
@@ -287,7 +286,6 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
                 $"Before: {currentSize:N0} bytes (32 MB). " +
                 $"After: {currentSize:N0} bytes (32 MB). " +
                 $"Needed: {neededSize:N0} bytes (130 MB). " +
-                $"Recommended maximum: {FakeJournalSettingsSource.DefaultMaximumRecommendedSize:N0} bytes (8 GB). " +
                 $"Windows accepted the request but kept the journal at {currentSize:N0} bytes (32 MB)."));
             Assert.That(warning.StatusMessage, Does.Not.Contain("Enlarged").And.Not.Contain("applied"));
             Assert.That(_settings.JournalWarnings, Does.Contain(warning));
@@ -335,7 +333,6 @@ public class JournalGrowthTargetTests : JournalSettingsFixture
                 $"Before: {32L * 1024 * 1024:N0} bytes (32 MB). " +
                 $"After: {keptBytes:N0} bytes ({keptSize}). " +
                 $"Needed: {neededBytes:N0} bytes ({ByteSizeFormatter.Format(neededBytes)}). " +
-                $"Recommended maximum: {FakeJournalSettingsSource.DefaultMaximumRecommendedSize:N0} bytes (8 GB). " +
                 $"Windows grew the journal only to {keptBytes:N0} bytes ({keptSize}), less than the size requested."));
             Assert.That(warning.IsResolved, Is.EqualTo(resolved));
             Assert.That(warning.HasGrowAction, Is.False);

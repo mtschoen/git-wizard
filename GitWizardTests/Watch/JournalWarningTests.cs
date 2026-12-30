@@ -105,22 +105,22 @@ public class JournalWarningTests
     [Test]
     public void AboveMaximumRecommended_AtCapDisablesDefaultGrowButKeepsOverrideAction()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long tenGigabytes = 10L * 1024 * 1024 * 1024;
+        const long twoGigabytes = 2L * 1024 * 1024 * 1024;
+        const long threeGigabytes = 3L * 1024 * 1024 * 1024;
         var belowCap = new JournalWarning
         {
             DriveLetter = "C",
             VolumeSerial = 1,
-            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, tenGigabytes),
-            MaximumRecommendedSize = eightGigabytes
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, threeGigabytes),
+            MaximumRecommendedSize = twoGigabytes
         };
         var atCap = belowCap with
         {
-            CurrentMaximumSize = eightGigabytes
+            CurrentMaximumSize = twoGigabytes
         };
         var atTarget = belowCap with
         {
-            CurrentMaximumSize = tenGigabytes
+            CurrentMaximumSize = threeGigabytes
         };
 
         using (Assert.EnterMultipleScope())
@@ -130,8 +130,8 @@ public class JournalWarningTests
             Assert.That(belowCap.GrowUnavailableReason, Is.Null);
             Assert.That(atCap.HasGrowAction, Is.False);
             Assert.That(atCap.CanGrowAboveMaximumRecommended, Is.True);
-            Assert.That(atCap.GrowUnavailableReason, Does.Contain("recommended maximum of 8 GB").And.Contain("needed 10 GB"));
-            Assert.That(atCap.Message, Does.Contain("it was 32 MB when this was detected").And.Contain("applied 8 GB"));
+            Assert.That(atCap.GrowUnavailableReason, Is.EqualTo("The journal is already at the recommended maximum."));
+            Assert.That(atCap.Message, Does.Contain("it was 32 MB when this was detected").And.Contain("applied 2 GB"));
             Assert.That(atTarget.HasGrowAction, Is.False);
             Assert.That(atTarget.CanGrowAboveMaximumRecommended, Is.False);
             Assert.That(atTarget.GrowUnavailableReason, Does.Contain("already at least as large as the size that would have avoided the rescan"));
@@ -148,8 +148,8 @@ public class JournalWarningTests
         {
             DriveLetter = "C",
             VolumeSerial = 1,
-            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, 10L * 1024 * 1024 * 1024),
-            MaximumRecommendedSize = 8L * 1024 * 1024 * 1024,
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, 3L * 1024 * 1024 * 1024),
+            MaximumRecommendedSize = 2L * 1024 * 1024 * 1024,
             CurrentMaximumSize = 4L * 1024 * 1024,
             LastGrowthOutcome = outcome
         };
@@ -164,14 +164,14 @@ public class JournalWarningTests
     [Test]
     public void UnchangedOutcome_DisablesBothGrowActionsWithKeptSizeReasonAndOmitsAppliedClause()
     {
-        const long eightGigabytes = 8L * 1024 * 1024 * 1024;
-        const long tenGigabytes = 10L * 1024 * 1024 * 1024;
+        const long twoGigabytes = 2L * 1024 * 1024 * 1024;
+        const long threeGigabytes = 3L * 1024 * 1024 * 1024;
         var warning = new JournalWarning
         {
             DriveLetter = "C",
             VolumeSerial = 1,
-            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, tenGigabytes),
-            MaximumRecommendedSize = eightGigabytes,
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, threeGigabytes),
+            MaximumRecommendedSize = twoGigabytes,
             CurrentMaximumSize = 4L * 1024 * 1024,
             LastGrowthOutcome = UsnJournalGrowthOutcome.Unchanged
         };
@@ -193,9 +193,9 @@ public class JournalWarningTests
         {
             DriveLetter = "C",
             VolumeSerial = 1,
-            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32 * mebibyte, 10_000 * mebibyte),
-            MaximumRecommendedSize = 8_192 * mebibyte,
-            CurrentMaximumSize = 4_096 * mebibyte,
+            Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32 * mebibyte, 4_000 * mebibyte),
+            MaximumRecommendedSize = 4_096 * mebibyte,
+            CurrentMaximumSize = 2_048 * mebibyte,
             LastGrowthOutcome = UsnJournalGrowthOutcome.GrewLessThanRequested
         };
 
@@ -204,8 +204,8 @@ public class JournalWarningTests
             Assert.That(warning.HasGrowAction, Is.False);
             Assert.That(warning.CanGrowAboveMaximumRecommended, Is.False);
             Assert.That(warning.GrowUnavailableReason,
-                Is.EqualTo("Windows grew the journal only to 4 GB, less than the size requested."));
-            Assert.That(warning.Message, Does.Contain("applied 4 GB"));
+                Is.EqualTo("Windows grew the journal only to 2 GB, less than the size requested."));
+            Assert.That(warning.Message, Does.Contain("applied 2 GB"));
         }
     }
 
@@ -218,7 +218,7 @@ public class JournalWarningTests
             DriveLetter = "C",
             VolumeSerial = 1,
             Loss = FakeJournalSettingsSource.TrimmedLoss('C', 32 * mebibyte, 130 * mebibyte),
-            MaximumRecommendedSize = 8_192 * mebibyte,
+            MaximumRecommendedSize = 4_096 * mebibyte,
             CurrentMaximumSize = 130 * mebibyte,
             LastGrowthOutcome = UsnJournalGrowthOutcome.GrewLessThanRequested
         };

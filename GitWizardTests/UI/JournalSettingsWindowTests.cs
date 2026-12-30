@@ -181,7 +181,8 @@ public class JournalSettingsWindowTests
         using var sandbox = new LocalFilesSandbox();
         var source = new FakeJournalSettingsSource();
         source.CheckpointLosses.Clear();
-        source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, 10L * 1024 * 1024 * 1024));
+        source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 32L * 1024 * 1024, 3L * 1024 * 1024 * 1024));
+        source.MaximumRecommendedSizes['C'] = 2L * 1024 * 1024 * 1024;
         var main = TestViewModels.Create(dispatcher: new AvaloniaUiDispatcher());
         main.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
             FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);
@@ -239,7 +240,7 @@ public class JournalSettingsWindowTests
                 Assert.That(enlargeButtons[0].IsEnabled, Is.False);
                 Assert.That(overrideButtons[0].IsVisible, Is.True);
                 Assert.That(warning.Warning.Message, Does.Contain("it was 32 MB when this was detected")
-                    .And.Contain("applied 8 GB"));
+                    .And.Contain("applied 2 GB"));
             }
 
             overrideButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -275,7 +276,8 @@ public class JournalSettingsWindowTests
             AllocationDelta = 512L * 1024
         };
         source.CheckpointLosses.Clear();
-        source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, 10L * 1024 * 1024 * 1024, 512L * 1024));
+        source.CheckpointLosses.Add(FakeJournalSettingsSource.TrimmedLoss('C', 2L * 1024 * 1024, 3L * 1024 * 1024 * 1024, 512L * 1024));
+        source.MaximumRecommendedSizes['C'] = 2L * 1024 * 1024 * 1024;
         var main = TestViewModels.Create(dispatcher: new AvaloniaUiDispatcher());
         main.LiveWatch.PrepareWatchAsync = (request, _, _, cancellationToken) =>
             FakeLiveStartup.FromSourceArmedAsync(source, request, cancellationToken);

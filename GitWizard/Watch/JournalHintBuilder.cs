@@ -79,6 +79,11 @@ static class JournalHintBuilder
         long? currentMaximumSize)
     {
         var rescan = BuildRescanClause(loss, watchState, recoveryStopped);
+        if (WindowsJournalLimit.IsExceededBy(loss))
+        {
+            return $"Hint on {loss.Volume}: {rescan}{BuildLimitSentence(loss.JournalSettings.MaximumSize)}";
+        }
+
         if (loss.SizeThatWouldHaveRetained is not { } suggestedSize)
         {
             return $"Hint on {loss.Volume}: {rescan}The size that would have avoided this " +
@@ -96,6 +101,18 @@ static class JournalHintBuilder
                $"{capClause}{appliedClause}).";
     }
 
+    // The needed size is left out: Windows keeps no journal that large. A journal already at the limit
+    // is not quoted a second time.
+    static string BuildLimitSentence(long detectedMaximumSize)
+    {
+        var detectedClause = detectedMaximumSize < WindowsJournalLimit.MaximumSizeBytes
+            ? $" (it was {ByteSizeFormatter.Format(detectedMaximumSize)})"
+            : string.Empty;
+
+        return $"Windows keeps at most {ByteSizeFormatter.Format(WindowsJournalLimit.MaximumSizeBytes)} of journal, " +
+               $"too little to have avoided this rescan{detectedClause}.";
+    }
+
     static string BuildCapClause(long suggestedSize, long? maximumRecommendedSize)
     {
         if (maximumRecommendedSize is not { } maximumRecommended)
@@ -104,7 +121,7 @@ static class JournalHintBuilder
         }
 
         return suggestedSize > maximumRecommended
-            ? $"; recommended maximum is {ByteSizeFormatter.Format(maximumRecommended)}, so Enlarge clamps to {ByteSizeFormatter.Format(maximumRecommended)} unless overridden"
+            ? $"; Enlarge stops at the recommended maximum of {ByteSizeFormatter.Format(maximumRecommended)} unless overridden"
             : $"; recommended maximum is {ByteSizeFormatter.Format(maximumRecommended)}";
     }
 

@@ -67,6 +67,12 @@ public sealed partial class LiveWatchViewModel
             return false;
         }
 
+        if (WindowsJournalLimit.IsExceededBy(warning.Loss))
+        {
+            refusalMessage = WindowsJournalLimit.GrowRefusalReason;
+            return false;
+        }
+
         if (warning.KeptSizeReason is { } keptSizeReason)
         {
             refusalMessage = keptSizeReason;
@@ -98,8 +104,7 @@ public sealed partial class LiveWatchViewModel
                 before,
                 before,
                 UsnJournalGrowthOutcome.AlreadyAtOrAboveTarget,
-                target.MaximumSize,
-                maximumRecommendedSize);
+                target.MaximumSize);
         }
 
         var growth = await grower.GrowUsnJournalAsync(
@@ -138,8 +143,7 @@ public sealed partial class LiveWatchViewModel
             before,
             after,
             growth.Outcome,
-            growth.RequestedMaximumSize,
-            growth.MaximumRecommendedSize);
+            growth.RequestedMaximumSize);
     }
 
     static bool IsCurrentWarning(LiveWatchController controller, JournalWarning warning) =>
@@ -337,5 +341,4 @@ public sealed record JournalResizeResult(
     UsnJournalSettings Before,
     UsnJournalSettings After,
     UsnJournalGrowthOutcome Outcome,
-    long NeededSize,
-    long MaximumRecommendedSize);
+    long NeededSize);

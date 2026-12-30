@@ -93,7 +93,6 @@ public partial class SettingsViewModel
         return $"Before: {FormatBytes(result.Before.MaximumSize)}. " +
                $"After: {FormatBytes(result.After.MaximumSize)}. " +
                $"Needed: {FormatBytes(result.NeededSize)}. " +
-               $"Recommended maximum: {FormatBytes(result.MaximumRecommendedSize)}. " +
                outcomeSummary;
     }
 

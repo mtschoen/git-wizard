@@ -194,7 +194,6 @@ public class JournalGrowthRowLifetimeTests : JournalSettingsFixture
                 $"Before: {32L * 1024 * 1024:N0} bytes (32 MB). " +
                 $"After: {138L * 1024 * 1024:N0} bytes (138 MB). " +
                 $"Needed: {130L * 1024 * 1024:N0} bytes (130 MB). " +
-                $"Recommended maximum: {FakeJournalSettingsSource.DefaultMaximumRecommendedSize:N0} bytes (8 GB). " +
                 "Enlarged to the needed size."));
             Assert.That(visible.HasGrowAction, Is.False);
             Assert.That(visible.CanGrowAboveMaximumRecommended, Is.False);

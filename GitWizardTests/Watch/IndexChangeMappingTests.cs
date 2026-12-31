@@ -62,6 +62,32 @@ public class IndexChangeMappingTests
     }
 
     [Test]
+    public async Task SecondLinkCreationAndDeletion_MapTheirOwnPaths()
+    {
+        using var files = new PackedIndexFixture();
+        await using var index = await PackedRepositoryRows.OpenRowsAsync(files,
+            PackedRepositoryRows.Directory(6, "repository", 5),
+            PackedRepositoryRows.File(7, "original.bin", 6) with { SequenceNumber = 1 });
+        var created = await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
+        [
+            PackedIndexFixture.Entry(7, 6, "second.bin", SyntheticJournalReason.HardLinkChange | SyntheticJournalReason.Close)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1001));
+        var deleted = await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
+        [
+            PackedIndexFixture.Entry(7, 6, "second.bin", SyntheticJournalReason.HardLinkChange | SyntheticJournalReason.Close)
+                with { Usn = 1002 }
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1002));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(created.Single().Kind, Is.EqualTo(FileChangeKind.Created));
+            Assert.That(IndexChangeMapping.Map(created.Single()).Single().FullPath, Does.EndWith("second.bin"));
+            Assert.That(deleted.Single().Kind, Is.EqualTo(FileChangeKind.Deleted));
+            Assert.That(IndexChangeMapping.Map(deleted.Single()).Single().FullPath, Does.EndWith("second.bin"));
+        }
+    }
+
+    [Test]
     public void DeletePendingMapsToDeleted()
     {
         var change = SyntheticNotifications.CreateFileChange(FileChangeKind.DeletePending, Entry("file.txt", false),

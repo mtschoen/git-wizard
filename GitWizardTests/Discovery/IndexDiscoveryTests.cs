@@ -41,6 +41,22 @@ public class IndexDiscoveryTests
     }
 
     [Test]
+    public async Task RepositoryWithLinkedMarkerFile_IsSelectedOnce()
+    {
+        using var files = new PackedIndexFixture();
+        files.AddMarker("worktree", isDirectory: false);
+        await using var index = await files.OpenMftIndexAsync(new ScriptedWatchSource(), 'X');
+        await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
+        [
+            PackedIndexFixture.Entry(7, 6, "linked-metadata", SyntheticJournalReason.HardLinkChange | SyntheticJournalReason.Close)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1001));
+
+        var candidates = CandidateSelection.Paths(index, files.TreePath, [], includeTempDirectories: true);
+
+        Assert.That(candidates, Is.EqualTo([Path.Combine(files.TreePath, "worktree")]));
+    }
+
+    [Test]
     public async Task DriveRootExcludesMarkerFiles()
     {
         using var files = new PackedIndexFixture();

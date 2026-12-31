@@ -6,7 +6,8 @@ namespace GitWizard.Discovery;
 /// Sums the bytes under each discovered repository from the index in one pass over each index's files, so a
 /// refresh need not walk the directory tree. A size is the sum of the logical sizes the index holds for every
 /// file at or below the repository directory, nested repositories and linked checkouts included, which is what
-/// <see cref="GitWizardRepository.ComputeDirectorySize" /> reports. A repository the index cannot size
+/// <see cref="GitWizardRepository.ComputeDirectorySize" /> reports. A file with several hard links contributes
+/// once to each repository containing those links. A repository the index cannot size
 /// completely, or that no MFT scan covers (a non-NTFS volume, a walk), has no entry and the caller walks it instead.
 /// </summary>
 sealed class RepositorySizeCalculator(int unknownSizeFileLimit)
@@ -128,8 +129,15 @@ sealed class RepositorySizeCalculator(int unknownSizeFileLimit)
         }
 
         var owners = new OwnerResolver(repositoryByRecord);
+        var enclosingOwners = new int[located.Count];
+        foreach (var position in Enumerable.Range(0, located.Count))
+        {
+            enclosingOwners[position] = owners.Resolve(located[position].Entry.Parent);
+        }
+
         var totals = new long[located.Count];
         var unknown = new UnknownSizeFiles?[located.Count];
+        var linkedFiles = new HashSet<IndexRecordKey>?[located.Count];
         var visited = 0;
         foreach (var file in member.Enumerate(new SearchQuery(null) { IsDirectory = false }, cancellationToken))
         {
@@ -138,32 +146,20 @@ sealed class RepositorySizeCalculator(int unknownSizeFileLimit)
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            var owner = owners.Resolve(file.Parent);
-            if (owner < 0)
+            for (var owner = owners.Resolve(file.Parent); owner >= 0; owner = enclosingOwners[owner])
             {
-                continue;
-            }
-
-            if (file.IsSizeKnown)
-            {
-                totals[owner] += file.Size;
-            }
-            else
-            {
-                (unknown[owner] ??= new UnknownSizeFiles(UnknownSizeFileLimit)).Add(file.Path);
-            }
-        }
-
-        // A nested repository's files also belong to every repository around it. Longer paths are nested deeper.
-        foreach (var position in Enumerable.Range(0, located.Count).OrderByDescending(item => located[item].Path.Length))
-        {
-            var enclosing = owners.Resolve(located[position].Entry.Parent);
-            if (enclosing >= 0)
-            {
-                totals[enclosing] += totals[position];
-                if (unknown[position] is { } inherited)
+                if (file.HasOtherLinks && !(linkedFiles[owner] ??= []).Add(file.RecordKey))
                 {
-                    (unknown[enclosing] ??= new UnknownSizeFiles(UnknownSizeFileLimit)).Merge(inherited);
+                    continue;
+                }
+
+                if (file.IsSizeKnown)
+                {
+                    totals[owner] += file.Size;
+                }
+                else
+                {
+                    (unknown[owner] ??= new UnknownSizeFiles(UnknownSizeFileLimit)).Add(file.Path);
                 }
             }
         }
@@ -219,12 +215,6 @@ sealed class RepositorySizeCalculator(int unknownSizeFileLimit)
             {
                 Paths.Add(path);
             }
-        }
-
-        public void Merge(UnknownSizeFiles other)
-        {
-            Count += other.Count;
-            Paths.AddRange(other.Paths.Take(limit - Paths.Count));
         }
     }
 

@@ -45,6 +45,60 @@ public class RepositorySizeCalculatorTests : RepositorySizeCalculatorFixture
         }
     }
 
+    [Test]
+    public async Task LinkedFile_CountsOnceInEachRepository()
+    {
+        var first = CreateRepositoryDirectory("first");
+        var second = CreateRepositoryDirectory("second");
+        WriteFile(Path.Combine("first", "original.bin"), 40);
+        await using var index = await PackedRepositoryRows.OpenRowsAsync(_files,
+            PackedRepositoryRows.Directory(6, "first", RootRow),
+            PackedRepositoryRows.Directory(7, ".git", 6),
+            PackedRepositoryRows.File(8, "original.bin", 6) with { Size = 40, SequenceNumber = 1 },
+            PackedRepositoryRows.Directory(9, "second", RootRow),
+            PackedRepositoryRows.Directory(10, ".git", 9));
+        await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
+        [
+            PackedIndexFixture.Entry(8, 9, "second-link.bin", SyntheticJournalReason.HardLinkChange | SyntheticJournalReason.Close)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1001));
+
+        var sizes = RepositorySizeCalculator.Default.Compute(new FileIndexSet([index]), [first, second],
+            TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sizes[first], Is.EqualTo(40));
+            Assert.That(sizes[second], Is.EqualTo(40));
+        }
+    }
+
+    [Test]
+    public async Task LinkedFileInNestedRepository_CountsOnceInOuterTotal()
+    {
+        var outer = CreateRepositoryDirectory("outer");
+        var inner = CreateRepositoryDirectory(Path.Combine("outer", "inner"));
+        WriteFile(Path.Combine("outer", "inner", "original.bin"), 40);
+        await using var index = await PackedRepositoryRows.OpenRowsAsync(_files,
+            PackedRepositoryRows.Directory(6, "outer", RootRow),
+            PackedRepositoryRows.Directory(7, ".git", 6),
+            PackedRepositoryRows.Directory(8, "inner", 6),
+            PackedRepositoryRows.Directory(9, ".git", 8),
+            PackedRepositoryRows.File(10, "original.bin", 8) with { Size = 40, SequenceNumber = 1 });
+        await FileIndexTestAccess.ApplyJournalEntriesAsync(index,
+        [
+            PackedIndexFixture.Entry(10, 6, "outer-link.bin", SyntheticJournalReason.HardLinkChange | SyntheticJournalReason.Close)
+        ], new SyntheticJournalCursor(PackedIndexFixture.JournalIdentifier, 1001));
+
+        var sizes = RepositorySizeCalculator.Default.Compute(new FileIndexSet([index]), [outer, inner],
+            TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sizes[outer], Is.EqualTo(40));
+            Assert.That(sizes[inner], Is.EqualTo(40));
+        }
+    }
+
     [Test, NonParallelizable]
     public async Task UnknownSize_IsCompletedFromTheFileSystemInsteadOfWalkingTheRepositories()
     {

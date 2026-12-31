@@ -3,7 +3,9 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -375,6 +377,267 @@ class AislopGateTests(ScratchDirectoryTestCase):
                 self.assertIn(
                     "aislop findings by engine/severity: lint/warning=1", output
                 )
+
+
+def _git(repo, *args):
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.invalid",
+    }
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def _wait_for_file(path, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists() and path.stat().st_size > 0:
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {path}")
+
+
+def _write_exe(path, content):
+    path.write_text(content, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+
+
+@unittest.skipUnless(BASH, "bash is required")
+class StableFullTests(ScratchDirectoryTestCase):
+    def _create_scanner_origin(self):
+        origin = self.directory / "aislop-origin"
+        origin.mkdir()
+        _git(origin, "init", "-q")
+        (origin / "package.json").write_text('{"packageManager": "pnpm@12.14.0"}\n', encoding="utf-8")
+        _git(origin, "add", "package.json")
+        _git(origin, "commit", "-q", "-m", "pin")
+        return origin, _git(origin, "rev-parse", "HEAD")
+
+    def _create_job_repo(self, name, pin, sub_origin=None):
+        if sub_origin is None:
+            sub_origin = self.directory / "mft-origin"
+            sub_origin.mkdir()
+            _git(sub_origin, "init", "-q")
+            (sub_origin / "lib.txt").write_text("v1\n", encoding="utf-8")
+            _git(sub_origin, "add", "lib.txt")
+            _git(sub_origin, "commit", "-q", "-m", "sub")
+        repo = self.directory / name
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        (repo / ".aislop").mkdir()
+        (repo / ".aislop/fork-commit").write_text(f"{pin}\n", encoding="utf-8")
+        (repo / ".aislop/config.yml").write_text("ci:\n  failBelow: 100\n", encoding="utf-8")
+        (repo / "ci").mkdir()
+        for rel in ("ci/aislop-gate.sh", "ci/aislop-report-summary.js"):
+            (repo / rel).write_text((ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        (repo / "ci/gates.sh").write_text(
+            '#!/usr/bin/env bash\nset -euo pipefail\n'
+            'printf "gates:%s:%s\\n" "$1" "$(pwd -P)" >> "$TRACE_LOG"\n'
+            'if [[ "$1" == native && -n "${HOLD_READY:-}" ]]; then\n'
+            '  echo "$$" > "$HOLD_READY"\n'
+            '  if [[ -n "${HOLD_FOREVER:-}" ]]; then exec node -e "setInterval(() => {}, 2147483647)"; fi\n'
+            '  while [[ ! -f "$HOLD_RELEASE" ]]; do node -e "setTimeout(() => {}, 20)"; done\n'
+            'fi\n'
+            'if [[ "$1" == "${FAIL_GATE:-}" ]]; then exit 1; fi\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        (repo / "ci/windows-gates.ps1").write_text("# stub\n", encoding="utf-8")
+        _git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub_origin), "external/MFTLib")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "init")
+        head = _git(repo, "rev-parse", "HEAD")
+        sub_head = _git(repo / "external/MFTLib", "rev-parse", "HEAD")
+        _git(repo, "checkout", "-q", "--detach", head)
+        _git(repo, "config", "http.https://example.invalid/.extraheader", "AUTHORIZATION: bearer secret")
+        _write_exe(repo / ".git/hooks/post-checkout", "#!/usr/bin/env bash\nexit 0\n")
+        return repo, sub_origin, head, sub_head
+
+    def _make_env(self, origin, pilot, name, fake_uname=None):
+        bin_dir = self.directory / f"bin-{name}"
+        bin_dir.mkdir(exist_ok=True)
+        scanner_js = (
+            'const fs = require("node:fs");\n'
+            'fs.appendFileSync(process.env.TRACE_LOG,\n'
+            '  `scan:${fs.realpathSync.native(process.cwd())}|jb=${process.env.AISLOP_JB_CACHES_HOME ?? "<unset>"}|` +\n'
+            '  `report=${process.env.REPORT}|tool=${process.env.AISLOP_TOOL_DIRECTORY}\\n`);\n'
+            f'console.log(JSON.stringify({json.dumps(passing_report())}));\n'
+        )
+        _write_exe(
+            bin_dir / "pnpm",
+            '#!/usr/bin/env bash\n'
+            'if [[ "$1" == --version ]]; then echo 12.14.0; exit 0; fi\n'
+            'mkdir -p dist\n'
+            f"cat <<'EOF' > dist/cli.js\n{scanner_js}EOF\n",
+        )
+        _write_exe(bin_dir / "pwsh", '#!/usr/bin/env bash\nprintf "pwsh:%s:%s\\n" "$*" "$(pwd -P)" >> "$TRACE_LOG"\n')
+        _write_exe(bin_dir / "sleep", "#!/usr/bin/env bash\nexit 1\n")
+        if fake_uname:
+            _write_exe(bin_dir / "uname", f'#!/usr/bin/env bash\necho "{fake_uname}"\n')
+        tool_dir = self.directory / f"tool-{name}"
+        subprocess.run(["git", "clone", "-q", str(origin), str(tool_dir)], check=True)
+        report = self.directory / f"report-{name}.json"
+        trace = self.directory / f"trace-{name}.log"
+        env = {
+            **os.environ,
+            "PATH": os.pathsep.join([str(bin_dir), os.environ["PATH"]]),
+            "AISLOP_STABLE_ROOT": pilot.as_posix(),
+            "AISLOP_TOOL_DIRECTORY": tool_dir.as_posix(),
+            "REPORT": report.as_posix(),
+            "TRACE_LOG": trace.as_posix(),
+        }
+        env.pop("AISLOP_JB_CACHES_HOME", None)
+        return env, tool_dir, report, trace
+
+    def test_stable_checkout_materializes_clean_tree_and_releases_lock(self):
+        origin, pin = self._create_scanner_origin()
+        repo, _, head, sub_head = self._create_job_repo("job1", pin)
+        pilot = self.directory / "pilot"
+        for stale in (pilot / "w/bin/old.dll", pilot / "w/obj/old.json", pilot / "w/.git/stale"):
+            stale.parent.mkdir(parents=True, exist_ok=True)
+            stale.write_text("stale", encoding="utf-8")
+        (pilot / "jb").mkdir(parents=True, exist_ok=True)
+        (pilot / "jb/kept").write_text("warm", encoding="utf-8")
+
+        env, tool_dir, report, trace = self._make_env(origin, pilot, "win", fake_uname="MINGW64_NT-10.0")
+        res = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertIn("stable-full: mode=stable reason=acquired-lease", res.stdout)
+        self.assertFalse((pilot / "w.lock").exists())
+        self.assertEqual("warm", (pilot / "jb/kept").read_text(encoding="utf-8"))
+        self.assertEqual(head, _git(pilot / "w", "rev-parse", "HEAD"))
+        self.assertEqual(sub_head, _git(pilot / "w/external/MFTLib", "rev-parse", "HEAD"))
+        self.assertNotIn("extraheader", (pilot / "w/.git/config").read_text(encoding="utf-8"))
+        self.assertFalse((pilot / "w/.git/hooks/post-checkout").exists())
+        for stale in (pilot / "w/bin", pilot / "w/obj", pilot / "w/.git/stale"):
+            self.assertFalse(stale.exists())
+        real_w = str((pilot / "w").resolve())
+        real_jb = str((pilot / "jb").resolve())
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"gates:native:{real_w}", lines)
+        self.assertIn(f"pwsh:-NoProfile -File ci/windows-gates.ps1 native -Configuration Debug:{real_w}", lines)
+        self.assertIn(f"gates:restore:{real_w}", lines)
+        self.assertIn(f"scan:{real_w}|jb={real_jb}|report={report.as_posix()}|tool={tool_dir.as_posix()}", lines)
+
+        trace.unlink()
+        env["FAIL_GATE"] = "restore"
+        fail = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, fail.returncode)
+        self.assertFalse((pilot / "w.lock").exists())
+        self.assertEqual(1, sum(1 for line in trace.read_text(encoding="utf-8").splitlines() if line.startswith("gates:restore:")))
+
+    def test_contention_falls_back_immediately_without_mutating_stable_tree(self):
+        origin, pin = self._create_scanner_origin()
+        repo1, sub_origin, _, _ = self._create_job_repo("job-a", pin)
+        repo2, _, _, _ = self._create_job_repo("job-b", pin, sub_origin=sub_origin)
+        pilot = self.directory / "pilot"
+        (pilot / "jb").mkdir(parents=True)
+        (pilot / "jb/kept").write_text("v1", encoding="utf-8")
+        env1, _, _, _ = self._make_env(origin, pilot, "a")
+        ready, release = self.directory / "ready", self.directory / "release"
+        env1.update({"HOLD_READY": ready.as_posix(), "HOLD_RELEASE": release.as_posix()})
+        proc1 = subprocess.Popen([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo1, env=env1, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (release.write_text("go"), proc1.wait()) if proc1.poll() is None else None)
+        _wait_for_file(ready)
+
+        env2, tool2, report2, trace2 = self._make_env(origin, pilot, "b")
+        env2["AISLOP_JB_CACHES_HOME"] = "/should/be/cleared"
+        res2 = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo2, env=env2, capture_output=True, text=True, check=False)
+        self.assertEqual(0, res2.returncode, res2.stdout + res2.stderr)
+        self.assertIn("stable-full: mode=fallback reason=lock-busy", res2.stdout)
+        self.assertTrue(report2.is_file())
+        real_repo2 = str(repo2.resolve())
+        self.assertIn(f"scan:{real_repo2}|jb=<unset>|report={report2.as_posix()}|tool={tool2.as_posix()}", trace2.read_text(encoding="utf-8"))
+        self.assertEqual("v1", (pilot / "jb/kept").read_text(encoding="utf-8"))
+        self.assertTrue((pilot / "w.lock").is_dir())
+
+        release.write_text("go", encoding="utf-8")
+        out1, err1 = proc1.communicate()
+        self.assertEqual(0, proc1.returncode, out1 + err1)
+        self.assertFalse((pilot / "w.lock").exists())
+
+    def test_sigterm_preserves_lock_and_next_run_falls_back(self):
+        origin, pin = self._create_scanner_origin()
+        repo, _, _, _ = self._create_job_repo("job-term", pin)
+        pilot = self.directory / "pilot"
+        env1, _, _, _ = self._make_env(origin, pilot, "term1")
+        pid_file = self.directory / "child.pid"
+        env1.update({"HOLD_READY": pid_file.as_posix(), "HOLD_FOREVER": "1"})
+        proc = subprocess.Popen([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env1, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def cleanup_child():
+            if pid_file.exists():
+                try:
+                    os.kill(int(pid_file.read_text().strip()), signal.SIGKILL)
+                except OSError:
+                    pass
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+        self.addCleanup(cleanup_child)
+        _wait_for_file(pid_file)
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate()
+        self.assertNotEqual(0, proc.returncode)
+        self.assertTrue((pilot / "w.lock").is_dir())
+
+        env2, _, _, trace2 = self._make_env(origin, pilot, "term2")
+        res2 = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env2, capture_output=True, text=True, check=False)
+        self.assertEqual(0, res2.returncode, res2.stdout + res2.stderr)
+        self.assertIn("stable-full: mode=fallback reason=lock-busy", res2.stdout)
+        self.assertIn("|jb=<unset>|", trace2.read_text(encoding="utf-8"))
+        self.assertTrue((pilot / "w.lock").is_dir())
+
+    def test_safety_refusals_for_symlinks_and_broken_submodules(self):
+        origin, pin = self._create_scanner_origin()
+        repo, _, _, _ = self._create_job_repo("job-safe", pin)
+        target = self.directory / "external-target"
+        target.mkdir()
+        (target / "keep.txt").write_text("do-not-delete", encoding="utf-8")
+
+        for kind in ("pilot-symlink", "work-symlink", "dangling-work"):
+            with self.subTest(kind=kind):
+                pilot = self.directory / f"pilot-{kind}"
+                if kind == "pilot-symlink":
+                    os.symlink(target, pilot)
+                else:
+                    pilot.mkdir()
+                    os.symlink(target if kind == "work-symlink" else self.directory / "missing-target", pilot / "w")
+                env, _, _, trace = self._make_env(origin, pilot, kind)
+                res = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env, capture_output=True, text=True, check=False)
+                self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+                self.assertIn("stable-full: mode=fallback reason=unsafe-pilot-root", res.stdout)
+                self.assertIn("|jb=<unset>|", trace.read_text(encoding="utf-8"))
+                self.assertEqual("do-not-delete", (target / "keep.txt").read_text(encoding="utf-8"))
+
+        pilot_bad = self.directory / "pilot-bad-sub"
+        # Mismatched submodule commit
+        sub_dir = repo / "external/MFTLib"
+        (sub_dir / "lib.txt").write_text("v2\n", encoding="utf-8")
+        _git(sub_dir, "commit", "-q", "-am", "drift")
+        env_m, _, _, trace_m = self._make_env(origin, pilot_bad, "mismatch")
+        res_m = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env_m, capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, res_m.returncode)
+        self.assertFalse((pilot_bad / "w.lock").exists())
+        self.assertFalse(trace_m.exists())
+
+        # Uninitialized submodule (missing .git)
+        shutil.rmtree(sub_dir)
+        sub_dir.mkdir()
+        env_u, _, _, trace_u = self._make_env(origin, pilot_bad, "uninit")
+        res_u = subprocess.run([BASH, "ci/aislop-gate.sh", "stable-full"], cwd=repo, env=env_u, capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, res_u.returncode)
+        self.assertFalse((pilot_bad / "w.lock").exists())
+        self.assertFalse(trace_u.exists())
 
 
 if __name__ == "__main__":

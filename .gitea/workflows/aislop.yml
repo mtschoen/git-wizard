@@ -146,7 +146,7 @@ jobs:
           roslynator --version
           jb inspectcode --help | head -n 1
       - name: Build MFTLib (native Release + Debug, managed Release) (Windows)
-        if: steps.verified.outputs.run_id == '' && runner.os == 'Windows'
+        if: steps.verified.outputs.run_id == '' && runner.os == 'Windows' && github.event_name == 'pull_request'
         shell: bash
         # ci/gates.sh native builds native and both managed assemblies in Release. Only
         # this gate also needs the Debug native library: jb inspectcode's own build pass
@@ -158,7 +158,7 @@ jobs:
           bash ci/gates.sh native
           pwsh -NoProfile -File ci/windows-gates.ps1 native -Configuration Debug
       - name: Build MFTLib (Linux and macOS)
-        if: steps.verified.outputs.run_id == '' && runner.os != 'Windows'
+        if: steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || (runner.os != 'Windows' && github.event_name == 'pull_request'))
         shell: bash
         # Linux builds native and managed Release; macOS builds only the managed
         # assemblies (MFTLib has no macOS native library). The CMake build in
@@ -166,14 +166,14 @@ jobs:
         # CopyMFTLibNativeLinux serves jb's Debug build pass from it.
         run: bash ci/gates.sh native
       - name: Restore (full solution)
-        if: steps.verified.outputs.run_id == ''
+        if: steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')
         shell: bash
         # roslynator cannot load .slnx on .NET 10 and analyzes the restored
         # projects instead, so restore evidence (obj/project.assets.json) must
         # exist before the scan.
         run: bash ci/gates.sh restore
       - name: Build C#-capable aislop (pinned fork commit)
-        if: steps.verified.outputs.run_id == ''
+        if: steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')
         # Cloned outside the workspace so aislop does not scan the fork's own source.
         # From Gitea (canonical, always current), not the github.com mirror (can lag
         # behind by many commits, so a freshly bumped pin can be absent there).
@@ -189,7 +189,7 @@ jobs:
         # instead); a cold clone + install is about a minute with a warm store.
         run: bash ci/aislop-gate.sh prepare
       - name: aislop quality gate
-        if: steps.verified.outputs.run_id == ''
+        if: steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')
         # Sanity-fail if the C# engine did not actually analyze the .cs tree: require
         # a healthy file count alongside the score gate.
         #
@@ -202,3 +202,13 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/aislop-report.json
           AISLOP_TIER: ${{ github.event_name == 'pull_request' && 'pull-request' || 'full' }}
+      # Pilot (issue 1414): macOS and Windows full-tier runs prepare and scan under one
+      # non-waiting stable-checkout lease so InspectCode reuses its kept host cache.
+      # Rollback: remove this step and restore the five step guards above.
+      - name: aislop quality gate (stable checkout)
+        if: steps.verified.outputs.run_id == '' && runner.os != 'Linux' && github.event_name != 'pull_request'
+        shell: bash
+        run: bash ci/aislop-gate.sh stable-full
+        env:
+          REPORT: ${{ runner.temp }}/aislop-report.json
+          AISLOP_TIER: full

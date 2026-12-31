@@ -3,6 +3,7 @@
 import unittest
 from pathlib import Path
 
+import workflow_expressions
 from test_ci_complete_job import load_yaml_module
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +121,52 @@ class AislopWorkflowTests(unittest.TestCase):
             "Select runner-provisioned jb",
         ):
             self.assertNotIn(retired, text)
+
+    def test_stable_checkout_runs_only_for_macos_and_windows_full_tier(self):
+        yaml = load_yaml_module(self)
+        workflow = yaml.safe_load((ROOT / ".gitea/workflows/aislop.yml").read_text(encoding="utf-8"))
+        steps = {step["name"]: step for step in workflow["jobs"]["quality-gate"]["steps"] if "name" in step}
+        stable_name = "aislop quality gate (stable checkout)"
+        self.assertIn(stable_name, steps)
+        stable_step = steps[stable_name]
+        self.assertEqual("bash", stable_step.get("shell"))
+        self.assertEqual("bash ci/aislop-gate.sh stable-full", stable_step.get("run", "").strip())
+        self.assertEqual(
+            {"REPORT": "${{ runner.temp }}/aislop-report.json", "AISLOP_TIER": "full"},
+            stable_step.get("env"),
+        )
+
+        win_build = "Build MFTLib (native Release + Debug, managed Release) (Windows)"
+        unix_build = "Build MFTLib (Linux and macOS)"
+        per_step_shared = (
+            "Restore (full solution)",
+            "Build C#-capable aislop (pinned fork commit)",
+            "aislop quality gate",
+        )
+        all_gate_steps = (win_build, unix_build, *per_step_shared, stable_name)
+
+        for os_name in ("Linux", "macOS", "Windows"):
+            for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+                for verified_id in ("", "12345"):
+                    ctx = {
+                        "runner.os": os_name,
+                        "github.event_name": event,
+                        "steps.verified.outputs.run_id": verified_id,
+                    }
+                    selected = {
+                        name
+                        for name in all_gate_steps
+                        if workflow_expressions.evaluate(steps[name]["if"], ctx)
+                    }
+                    if verified_id:
+                        expected = set()
+                    elif os_name in ("macOS", "Windows") and event != "pull_request":
+                        expected = {stable_name}
+                    else:
+                        build_step = win_build if os_name == "Windows" else unix_build
+                        expected = {build_step, *per_step_shared}
+                    with self.subTest(os=os_name, event=event, verified=verified_id):
+                        self.assertEqual(expected, selected)
 
 
 if __name__ == "__main__":

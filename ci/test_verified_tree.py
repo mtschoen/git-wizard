@@ -348,11 +348,12 @@ class VerifiedTreeTests(unittest.TestCase):
             "Setup MSBuild (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
             "Select runner-provisioned jb, verify roslynator (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
             "Verify runner-provisioned jb and roslynator (Linux and macOS)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
-            "Build MFTLib (native Release + Debug, managed Release) (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows'",
-            "Build MFTLib (Linux and macOS)": "steps.verified.outputs.run_id == '' && runner.os != 'Windows'",
-            "Restore (full solution)": "steps.verified.outputs.run_id == ''",
-            "Build C#-capable aislop (pinned fork commit)": "steps.verified.outputs.run_id == ''",
-            "aislop quality gate": "steps.verified.outputs.run_id == ''",
+            "Build MFTLib (native Release + Debug, managed Release) (Windows)": "steps.verified.outputs.run_id == '' && runner.os == 'Windows' && github.event_name == 'pull_request'",
+            "Build MFTLib (Linux and macOS)": "steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || (runner.os != 'Windows' && github.event_name == 'pull_request'))",
+            "Restore (full solution)": "steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')",
+            "Build C#-capable aislop (pinned fork commit)": "steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')",
+            "aislop quality gate": "steps.verified.outputs.run_id == '' && (runner.os == 'Linux' || github.event_name == 'pull_request')",
+            "aislop quality gate (stable checkout)": "steps.verified.outputs.run_id == '' && runner.os != 'Linux' && github.event_name != 'pull_request'",
         }
         guarded = {
             block.splitlines()[0]: block

@@ -216,6 +216,137 @@ public class RefreshCommitWalkTests
         }
     }
 
+    [Test]
+    public void Refresh_ShallowCloneWithLinkedWorktree_ListsTipCommitAndAuthorWithoutError()
+    {
+        using var workspace = new TempDirectory("gw-shallow-");
+        var (clonePath, tipSha) = CreateShallowClone(workspace.Path, "shallow@example.com");
+        var linkedPath = Path.Combine(workspace.Path, "linked");
+        TempRepoFixture.RunGit(clonePath, "worktree", "add", "-q", "-b", "linked", linkedPath);
+
+        var mainRepository = new GitWizardRepository(clonePath);
+        mainRepository.Refresh();
+        var nestedLinked = mainRepository.Worktrees!.Values.Single()!;
+        var mainRefreshErrors = _errorMessages.ToArray();
+
+        _errorMessages.Clear();
+        // Skip local-only commit counting here so this assertion stays independent of
+        // RefreshLocalOnlyCommits's separate shallow linked-worktree fix (#1450).
+        var standaloneLinked = new GitWizardRepository(linkedPath);
+        standaloneLinked.Refresh(computeLocalCommitCount: false);
+
+        var expectedTip = (tipSha[..7], "commit 1", "shallow@example.com", FirstCommitTime.AddMinutes(1));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(mainRepository.RefreshError, Is.Null);
+            AssertShallowTipInventory(mainRepository, expectedTip);
+            AssertShallowTipInventory(nestedLinked, expectedTip);
+            Assert.That(mainRefreshErrors, Has.None.Contains("author emails").And.None.Contains("recent commits"));
+
+            Assert.That(standaloneLinked.RefreshError, Is.Null);
+            AssertShallowTipInventory(standaloneLinked, expectedTip);
+            Assert.That(_errorMessages, Is.Empty);
+        }
+    }
+
+    [Test]
+    public void FusedWalk_ShallowLinkedCheckoutsWithDistinctHeads_StartsFromEachCheckoutHead()
+    {
+        using var workspace = new TempDirectory("gw-shallow-heads-");
+        var (clonePath, shallowTipSha) = CreateShallowClone(workspace.Path, "shallow@example.com");
+
+        var linkedBranchPath = Path.Combine(workspace.Path, "linked-branch");
+        TempRepoFixture.RunGit(clonePath, "worktree", "add", "-q", "-b", "linked", linkedBranchPath);
+        var linkedDetachedPath = Path.Combine(workspace.Path, "linked-detached");
+        TempRepoFixture.RunGit(clonePath, "worktree", "add", "-q", "--detach", linkedDetachedPath);
+
+        var mainCommitSha = CommitSingle(clonePath, "main-only", "main-only@example.com", FirstCommitTime.AddMinutes(10));
+        var linkedCommitSha = CommitSingle(linkedBranchPath, "linked-only", "linked-only@example.com", FirstCommitTime.AddMinutes(11));
+        var detachedCommitSha = CommitSingle(linkedDetachedPath, "detached-only", "detached-only@example.com", FirstCommitTime.AddMinutes(12));
+
+        var mainRepository = RunFusedWalk(clonePath);
+        var linkedRepository = RunFusedWalk(linkedBranchPath);
+        var detachedRepository = RunFusedWalk(linkedDetachedPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(mainRepository.RecentCommits!.Select(commit => commit.Hash),
+                Is.EqualTo([mainCommitSha[..7], shallowTipSha[..7]]));
+            Assert.That(mainRepository.AuthorEmails,
+                Is.EquivalentTo(["main-only@example.com", "shallow@example.com"]));
+
+            Assert.That(linkedRepository.RecentCommits!.Select(commit => commit.Hash),
+                Is.EqualTo([linkedCommitSha[..7], shallowTipSha[..7]]));
+            Assert.That(linkedRepository.AuthorEmails,
+                Is.EquivalentTo(["linked-only@example.com", "shallow@example.com"]));
+
+            Assert.That(detachedRepository.RecentCommits!.Select(commit => commit.Hash),
+                Is.EqualTo([detachedCommitSha[..7], shallowTipSha[..7]]));
+            Assert.That(detachedRepository.AuthorEmails,
+                Is.EquivalentTo(["detached-only@example.com", "shallow@example.com"]));
+
+            Assert.That(_errorMessages, Is.Empty);
+        }
+    }
+
+    [Test]
+    public void FusedWalk_ShallowLinkedOrphanWorktree_LeavesBothResultsEmpty()
+    {
+        using var workspace = new TempDirectory("gw-shallow-orphan-");
+        var (clonePath, _) = CreateShallowClone(workspace.Path, "shallow@example.com");
+        var orphanPath = Path.Combine(workspace.Path, "orphan");
+        TempRepoFixture.RunGit(clonePath, "worktree", "add", "-q", "--detach", orphanPath);
+        TempRepoFixture.RunGit(orphanPath, "checkout", "-q", "--orphan", "unborn");
+
+        var orphanRepository = RunFusedWalk(orphanPath);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(orphanRepository.AuthorEmails, Is.Not.Null.And.Empty);
+            Assert.That(orphanRepository.RecentCommits, Is.Not.Null.And.Empty);
+            Assert.That(_errorMessages, Is.Empty);
+        }
+    }
+
+    static void AssertShallowTipInventory(GitWizardRepository repository,
+        (string Hash, string Message, string AuthorEmail, DateTimeOffset Date) expectedTip)
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(repository.AuthorEmails, Is.EquivalentTo([expectedTip.AuthorEmail]));
+            Assert.That(repository.RecentCommits!.Select(commit =>
+                (commit.Hash, commit.Message, commit.AuthorEmail, commit.Date)), Is.EqualTo([expectedTip]));
+        }
+    }
+
+    static GitWizardRepository RunFusedWalk(string path)
+    {
+        var repository = new GitWizardRepository(path);
+        using var handle = new Repository(path);
+        repository.RefreshAuthorEmailsAndRecentCommits(handle);
+        return repository;
+    }
+
+    static (string ClonePath, string TipSha) CreateShallowClone(string workspacePath, string tipAuthorEmail)
+    {
+        var originPath = Path.Combine(workspacePath, "origin");
+        Repository.Init(originPath);
+        var shas = CommitLinearHistory(originPath, 2,
+            index => index == 0 ? "parent@example.com" : tipAuthorEmail);
+
+        var clonePath = Path.Combine(workspacePath, "clone");
+        var originUri = new Uri(originPath).AbsoluteUri;
+        TempRepoFixture.RunGit(workspacePath, "clone", "-q", "--depth=1", originUri, clonePath);
+        return (clonePath, shas[1]);
+    }
+
+    static string CommitSingle(string path, string message, string email, DateTimeOffset commitTime)
+    {
+        using var repository = new Repository(path);
+        var signature = new Signature("Test", email, commitTime);
+        return repository.Commit(message, signature, signature, new CommitOptions { AllowEmptyCommit = true }).Sha;
+    }
+
     static List<string> CommitLinearHistory(string path, int count, Func<int, string> emailForIndex,
         Func<int, DateTimeOffset>? timeForIndex = null)
     {

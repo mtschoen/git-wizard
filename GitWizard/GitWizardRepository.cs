@@ -371,19 +371,28 @@ public partial class GitWizardRepository
         var recentCommits = new List<GitWizardCommitInfo>(RecentCommitLimit);
         try
         {
-            var filter = new CommitFilter { SortBy = CommitSortStrategies.None };
-            foreach (var commit in repository.Commits.QueryBy(filter).Take(AuthorEmailCommitLimit))
+            var headTip = repository.Head.Tip;
+            if (headTip != null)
             {
-                authorEmails.Add(commit.Author.Email);
-                if (recentCommits.Count < RecentCommitLimit)
+                using var commonHistory = SharedGitDirectories.OpenCommonHistoryIfShallow(repository);
+                var filter = new CommitFilter
                 {
-                    recentCommits.Add(new GitWizardCommitInfo
+                    SortBy = CommitSortStrategies.None,
+                    IncludeReachableFrom = headTip.Id
+                };
+                foreach (var commit in (commonHistory ?? repository).Commits.QueryBy(filter).Take(AuthorEmailCommitLimit))
+                {
+                    authorEmails.Add(commit.Author.Email);
+                    if (recentCommits.Count < RecentCommitLimit)
                     {
-                        Hash = commit.Sha[..7],
-                        Message = commit.MessageShort,
-                        Date = commit.Author.When,
-                        AuthorEmail = commit.Author.Email
-                    });
+                        recentCommits.Add(new GitWizardCommitInfo
+                        {
+                            Hash = commit.Sha[..7],
+                            Message = commit.MessageShort,
+                            Date = commit.Author.When,
+                            AuthorEmail = commit.Author.Email
+                        });
+                    }
                 }
             }
 

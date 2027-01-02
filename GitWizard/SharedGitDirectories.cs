@@ -73,4 +73,14 @@ static class SharedGitDirectories
         var configPath = Path.Combine(ResolveCommonDirectory(repository).Path, "config");
         return File.Exists(configPath) ? Configuration.BuildFrom(configPath) : null;
     }
+
+    internal static Repository? OpenCommonHistoryIfShallow(Repository repository)
+    {
+        // LibGit2Sharp does not read <commondir>/shallow through a linked worktree handle, so
+        // walking commits on that handle fails with NotFoundException at the shallow boundary.
+        var (commonDirectory, isMain) = ResolveCommonDirectory(repository);
+        return !isMain && File.Exists(Path.Combine(commonDirectory, "shallow"))
+            ? new Repository(commonDirectory)
+            : null;
+    }
 }

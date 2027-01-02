@@ -97,6 +97,7 @@ sealed class RunConfigurationTests
             Assert.That(parsed.Minified, Is.False);
             Assert.That(parsed.AllBranches, Is.False);
             Assert.That(parsed.NoLocalCommitCount, Is.False);
+            Assert.That(parsed.NoWorktrees, Is.False);
             Assert.That(parsed.FilterPattern, Is.Null);
             Assert.That(parsed.PathsArgument, Is.Null);
             Assert.That(parsed.SavePath, Is.Null);
@@ -118,6 +119,7 @@ sealed class RunConfigurationTests
     [TestCase("--delete-all-local-files", nameof(RunConfiguration.DeleteAllLocalFiles), true)]
     [TestCase("--all-branches", nameof(RunConfiguration.AllBranches), true)]
     [TestCase("--no-local-commit-count", nameof(RunConfiguration.NoLocalCommitCount), true)]
+    [TestCase("--no-worktrees", nameof(RunConfiguration.NoWorktrees), true)]
     [TestCase("-v", "VerboseMode", true)]
     [TestCase("--verbose", "VerboseMode", true)]
     [TestCase("-s", "SilentMode", true)]
@@ -139,6 +141,7 @@ sealed class RunConfigurationTests
             nameof(RunConfiguration.DeleteAllLocalFiles) => parsed.DeleteAllLocalFiles,
             nameof(RunConfiguration.AllBranches) => parsed.AllBranches,
             nameof(RunConfiguration.NoLocalCommitCount) => parsed.NoLocalCommitCount,
+            nameof(RunConfiguration.NoWorktrees) => parsed.NoWorktrees,
             "VerboseMode" => GitWizardLog.VerboseMode,
             "SilentMode" => GitWizardLog.SilentMode,
             _ => throw new ArgumentOutOfRangeException(nameof(member), member, null)

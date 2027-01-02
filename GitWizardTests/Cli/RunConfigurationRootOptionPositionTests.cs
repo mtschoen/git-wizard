@@ -63,7 +63,7 @@ sealed class RunConfigurationRootOptionPositionTests
         string[] flags =
         [
             "--rebuild-report", "--no-refresh", "--rebuild-repo-list", "--rebuild-all", "--setup-defender",
-            "--scan-only", "--no-local-commit-count", "--json", "--sweep", "--merge", "--clear-cache",
+            "--scan-only", "--no-local-commit-count", "--no-worktrees", "--json", "--sweep", "--merge", "--clear-cache",
             "--clear-index-cache", "--index-cache-status", "--delete-all-local-files", "--db-size",
             "--all-branches", "--watch"
         ];

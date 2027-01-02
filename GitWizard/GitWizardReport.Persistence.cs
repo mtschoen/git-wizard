@@ -22,7 +22,13 @@ public partial class GitWizardReport
         // Replace only the refreshed repos; retain the other fields on existing entries.
         foreach (var kvp in refreshed.Repositories)
         {
-            repositories[kvp.Key] = JsonSerializer.SerializeToNode(kvp.Value, SerializerOptions);
+            var entry = JsonSerializer.SerializeToNode(kvp.Value, SerializerOptions);
+            if (refreshed._skippedWorktrees)
+            {
+                KeepStoredWorktrees(repositories[kvp.Key], entry);
+            }
+
+            repositories[kvp.Key] = entry;
         }
 
         root[nameof(Repositories)] = OrderPropertiesOrdinally(repositories);

@@ -132,6 +132,7 @@ public static partial class Program
                 FetchPrompting = FetchPrompting.NonInteractive,
                 AllBranches = runConfiguration.AllBranches,
                 ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount,
+                SkipWorktrees = runConfiguration.NoWorktrees,
                 DiscoveryCoordinator = coordinator,
                 DiscoveryPurpose = runConfiguration.RebuildRepositoryList ? DiscoveryPurpose.Rebuild : DiscoveryPurpose.Ordinary,
                 AllowRepositoryList = !runConfiguration.RebuildRepositoryList
@@ -146,7 +147,8 @@ public static partial class Program
             FetchRemotes = runConfiguration.Fetch,
             FetchPrompting = FetchPrompting.NonInteractive,
             AllBranches = runConfiguration.AllBranches,
-            ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount
+            ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount,
+            SkipWorktrees = runConfiguration.NoWorktrees
         };
         return GitWizardReport.GenerateReportAsync(configuration, explicitPaths, updateHandler, explicitOptions);
     }
@@ -264,7 +266,8 @@ public static partial class Program
             FetchRemotes = runConfiguration.Fetch,
             FetchPrompting = FetchPrompting.NonInteractive,
             AllBranches = runConfiguration.AllBranches,
-            ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount
+            ComputeLocalCommitCount = !runConfiguration.NoLocalCommitCount,
+            SkipWorktrees = runConfiguration.NoWorktrees
         };
         await GitWizardReport.MergeIntoFileAsync(savePath, configuration, explicitPaths, updateHandler,
             mergeOptions, cancellationToken).ConfigureAwait(false);

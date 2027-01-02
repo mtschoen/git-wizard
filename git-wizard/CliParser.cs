@@ -125,6 +125,7 @@ static partial class CliParser
         CommandOption ScanOnly,
         CommandOption NoMft,
         CommandOption NoLocalCommitCount,
+        CommandOption NoWorktrees,
         CommandOption Json,
         CommandOption Sweep,
         CommandOption Merge,
@@ -155,6 +156,7 @@ static partial class CliParser
         var scanOnlyOption = app.Option("--scan-only", "Print discovered repository paths (one per line) and exit without refreshing", CommandOptionType.NoValue);
         var noMftOption = app.Option("--no-mft", "Use uncached directory-walk indexes (WalkOnly), without MFT scanning, elevation, or NTFS journal watch", CommandOptionType.NoValue);
         var noLocalCommitCountOption = app.Option("--no-local-commit-count", "Skip the expensive walk that counts local commits absent from every remote-tracking branch in each repository refresh", CommandOptionType.NoValue);
+        var noWorktreesOption = app.Option("--no-worktrees", "Do not enumerate or refresh linked worktrees of the repositories in a report or --merge; stored worktree entries in the cached report and the --merge target are kept", CommandOptionType.NoValue);
         var jsonOption = app.Option("--json", "Print the ordinary report as strict JSON", CommandOptionType.NoValue);
         var sweepOption = app.Option("--sweep", "Output automation-focused JSON: tracked dirty files, branches with commits absent from all remote-tracking refs, and stash counts", CommandOptionType.NoValue);
         var mergeOption = app.Option("--merge", "Targeted single-repo refresh: merge the repos named by --paths into the existing report at --save-path (insert/update those entries, leave all others intact), then write back atomically. Requires --paths and --save-path.", CommandOptionType.NoValue);
@@ -190,6 +192,7 @@ static partial class CliParser
             scanOnlyOption,
             noMftOption,
             noLocalCommitCountOption,
+            noWorktreesOption,
             jsonOption,
             sweepOption,
             mergeOption,
@@ -268,6 +271,7 @@ static partial class CliParser
             CustomConfigurationPath = configPath,
             AllBranches = options.AllBranches.HasValue(),
             NoLocalCommitCount = options.NoLocalCommitCount.HasValue(),
+            NoWorktrees = options.NoWorktrees.HasValue(),
             HasParseError = hasError,
             Silent = options.Silent.HasValue()
         };

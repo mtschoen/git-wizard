@@ -154,6 +154,7 @@ public partial class GitWizardRepository
     /// </summary>
     internal TimeProvider RefreshClock { get; set; } = TimeProvider.System;
     RepositoryRefreshOutcome _refreshOutcome;
+    bool _skipWorktrees;
 
     [JsonConstructor]
     internal GitWizardRepository() { }
@@ -231,6 +232,7 @@ public partial class GitWizardRepository
             }
 
             _fetchSession = fetchRemotes ? sizeContext.Fetch ?? new FetchSession(FetchPrompting.Interactive) : null;
+            _skipWorktrees = sizeContext.SkipWorktrees;
             FetchAndDateRemotes(WorkingDirectory);
 
             using var repository = new Repository(WorkingDirectory);
@@ -291,7 +293,7 @@ public partial class GitWizardRepository
         SplitRepositoryIndex? splitIndex = null;
         Step(() => refreshedSubmoduleKeys = RefreshSubmodules(updateHandler, repository, workingDirectory, out splitIndex, cancellationToken));
         Step(() => CheckSubmoduleHealth(repository, workingDirectory, splitIndex));
-        if (!IsWorktree)
+        if (!IsWorktree && !_skipWorktrees)
         {
             Step(() => RefreshWorktrees(updateHandler, repository, cancellationToken));
         }

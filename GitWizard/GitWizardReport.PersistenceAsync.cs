@@ -27,7 +27,7 @@ public partial class GitWizardReport
     /// <param name="repositoryPaths">The repository paths to refresh and upsert.</param>
     /// <param name="updateHandler">Optional handler for progress updates.</param>
     /// <param name="options">Refresh flags for the supplied repos; a merge reads <c>FetchRemotes</c>,
-    /// <c>AllBranches</c> and <c>ComputeLocalCommitCount</c>.</param>
+    /// <c>AllBranches</c>, <c>ComputeLocalCommitCount</c> and <c>SkipWorktrees</c>.</param>
     /// <param name="cancellationToken">Cancels the read, refresh wait and write.</param>
     /// <returns>The merged report (also written to <paramref name="savePath"/>).</returns>
     public static async Task<GitWizardReport> MergeIntoFileAsync(string savePath, GitWizardConfiguration configuration,
@@ -132,16 +132,26 @@ public partial class GitWizardReport
         cancellationToken.ThrowIfCancellationRequested();
         SchemaVersion = CurrentSchemaVersion;
         var snapshot = CreateSerializationNode();
-        return SaveCoreAsync(path, snapshot, cancellationToken);
+        return SaveCoreAsync(path, snapshot, _skippedWorktrees, cancellationToken);
     }
 
-    static async Task SaveCoreAsync(string path, JsonObject snapshot, CancellationToken cancellationToken)
+    static async Task SaveCoreAsync(string path, JsonObject snapshot, bool skippedWorktrees,
+        CancellationToken cancellationToken)
     {
+        var isCachedReport = global::GitWizard.SearchPaths.PathComparer.Equals(
+            Path.GetFullPath(path), Path.GetFullPath(GetCachedReportPath()));
+
+        // The cache outlives this run, so a run that did not look at worktrees keeps what it holds.
+        if (skippedWorktrees && isCachedReport)
+        {
+            var stored = await ReadJsonObjectFromFileAsync(path, cancellationToken).ConfigureAwait(false);
+            KeepStoredWorktreesOfEach(stored?[nameof(Repositories)], snapshot[nameof(Repositories)]);
+        }
+
         await WriteAtomicAsync(path,
             (stream, token) => WriteSerializationNodeAsync(stream, snapshot, token),
             cancellationToken).ConfigureAwait(false);
-        if (global::GitWizard.SearchPaths.PathComparer.Equals(
-                Path.GetFullPath(path), Path.GetFullPath(GetCachedReportPath())))
+        if (isCachedReport)
         {
             ResetCachedReport();
         }

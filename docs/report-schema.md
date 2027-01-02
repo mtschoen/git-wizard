@@ -146,6 +146,13 @@ A linked worktree that discovery finds under a search path has its own entry in
 separator. The main repository's `Worktrees` map is the list of the repository's linked
 worktrees; a linked worktree has no map of its own.
 
+With `--no-worktrees` the refresh does not look at linked worktrees: the printed report and
+a `--save-path` file have no `Worktrees` maps, and the exit code and health findings do not
+cover them. The cached report (`~/.GitWizard/report.json`, also when named as `--save-path`)
+and a `--merge` target outlive the run, so there each rewritten entry keeps the `Worktrees`
+map already stored for it, submodules included. Such a map dates from the last run that
+refreshed worktrees.
+
 Stashes belong to the shared git directory and are counted only on the main repository
 (main checkout or bare repository). When that main repository is not in the report
 (for example, outside the search paths or excluded), no entry counts them. Branch fields

@@ -150,6 +150,11 @@ sealed record RunConfiguration
     public bool NoLocalCommitCount { get; init; }
 
     /// <summary>
+    /// A report or --merge leaves linked worktrees alone (--no-worktrees).
+    /// </summary>
+    public bool NoWorktrees { get; init; }
+
+    /// <summary>
     /// True if CLI parsing encountered validation errors (e.g., --save-path with
     /// nonexistent parent directory, --config-path pointing to a missing file).
     /// </summary>

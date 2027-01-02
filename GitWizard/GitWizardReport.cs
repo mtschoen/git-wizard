@@ -306,7 +306,8 @@ public partial class GitWizardReport : IAsyncDisposable
         return new RepositoryRefreshContext(updateHandler, options.FetchRemotes, options.DeepRefresh,
             options.AllBranches, options.ComputeLocalCommitCount, probeCache)
         {
-            Fetch = new FetchSession(options.FetchPrompting)
+            Fetch = new FetchSession(options.FetchPrompting),
+            SkipWorktrees = options.SkipWorktrees
         };
     }
 
@@ -316,6 +317,7 @@ public partial class GitWizardReport : IAsyncDisposable
         var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
         var probeCache = refreshContext.ProbeCache;
         probeCache.DropMissingPaths();
+        _skippedWorktrees = refreshContext.SkipWorktrees;
         var validPaths = OrderPathsForRefresh(PruneDeletedRepositories(repositoryPaths));
         var updateHandler = refreshContext.UpdateHandler;
 

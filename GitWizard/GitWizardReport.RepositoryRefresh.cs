@@ -14,6 +14,7 @@ public partial class GitWizardReport
     {
         internal RefreshSizeTally SizeTally { get; } = new();
         internal FetchSession Fetch { get; init; } = new(FetchPrompting.Interactive);
+        internal bool SkipWorktrees { get; init; }
     }
 
     // Missing directories can be transiently unmounted and remain separate in DeletedPaths.
@@ -94,7 +95,8 @@ public partial class GitWizardReport
         using var cancellationTokenSource = new CancellationTokenSource(RefreshTimeout, repository.RefreshClock);
         var refreshOutcome = repository.RefreshWithOutcome(context.UpdateHandler, context.FetchRemotes,
             context.DeepRefresh, context.AllBranches, context.ComputeLocalCommitCount,
-            new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token, context.Fetch));
+            new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token, context.Fetch,
+                context.SkipWorktrees));
         repository.WithdrawIndexedSize();
         if (refreshOutcome == RepositoryRefreshOutcome.NonRepository)
         {

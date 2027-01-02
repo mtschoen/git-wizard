@@ -91,6 +91,7 @@ function Get-MatrixRows {
         @{ Name = 'report-json-minified'; Arguments = @('--no-mft', '--json', '--minified', '--filter', 'clean'); Contains = @('"Repositories":{'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'report-json-all-branches'; Arguments = @('--no-mft', '--json', '--minified', '--all-branches', '--filter', 'prunable'); ExitCode = 1; Contains = @('"BranchScope":"all"') }
         @{ Name = 'report-json-no-local-commit-count'; Arguments = @('--no-mft', '--json', '--minified', '--no-local-commit-count', '--filter', 'clean'); Contains = @('"BranchScope":"actionable"') }
+        @{ Name = 'report-no-worktrees'; Arguments = @('--no-mft', '--json', '--minified', '--no-worktrees', '--filter', 'clean'); Contains = @('"Repositories":{'); NotContains = @('"Worktrees"'); Verify = (New-MatrixJsonCheck) }
         @{ Name = 'report-print-minified-refused'; Arguments = @('--no-mft', '--print-minified'); ExitCode = 2; Contains = @('Specify --help'); Probe = $true }
         @{ Name = 'report-minified-without-json-refused'; Arguments = @('--no-mft', '--minified'); ExitCode = 2; Contains = @('--json --minified'); Probe = $true }
         @{ Name = 'report-paths'; Arguments = @('--no-mft', '--paths', '{clean}'); Contains = @('Repositories: 1') }

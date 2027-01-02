@@ -17,23 +17,16 @@ public partial class GitWizardRepository
     /// </summary>
     internal int BranchDivergenceComputationsForTesting { get; private set; }
 
-    static Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry>? IndexBranchDivergenceCache(
-        Repository repository, List<BranchDivergenceCacheEntry>? entries)
+    static Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry> IndexBranchDivergenceCache(
+        bool isShallow, IReadOnlyList<BranchDivergenceCacheEntry>? entries, IReadOnlyList<BranchDivergenceCacheEntry>? sharedEntries)
     {
-        if (repository.Info.IsShallow)
-        {
-            return null;
-        }
-
         var indexed = new Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry>();
-        if (entries == null)
+        if (!isShallow)
         {
-            return indexed;
-        }
-
-        foreach (var entry in entries)
-        {
-            indexed[entry.Key] = entry;
+            foreach (var entry in (entries ?? []).Concat(sharedEntries ?? []))
+            {
+                indexed[entry.Key] = entry;
+            }
         }
 
         return indexed;
@@ -44,13 +37,8 @@ public partial class GitWizardRepository
         Commit branchTip,
         Commit? comparisonTip,
         Commit? baseTip,
-        Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry>? cache)
+        Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry> cache)
     {
-        if (cache == null)
-        {
-            return ComputeBranchDivergenceEntry(repository, branchTip, comparisonTip, baseTip);
-        }
-
         var key = (branchTip.Sha, comparisonTip?.Sha, baseTip?.Sha);
         if (!cache.TryGetValue(key, out var entry))
         {
@@ -100,71 +88,84 @@ public partial class GitWizardRepository
     /// every local commit counts (a brand-new repo is all-local).
     /// </summary>
     /// <param name="repository">The repository to scan.</param>
-    internal void RefreshLocalOnlyCommits(Repository repository)
+    /// <param name="history">The repository handle that sees the common shallow boundary.</param>
+    /// <param name="shared">This refresh's slot for the common Git directory, if it has siblings.</param>
+    /// <param name="cancellationToken">The token for the current checkout.</param>
+    internal void RefreshLocalOnlyCommits(Repository repository, Repository? history = null,
+        CommonRepositoryRefreshCache.Slot? shared = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (shared?.Gate ?? _refreshGate)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var headTip = repository.Head.Tip;
+                if (shared?.LocalCommits is { } snapshot && snapshot.DeletedOnRemote == _deletedOnRemote
+                    && (!IsDetachedHead || headTip == null || snapshot.LocalTips.Contains(headTip.Sha)))
+                {
+                    LocalCommitCount = snapshot.Count;
+                    LocalOnlyCommits = snapshot.Count > 0;
+                    _localOnlyTipShas = snapshot.LocalOnlyTips;
+                    return;
+                }
+
+                var computed = CountLocalOnlyCommits(repository, history ?? repository, headTip, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (shared != null && (!IsDetachedHead || headTip == null || computed.LocalTips.Contains(headTip.Sha)))
+                {
+                    shared.LocalCommits = computed;
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _localOnlyTipShas = null;
+                LogRepositoryException(exception, $"Exception counting local-only commits for {WorkingDirectory}");
+            }
+        }
+    }
+
+    CommonRepositoryRefreshCache.LocalCommitSnapshot CountLocalOnlyCommits(Repository repository, Repository history,
+        Commit? headTip, CancellationToken cancellationToken)
     {
         LocalOnlyCommits = false;
         LocalCommitCount = 0;
 
-        try
-        {
-            var localTips = repository.Branches
-                .Where(branch => !branch.IsRemote)
-                .Select(branch => branch.Tip)
-                .Where(tip => tip != null)
-                .ToList();
-            var localTipShas = localTips.Select(tip => tip.Sha).ToHashSet(StringComparer.Ordinal);
-            _localOnlyTipShas = new HashSet<string>(StringComparer.Ordinal);
+        var localTips = repository.Branches
+            .Where(branch => !branch.IsRemote)
+            .Select(branch => branch.Tip)
+            .Where(tip => tip != null)
+            .ToList();
+        var localTipShas = localTips.Select(tip => tip.Sha).ToHashSet(StringComparer.Ordinal);
+        var localOnlyTipShas = new HashSet<string>(StringComparer.Ordinal);
 
-            // An attached HEAD repeats a branch tip, which the walk visits once.
-            var walkTips = repository.Head.Tip is { } headTip ? [.. localTips, headTip] : localTips;
-            if (walkTips.Count == 0)
+        // An attached HEAD repeats a branch tip, which the walk visits once.
+        var walkTips = headTip != null ? [.. localTips, headTip] : localTips;
+        var filter = new CommitFilter { IncludeReachableFrom = walkTips };
+
+        var remoteTips = RemoteTips(repository);
+        if (remoteTips.Count > 0)
+        {
+            filter.ExcludeReachableFrom = remoteTips;
+        }
+
+        // A branch has unpushed commits exactly when its tip is one of them (a tip
+        // reachable from a remote ref makes its whole history reachable too), so the walk
+        // that counts commits also identifies local-only branches at no extra cost.
+        IEnumerable<Commit> unpushedCommits = walkTips.Count == 0 ? [] : history.Commits.QueryBy(filter);
+        foreach (var commit in unpushedCommits)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            LocalCommitCount++;
+            if (localTipShas.Contains(commit.Sha))
             {
-                return;
+                localOnlyTipShas.Add(commit.Sha);
             }
-
-            var filter = new CommitFilter { IncludeReachableFrom = walkTips };
-
-            var remoteTips = RemoteTips(repository);
-            if (remoteTips.Count > 0)
-            {
-                filter.ExcludeReachableFrom = remoteTips;
-            }
-
-            // A branch has unpushed commits exactly when its tip is one of them (a tip
-            // reachable from a remote ref makes its whole history reachable too), so the walk
-            // that counts commits also identifies local-only branches at no extra cost.
-            foreach (var commit in repository.Commits.QueryBy(filter))
-            {
-                LocalCommitCount++;
-                if (localTipShas.Contains(commit.Sha))
-                {
-                    _localOnlyTipShas.Add(commit.Sha);
-                }
-            }
-
-            LocalOnlyCommits = LocalCommitCount > 0;
-        }
-        catch (Exception exception)
-        {
-            _localOnlyTipShas = null;
-            LogRepositoryException(exception, $"Exception counting local-only commits for {WorkingDirectory}");
-        }
-    }
-
-    internal void RefreshBranchDivergence(Repository repository, bool allBranches)
-    {
-        Branch? baseBranch = null;
-        try
-        {
-            baseBranch = BaseBranchResolver.Resolve(repository, IsStillOnRemote);
-            CollectBranches(repository, allBranches, baseBranch);
-        }
-        catch (Exception exception)
-        {
-            LogRepositoryException(exception, $"Exception collecting branches for {WorkingDirectory}");
         }
 
-        RefreshStashes(repository, baseBranch?.Tip);
+        LocalOnlyCommits = LocalCommitCount > 0;
+        _localOnlyTipShas = localOnlyTipShas;
+        return new CommonRepositoryRefreshCache.LocalCommitSnapshot(_deletedOnRemote, LocalCommitCount, localTipShas, localOnlyTipShas);
     }
 
     /// <summary>

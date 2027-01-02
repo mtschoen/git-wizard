@@ -453,7 +453,7 @@ public class GitWizardSubmodulePendingChangesTests
                 throw new InvalidOperationException("child refresh failed");
             }
 
-            if (phase == 4)
+            if (phase == 3)
             {
                 File.WriteAllText(indexPath, new string('x', 128));
             }

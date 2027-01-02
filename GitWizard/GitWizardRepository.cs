@@ -89,7 +89,7 @@ public partial class GitWizardRepository
     /// <see cref="RefreshLocalOnlyCommits"/> for the branch phase. Null when that phase was
     /// skipped. A field, so it is never serialized.
     /// </summary>
-    HashSet<string>? _localOnlyTipShas;
+    IReadOnlySet<string>? _localOnlyTipShas;
 
     /// <summary>Commits on the current branch's upstream not reachable from the current branch - i.e. how far behind the remote this checkout is. 0 when there is no upstream. See <see cref="BranchInfo.BehindDefault"/> for the unrelated local-default comparison.</summary>
     [JsonInclude] public int BehindRemoteCount { get; internal set; }
@@ -236,8 +236,6 @@ public partial class GitWizardRepository
             FetchAndDateRemotes(WorkingDirectory);
 
             using var repository = new Repository(WorkingDirectory);
-            // Discovery lists a linked worktree as a path of its own, so the checkout itself says what it is.
-            IsWorktree = !SharedGitDirectories.ResolveCommonDirectory(repository).IsMain;
             IsRefreshing = true;
             RefreshError = null;
             RunRefreshPhases(updateHandler, repository, deepRefresh, allBranches, computeLocalCommitCount, sizeContext);
@@ -288,19 +286,19 @@ public partial class GitWizardRepository
     {
         var cancellationToken = sizeContext.CancellationToken;
         var workingDirectory = WorkingDirectory ?? string.Empty;
+        // Discovery can list linked worktrees as top-level paths.
+        var (commonDirectory, isMain) = SharedGitDirectories.ResolveCommonDirectory(repository);
+        IsWorktree = !isMain;
+        var refreshWorktrees = !IsWorktree && !_skipWorktrees;
+        var sharedBranches = sizeContext.SharedBranches ?? (refreshWorktrees ? new CommonRepositoryRefreshCache() : null);
+        var shared = Directory.Exists(Path.Combine(commonDirectory, "worktrees"))
+            ? sharedBranches?.GetSlot(commonDirectory)
+            : null;
         var phaseIndex = 0;
         HashSet<string> refreshedSubmoduleKeys = [];
         SplitRepositoryIndex? splitIndex = null;
-        Step(() => refreshedSubmoduleKeys = RefreshSubmodules(updateHandler, repository, workingDirectory, out splitIndex, cancellationToken));
+        Step(() => refreshedSubmoduleKeys = RefreshSubmodules(updateHandler, repository, workingDirectory, out splitIndex, sharedBranches, cancellationToken));
         Step(() => CheckSubmoduleHealth(repository, workingDirectory, splitIndex));
-        if (!IsWorktree && !_skipWorktrees)
-        {
-            Step(() => RefreshWorktrees(updateHandler, repository, cancellationToken));
-        }
-        else
-        {
-            Worktrees = null;
-        }
 
         Step(() => RefreshHeadInfo(repository));
         Step(() =>
@@ -309,49 +307,55 @@ public partial class GitWizardRepository
             AddModifiedSubmodulesToPendingChanges(repository, refreshedSubmoduleKeys);
         });
         Step(() => RefreshRemoteUrls(repository.Network.Remotes.Select(remote => remote.Url)));
+        // libgit2 looks for the shallow boundary in the opened checkout's git directory.
+        // For a linked checkout the boundary lives in the common directory.
+        using var commonHistory = IsWorktree && File.Exists(Path.Combine(commonDirectory, "shallow"))
+            ? new Repository(commonDirectory)
+            : null;
         _localOnlyTipShas = null;
         if (computeLocalCommitCount)
         {
-            Step(() => RefreshLocalOnlyCommits(repository));
+            BeginStep();
+            RefreshLocalOnlyCommits(repository, commonHistory, shared, cancellationToken);
+        }
+        else
+        {
+            LocalCommitCount = 0;
+            LocalOnlyCommits = false;
         }
 
-        Step(() => RefreshBranchDivergence(repository, allBranches));
+        BeginStep();
+        RefreshBranchDivergence(repository, allBranches, commonHistory, shared, sizeContext.IsNestedWorktreeRefresh, cancellationToken);
         Step(() =>
         {
             RefreshRemoteDivergence(repository);
             RefreshPublishReadiness(repository);
         });
         Step(() => RefreshAuthorEmailsAndRecentCommits(repository));
-        PhaseObserverForTesting?.Invoke(phaseIndex);
-        cancellationToken.ThrowIfCancellationRequested();
-        RefreshSizeOnDisk(workingDirectory, sizeContext.SizeTally);
+        Step(() => RefreshSizeOnDisk(workingDirectory, sizeContext.SizeTally));
+        if (refreshWorktrees)
+        {
+            Step(() => RefreshWorktrees(updateHandler, repository, allBranches, computeLocalCommitCount, sharedBranches, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        else
+        {
+            Worktrees = null;
+        }
+
         return;
 
         void Step(Action action)
         {
-            PhaseObserverForTesting?.Invoke(phaseIndex++);
-            cancellationToken.ThrowIfCancellationRequested();
+            BeginStep();
             action();
         }
-    }
 
-    void RefreshHeadInfo(Repository repository)
-    {
-        CurrentBranch = repository.Head.FriendlyName;
-        IsDetachedHead = repository.Head.Reference is not SymbolicReference;
-        if (IsDetachedHead)
+        void BeginStep()
         {
-            FindMatchingBranch(repository);
+            PhaseObserverForTesting?.Invoke(phaseIndex++);
+            cancellationToken.ThrowIfCancellationRequested();
         }
-        else
-        {
-            MatchingBranchName = null;
-        }
-
-        LastCommitDate = repository.Head.Tip?.Author.When;
-        DaysSinceLastCommit = LastCommitDate is { } commitDate
-            ? (int)(RefreshClock.GetLocalNow() - commitDate).TotalDays
-            : null;
     }
 
     internal void RefreshRemoteUrls(IEnumerable<string> urls)

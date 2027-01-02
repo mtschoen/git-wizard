@@ -46,6 +46,25 @@ public partial class GitWizardRepository
         return result.Succeeded;
     }
 
+    void RefreshHeadInfo(Repository repository)
+    {
+        CurrentBranch = repository.Head.FriendlyName;
+        IsDetachedHead = repository.Head.Reference is not SymbolicReference;
+        if (IsDetachedHead)
+        {
+            FindMatchingBranch(repository);
+        }
+        else
+        {
+            MatchingBranchName = null;
+        }
+
+        LastCommitDate = repository.Head.Tip?.Author.When;
+        DaysSinceLastCommit = LastCommitDate is { } commitDate
+            ? (int)(RefreshClock.GetLocalNow() - commitDate).TotalDays
+            : null;
+    }
+
     void FindMatchingBranch(Repository repository)
     {
         MatchingBranchName = null;
@@ -106,94 +125,155 @@ public partial class GitWizardRepository
         return repository.Head.Reference is SymbolicReference ? repository.Head : null;
     }
 
+    internal void RefreshBranchDivergence(Repository repository, bool allBranches, Repository? history = null,
+        CommonRepositoryRefreshCache.Slot? shared = null, bool nestedWorktree = false, CancellationToken cancellationToken = default)
+    {
+        BranchDivergenceComputationsForTesting = 0;
+        Branch? baseBranch = null;
+        try
+        {
+            baseBranch = BaseBranchResolver.Resolve(repository, IsStillOnRemote);
+            history ??= repository;
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (shared?.Gate ?? _refreshGate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CollectOrReuseBranches();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogRepositoryException(exception, $"Exception collecting branches for {WorkingDirectory}");
+        }
+
+        RefreshStashes(repository, baseBranch?.Tip);
+        return;
+
+        void CollectOrReuseBranches()
+        {
+            var defaultBranch = ResolveDefaultBranch(repository);
+            DefaultBranch = defaultBranch?.FriendlyName;
+            var comparisonBranch = defaultBranch?.Tip != null ? defaultBranch : baseBranch;
+            var key = new CommonRepositoryRefreshCache.BranchKey(DefaultBranch, comparisonBranch?.Tip?.Sha,
+                baseBranch?.CanonicalName, baseBranch?.Tip?.Sha, allBranches, _localOnlyTipShas != null,
+                history.Info.IsShallow, _deletedOnRemote);
+            var snapshot = shared?.Branches;
+            if (shared != null && snapshot != null && snapshot.Key == key && shared.CanShareBranches(repository))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Branches = CommonRepositoryRefreshCache.BranchSnapshot.CopyBranches(snapshot.Branches);
+                LocalOnlyBranchCount = snapshot.LocalOnlyCount;
+                OldestLocalOnlyBranchDate = snapshot.OldestLocalOnlyDate;
+                BranchDivergenceCache = !nestedWorktree && snapshot.CacheEntries != null ? [.. snapshot.CacheEntries] : null;
+                return;
+            }
+
+            var complete = CollectBranches(repository, history, allBranches, (comparisonBranch, baseBranch),
+                snapshot?.CacheEntries, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (shared != null && snapshot == null && complete)
+            {
+                shared.Branches = new CommonRepositoryRefreshCache.BranchSnapshot(key,
+                    CommonRepositoryRefreshCache.BranchSnapshot.CopyBranches(Branches),
+                    LocalOnlyBranchCount, OldestLocalOnlyBranchDate, BranchDivergenceCache?.ToArray());
+            }
+        }
+    }
+
     /// <summary>
     /// Populate <see cref="Branches"/> with local branches' divergence from the
     /// default branch. Default population is "actionable" only (drops the
     /// default branch and any branch sitting exactly at its tip); pass
     /// <paramref name="allBranches"/> to emit the full inventory. Merge state comes from the
     /// cheap <see cref="MergeDetector.DetectCheap"/> tiers against
-    /// <paramref name="baseBranch"/> (remote default first), which also feeds
+    /// the base branch (remote default first), which also feeds
     /// <see cref="LocalOnlyBranchCount"/>.
     /// </summary>
-    void CollectBranches(Repository repository, bool allBranches, Branch? baseBranch)
+    bool CollectBranches(Repository repository, Repository history, bool allBranches, (Branch? Comparison, Branch? Base) branches,
+        IReadOnlyList<BranchDivergenceCacheEntry>? sharedEntries, CancellationToken cancellationToken)
     {
+        var (comparisonBranch, baseBranch) = branches;
+        var isShallow = history.Info.IsShallow;
         Branches = null;
         LocalOnlyBranchCount = 0;
         OldestLocalOnlyBranchDate = null;
-        BranchDivergenceComputationsForTesting = 0;
-        var defaultBranch = ResolveDefaultBranch(repository);
-        DefaultBranch = defaultBranch?.FriendlyName;
-        var comparisonBranch = defaultBranch?.Tip != null ? defaultBranch : baseBranch;
-        if (comparisonBranch?.Tip == null && _localOnlyTipShas == null)
+        var comparisonTip = ResolveHistoryTip(comparisonBranch?.Tip);
+        if (comparisonTip == null && _localOnlyTipShas == null)
         {
             BranchDivergenceCache = null;
-            return;
+            return true;
         }
 
-        var previousCache = IndexBranchDivergenceCache(repository, BranchDivergenceCache);
+        var previousCache = IndexBranchDivergenceCache(isShallow, BranchDivergenceCache, sharedEntries);
         var nextCache = new Dictionary<(string BranchTipSha, string? ComparisonTipSha, string? BaseTipSha), BranchDivergenceCacheEntry>();
         var collected = new List<BranchInfo>();
+        var comparisonMatcher = new BaseBranchResolver.BaseBranchMatcher(comparisonBranch);
+        var baseMatcher = new BaseBranchResolver.BaseBranchMatcher(baseBranch);
+        var baseTip = ResolveHistoryTip(baseBranch?.Tip);
+        var complete = true;
         foreach (var branch in repository.Branches)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (branch.IsRemote || branch.Tip == null)
+                if (branch.IsRemote || branch.Tip is not { } branchTip)
                 {
                     continue;
                 }
 
-                var entry = GetOrComputeBranchDivergence(
-                    repository, branch.Tip, comparisonBranch?.Tip, baseBranch?.Tip, previousCache);
-                if (previousCache != null)
+                var historyTip = ResolveHistoryTip(branchTip)
+                    ?? throw new InvalidOperationException($"Branch tip {branchTip.Sha} is missing from the common history.");
+                var entry = GetOrComputeBranchDivergence(history, historyTip, comparisonTip, baseTip, previousCache);
+                if (!isShallow)
                 {
                     nextCache[entry.Key] = entry;
                 }
-                var ahead = entry.Ahead;
-                var behind = entry.Behind;
-                var listed = false;
-                if (comparisonBranch?.Tip != null)
-                {
-                    // "Boring": the comparison branch itself, or a branch identical to it.
-                    var boring = BaseBranchResolver.IsBaseOrCounterpart(branch, comparisonBranch) || (ahead == 0 && behind == 0);
-                    listed = allBranches || !boring;
-                }
+                var listed = comparisonTip != null && (allBranches ||
+                    (!comparisonMatcher.Matches(branch) && (entry.Ahead != 0 || entry.Behind != 0)));
 
-                var localOnly = _localOnlyTipShas?.Contains(branch.Tip.Sha) == true;
+                var localOnly = _localOnlyTipShas?.Contains(branchTip.Sha) == true;
                 if (!listed && !localOnly)
                 {
                     continue;
                 }
 
-                var mergedBy = BaseBranchResolver.IsBaseOrCounterpart(branch, baseBranch) ? null : entry.MergedBy;
+                var mergedBy = baseMatcher.Matches(branch) ? null : entry.MergedBy;
                 if (localOnly && mergedBy == null)
                 {
-                    CountLocalOnlyBranch(branch.Tip.Author.When);
+                    CountLocalOnlyBranch(branchTip.Author.When);
                 }
 
                 if (listed)
                 {
-                    collected.Add(new BranchInfo
-                    {
-                        Name = branch.FriendlyName,
-                        IsMerged = mergedBy != null,
-                        MergedBy = mergedBy,
-                        MergedInto = mergedBy != null ? baseBranch?.FriendlyName : null,
-                        AheadOfDefault = ahead,
-                        BehindDefault = behind,
-                        LastCommitDate = branch.Tip.Author.When,
-                        HasUpstream = ResolveTrackedBranch(repository, branch) != null,
-                    });
+                    collected.Add(CreateBranchInfo(repository, branch, branchTip, entry, mergedBy, baseBranch?.FriendlyName));
                 }
             }
             catch (Exception exception)
             {
+                complete = false;
                 LogRepositoryException(exception, $"Exception collecting branch {branch.FriendlyName} for {WorkingDirectory}");
             }
         }
 
         BranchDivergenceCache = nextCache.Count > 0 ? [.. nextCache.Values] : null;
         Branches = collected.Count > 0 ? collected : null;
+        return complete;
+
+        Commit? ResolveHistoryTip(Commit? tip) => tip == null || history == repository ? tip : history.Lookup<Commit>(tip.Id);
     }
+
+    static BranchInfo CreateBranchInfo(Repository repository, Branch branch, Commit tip,
+        BranchDivergenceCacheEntry entry, string? mergedBy, string? baseName) => new()
+        {
+            Name = branch.FriendlyName,
+            IsMerged = mergedBy != null,
+            MergedBy = mergedBy,
+            MergedInto = mergedBy != null ? baseName : null,
+            AheadOfDefault = entry.Ahead,
+            BehindDefault = entry.Behind,
+            LastCommitDate = tip.Author.When,
+            HasUpstream = ResolveTrackedBranch(repository, branch) != null
+        };
 
     void CountLocalOnlyBranch(DateTimeOffset lastCommitDate)
     {

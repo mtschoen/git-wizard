@@ -54,12 +54,23 @@ public static class BaseBranchResolver
             return true;
         }
 
-        if (!baseBranch.IsRemote)
+        return new BaseBranchMatcher(baseBranch).Matches(branch);
+    }
+
+    internal readonly struct BaseBranchMatcher
+    {
+        readonly string? _canonicalName;
+        readonly string? _remoteShortName;
+
+        internal BaseBranchMatcher(Branch? baseBranch)
         {
-            return false;
+            _canonicalName = baseBranch?.CanonicalName;
+            _remoteShortName = baseBranch is { IsRemote: true } ? ShortNameOfRemoteBranch(baseBranch) : null;
         }
 
-        return string.Equals(branch.FriendlyName, ShortNameOfRemoteBranch(baseBranch), StringComparison.Ordinal);
+        internal bool Matches(Branch branch) =>
+            string.Equals(branch.CanonicalName, _canonicalName, StringComparison.Ordinal)
+            || string.Equals(branch.FriendlyName, _remoteShortName, StringComparison.Ordinal);
     }
 
     internal static Branch? ResolveExplicit(Repository repository, string name)

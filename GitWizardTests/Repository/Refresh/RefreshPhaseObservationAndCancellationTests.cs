@@ -269,12 +269,13 @@ public class RefreshPhaseObservationAndCancellationTests
         var observedPhases = new List<int>();
         repository.PhaseObserverForTesting = observedPhases.Add;
 
-        repository.Refresh(handler, cancellationToken: cancellationTokenSource.Token);
+        fixture.ModifyTrackedFile("README.md");
+        repository.Refresh(handler, allBranches: true, cancellationToken: cancellationTokenSource.Token);
 
         Assert.That(handler.WorktreesCreated, Has.Length.EqualTo(1),
             "Expected the worktree-created callback to fire from inside the RefreshWorktrees loop before cancellation stopped further work.");
         var worktreesCreated = handler.WorktreesCreated;
-        Assert.That(observedPhases, Does.Contain(2), "Expected the worktree refresh phase to be entered.");
+        Assert.That(observedPhases, Does.Contain(10), "Expected the worktree refresh phase to be entered.");
 
         var worktree = worktreesCreated.SingleOrDefault();
         Assert.That(worktree, Is.Not.Null, "Expected the created worktree repository to be captured by the handler.");
@@ -286,6 +287,10 @@ public class RefreshPhaseObservationAndCancellationTests
 
             Assert.That(repository.RefreshError, Is.EqualTo("Timed out"));
             Assert.That(repository.IsRefreshing, Is.False);
+            Assert.That(repository.CurrentBranch, Is.Not.Empty);
+            Assert.That(repository.HasPendingChanges, Is.True);
+            Assert.That(repository.Branches, Is.Not.Empty);
+            Assert.That(repository.BranchDivergenceCache, Is.Not.Empty);
         }
     }
 }

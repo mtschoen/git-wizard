@@ -13,6 +13,7 @@ public partial class GitWizardReport
         NonRepositoryProbeCache ProbeCache)
     {
         internal RefreshSizeTally SizeTally { get; } = new();
+        internal CommonRepositoryRefreshCache SharedBranches { get; } = new();
         internal FetchSession Fetch { get; init; } = new(FetchPrompting.Interactive);
         internal bool SkipWorktrees { get; init; }
     }
@@ -96,7 +97,7 @@ public partial class GitWizardReport
         var refreshOutcome = repository.RefreshWithOutcome(context.UpdateHandler, context.FetchRemotes,
             context.DeepRefresh, context.AllBranches, context.ComputeLocalCommitCount,
             new GitWizardRepositoryRefreshContext(context.SizeTally, cancellationTokenSource.Token, context.Fetch,
-                context.SkipWorktrees));
+                context.SkipWorktrees, context.SharedBranches));
         repository.WithdrawIndexedSize();
         if (refreshOutcome == RepositoryRefreshOutcome.NonRepository)
         {

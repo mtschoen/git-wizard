@@ -10,7 +10,7 @@ public class MainViewModelLiveRefreshFollowUpTests : MainViewModelLiveEventFixtu
 {
     // The phase right after pending-changes status in an ordinary checkout, so a change made while
     // the refresh is parked here is one that refresh can no longer see.
-    const int PhaseAfterStatus = 5;
+    const int PhaseAfterStatus = 4;
 
     [Test]
     public async Task ApplyLiveEvent_Changed_DuringRefresh_RunsExactlyOneMoreRefresh_Issue1288()

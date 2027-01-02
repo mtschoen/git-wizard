@@ -53,7 +53,7 @@ public partial class GitWizardRepository
     } = new(StringComparer.OrdinalIgnoreCase);
 
     HashSet<string> RefreshSubmodules(IUpdateHandler? updateHandler, Repository repository, string workingDirectory,
-        out SplitRepositoryIndex? splitIndex, CancellationToken cancellationToken)
+        out SplitRepositoryIndex? splitIndex, CommonRepositoryRefreshCache? sharedBranches, CancellationToken cancellationToken)
     {
         splitIndex = null;
         var refreshedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -103,7 +103,7 @@ public partial class GitWizardRepository
                 {
                     submoduleRepository.RefreshWithOutcome(updateHandler, _fetchSession != null,
                         sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken, _fetchSession,
-                            _skipWorktrees));
+                            _skipWorktrees, sharedBranches));
                     if (submoduleRepository.PendingChangesChecked)
                     {
                         refreshedKeys.Add(path);

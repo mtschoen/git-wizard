@@ -152,9 +152,9 @@ public class ReportSaveSnapshotTests
 
         void OnPhase(int phaseIndex)
         {
-            // At phase 4, RefreshHeadInfo (phase 3) has written CurrentBranch while IsRefreshing
-            // is true, and pending-changes (phase 4) plus remotes (phase 5) have not run yet.
-            if (phaseIndex == 4)
+            // At phase 3, RefreshHeadInfo (phase 2) has written CurrentBranch while IsRefreshing
+            // is true, and pending-changes (phase 3) plus remotes (phase 4) have not run yet.
+            if (phaseIndex == 3)
             {
                 _midRefresh.Set();
                 _releaseRefresh.Wait();

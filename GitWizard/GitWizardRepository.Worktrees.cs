@@ -4,7 +4,8 @@ namespace GitWizard;
 
 public partial class GitWizardRepository
 {
-    void RefreshWorktrees(IUpdateHandler? updateHandler, Repository repository, CancellationToken cancellationToken)
+    void RefreshWorktrees(IUpdateHandler? updateHandler, Repository repository, bool allBranches,
+        bool computeLocalCommitCount, CommonRepositoryRefreshCache? sharedBranches, CancellationToken cancellationToken)
     {
         var worktrees = repository.Worktrees;
         RemoveUnlistedWorktrees(repository);
@@ -73,7 +74,9 @@ public partial class GitWizardRepository
                 }
 
                 _ = worktreeRepository?.RefreshWithOutcome(updateHandler, _fetchSession != null,
-                    sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken, _fetchSession));
+                    allBranches: allBranches, computeLocalCommitCount: computeLocalCommitCount,
+                    sizeContext: new GitWizardRepositoryRefreshContext(null, cancellationToken, _fetchSession,
+                        SharedBranches: sharedBranches, IsNestedWorktreeRefresh: true));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
